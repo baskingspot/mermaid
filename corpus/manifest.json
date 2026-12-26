@@ -1,0 +1,57 @@
+{
+  "mermaid": {
+    "repository": "https://github.com/mermaid-js/mermaid",
+    "tag": "mermaid@12.1.0",
+    "commit": "21f72f07ea22c0af48a3149c550654e80d8e40cb",
+    "license": "MIT",
+    "license_file": "LICENSES/mermaid-MIT.txt",
+    "paths": {
+      "grammar": "mermaid-12.1.0/grammar",
+      "specs": "mermaid-12.1.0/specs",
+      "docs": "mermaid-12.1.0/docs"
+    },
+    "counts": {
+      "grammar_types": 19,
+      "grammar_files": 36,
+      "spec_types": 34,
+      "spec_files": 157,
+      "docs_pages": 33,
+      "docs_examples": 522
+    }
+  },
+  "extractor": {
+    "name": "pele",
+    "repository": "https://github.com/obsidianmd/pele",
+    "version": "1.13.0",
+    "commit": "3a2f075ee0c3d914f0fad3545fc0f193693975ac",
+    "license": "MIT",
+    "license_file": "LICENSES/pele-MIT.txt",
+    "paths": {
+      "grammar": "tests/compat/<type>/upstream",
+      "specs": "tests/compat/<type>/*.spec.{js,ts} and tests/compat/<type>/SKIPPED.md",
+      "docs": "tests/corpus/*-docs.json",
+      "suites": "scripts/suites/*.mjs"
+    }
+  },
+  "official_renders": {
+    "name": "mermaid-rs-renderer",
+    "repository": "https://github.com/1jehuang/mermaid-rs-renderer",
+    "commit": "3726ccbffe0e8032361eb9668694b24f77858060",
+    "license": "MIT",
+    "license_file": "LICENSES/mermaid-rs-renderer-MIT.txt",
+    "renderer": "mermaid.js via mermaid-cli, as published in the comparison set",
+    "directory": "official",
+    "diagrams": [
+      "flowchart_basic",
+      "flowchart_edges",
+      "flowchart_labels",
+      "flowchart_shapes",
+      "flowchart_styles",
+      "flowchart_subgraph",
+      "sequence_basic",
+      "sequence_frames",
+      "class_basic",
+      "state_basic"
+    ]
+  }
+}
