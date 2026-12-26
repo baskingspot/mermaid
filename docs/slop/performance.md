@@ -1,9 +1,12 @@
 # Performance
 
-Baseline measured 2026-12-26 in Wave 2, after all 33 diagram modules landed,
-plus methodology, budgets, hotspots, and how to run or extend the benchmark
-suite. Numbers are a baseline to compare against, not a guarantee: rerun the
-same command on a quiet host before using them for a regression gate.
+Baseline re-measured 2026-12-26 on a quiet tree at commit `846a01f`
+(flowchart layout rewrite plus slack/label fixes), after all 33 diagram
+modules landed. This file records methodology, budgets, hotspots, the
+post-fix numbers, and how to run or extend the benchmark suite. Numbers are a
+baseline to compare against, not a guarantee: rerun the same command on a
+quiet host before using them for a regression gate. The pre-fix numbers are
+kept in the Post-fix note for comparison.
 
 ## Host and method
 
@@ -12,10 +15,16 @@ same command on a quiet host before using them for a regression gate.
 - Toolchain: Zig 0.17.1, dev shell via `direnv exec .`.
 - Suite: `zig build bench` compiles `bench/` and the mermaid module in
   ReleaseFast (`.fast`), output binary `bench-mermaid`.
-- Baseline command:
-  `zig build bench -- --benchtime=200ms --count=3 --benchmem --no-env`
-  (3m01s wall, 167 rows, exit 0, no SKIP/FAIL rows). Each value below is the
-  median of the 3 counts; B/op and allocs/op are constant across counts.
+- Baseline commands (quiet tree, commit `846a01f`): full sweep
+  `zig build bench -- --benchtime=100ms --count=2 --benchmem --no-env`
+  (2m47s including build, 167 rows, exit 0, no SKIP/FAIL rows), plus focused
+  runs with better precision:
+  `--benchtime=300ms --count=3 --benchmem --no-env --filter=official`,
+  `--benchtime=200ms --count=3 --filter=scaling`,
+  `--benchtime=300ms --count=3 --filter=Text,^Svg`, and
+  `--benchtime=150ms --count=2 --filter=docs`. Each table cell uses the
+  focused run's median where one exists and the full sweep's median
+  otherwise; B/op and allocs/op are constant across counts.
 - Setup is outside the timed window: fixtures are read from the repository
   root, and docs/official rows are probed once in setup. A row whose fixture
   returns `error.UnsupportedDiagram` skips cleanly; any other setup error
@@ -32,87 +41,113 @@ same command on a quiet host before using them for a regression gate.
   sweeps over every example of a type in one benchmark op (`ns/example` is
   sweep time divided by the example count); their B/op is per sweep, with one
   fresh arena per example, so allocs/op is roughly the example count.
-- One-off phase probes quoted under Hotspots used a temporary harness with
-  `--benchtime=200ms --count=1` and were removed; they are attribution notes,
-  not rows in the suite.
-- Concurrent-worker noise: the baseline ran while other agents could edit or
-  build in the same checkout. Official rows varied by about 0.1% across the 3
-  counts; treat smaller deltas as noise and re-measure on a quiet host.
+- Run conditions: this re-baseline ran on a quiet checkout after the fix
+  workers landed; the earlier pre-fix baseline ran alongside concurrent
+  worker builds. Official rows varied by about 0.5% across the 3 counts;
+  treat smaller deltas as noise.
+- Geometry check: the N500 viewBox and SVG size in Hotspot 2 were verified
+  with the ReleaseFast CLI (`zig build cli -Doptimize=ReleaseFast`) on the
+  same generated source; the bench suite itself only records timing and
+  allocation counters.
 - References for context (from `docs/slop/references.md`, not re-measured):
   mermaid-rs-renderer reports ~1.3 ms for a small flowchart and ~0.07 ms for a
-  sequence; mermaid-cli is ~2 s. This baseline is 15.4 µs for
+  sequence; mermaid-cli is ~2 s. This baseline is 11.5 µs for
   `flowchart_basic` and 3.9 µs for `sequence_basic`.
 
 ## Budgets
 
-| Row / budget                       |                 Budget |                        Measured | Result                 |
-| ---------------------------------- | ---------------------: | ------------------------------: | ---------------------- |
-| `Render/official/flowchart_basic`  |               ≤ 150 µs |                        15.36 µs | pass (10x margin)      |
-| `Render/official/flowchart_shapes` |               ≤ 250 µs |                        37.05 µs | pass                   |
-| `Render/official/flowchart_labels` |               ≤ 200 µs |                        18.47 µs | pass                   |
-| `Render/official/sequence_basic`   |                ≤ 30 µs |                         3.91 µs | pass                   |
-| `Render/official/sequence_frames`  |                ≤ 60 µs |                         9.30 µs | pass                   |
-| `Render/official/class_basic`      |               ≤ 100 µs |                         5.98 µs | pass                   |
-| `Render/official/state_basic`      |               ≤ 100 µs |                         7.56 µs | pass                   |
-| `Render/scaling/flowchart/N100`    |                 ≤ 3 ms |                        1.094 ms | pass                   |
-| `Render/scaling/flowchart/N500`    |                ≤ 25 ms |                        27.49 ms | **fail** (1.10x over)  |
-| `Text/width/short`                 |                ≤ 20 ns |                            7 ns | pass                   |
-| `Text/width/60ascii`               |                ≤ 60 ns |                           36 ns | pass                   |
-| `Text/width/utf8`                  |               ≤ 100 ns |                           24 ns | pass                   |
-| `Text/*` allocations               |            0 allocs/op |                               0 | pass                   |
-| `Scene/*`, `Svg/*` allocations     |            0 allocs/op | 0 on all Write/* and Svg/* rows | pass                   |
-| Render allocs/op                   | ≤ 4 tiny, ≤ 16 at N500 |            1 on all render rows | pass                   |
-| Render B/op tiny                   |               ≤ 16 KiB |  fails on 8 of 10 official rows | **fail** (see text)    |
-| Render B/op N500                   |              ≤ 128 KiB |                        46.85 MB | **fail** (arena bytes) |
-| Docs throughput                    |                 report |      4.826 ms/sweep, 25.44 MB/s | recorded               |
+| Row / budget                       |                 Budget |                        Measured | Result                                    |
+| ---------------------------------- | ---------------------: | ------------------------------: | ----------------------------------------- |
+| `Render/official/flowchart_basic`  |               ≤ 150 µs |                        11.46 µs | pass (13x margin)                         |
+| `Render/official/flowchart_shapes` |               ≤ 250 µs |                        21.28 µs | pass (12x margin)                         |
+| `Render/official/flowchart_labels` |               ≤ 200 µs |                        13.02 µs | pass (15x margin)                         |
+| `Render/official/sequence_basic`   |                ≤ 30 µs |                         3.93 µs | pass                                      |
+| `Render/official/sequence_frames`  |                ≤ 60 µs |                         9.27 µs | pass                                      |
+| `Render/official/class_basic`      |               ≤ 100 µs |                         6.11 µs | pass                                      |
+| `Render/official/state_basic`      |               ≤ 100 µs |                         7.90 µs | pass                                      |
+| `Render/scaling/flowchart/N100`    |                 ≤ 3 ms |                        167.5 µs | pass (18x margin)                         |
+| `Render/scaling/flowchart/N500`    |                ≤ 25 ms |                        874.8 µs | **pass** (29x margin)                     |
+| `Text/width/short`                 |                ≤ 20 ns |                            7 ns | pass                                      |
+| `Text/width/60ascii`               |                ≤ 60 ns |                           35 ns | pass                                      |
+| `Text/width/utf8`                  |               ≤ 100 ns |                           24 ns | pass                                      |
+| `Text/*` allocations               |            0 allocs/op |                               0 | pass                                      |
+| `Scene/*`, `Svg/*` allocations     |            0 allocs/op | 0 on all Write/* and Svg/* rows | pass                                      |
+| Render allocs/op                   | ≤ 4 tiny, ≤ 16 at N500 |    1 on all single-diagram rows | pass                                      |
+| Render B/op tiny                   |               ≤ 16 KiB |  fails on 8 of 10 official rows | **fail** (16.6–59.2 KiB; see text)        |
+| Render B/op N500                   |              ≤ 128 KiB |                         3.02 MB | **fail** (down from 46.85 MB; still over) |
+| Docs throughput                    |                 report |      5.171 ms/sweep, 23.75 MB/s | recorded                                  |
 
-All performance-function budgets pass except `flowchart/N500` (10% over).
-Every render row is 1 alloc/op, so the allocation-count budgets pass. The
-byte budgets fail: `sequence_basic` (12.5 KiB) and `class_basic` (15.6 KiB)
-are under the 16 KiB tiny target, while the other eight official rows range
-from 22.8 KiB (`state_basic`) to 126 KiB (`flowchart_shapes`), and N500 is
-46.85 MB versus 128 KiB. Arena chunk sizing and the per-rank `countCrossings`
-scratch in Hotspot 1 explain both. The concern thresholds from
-`recon-theme-perf.md` (N500 >100 ms, etc.) are not crossed.
+All **time** budgets pass, including `Render/scaling/flowchart/N500`
+(874.8 µs, 29x under the 25 ms cap). Every single-diagram render row is
+1 alloc/op, so the allocation-count budgets pass; aggregate rows are one arena
+per diagram (`all-official` 10, `docs-all` 521). The byte budgets are the remaining gap:
+`sequence_basic` (12.2 KiB) and `class_basic` (15.6 KiB) are under the
+16 KiB tiny target, while the other eight official rows are 16.6–59.2 KiB
+(`flowchart_styles` 16.6 KiB to `flowchart_shapes` 59.2 KiB), and N500 is
+3.02 MB versus 128 KiB. The worry thresholds from `recon-theme-perf.md`
+(N500 >100 ms, etc.) are not approached.
+
+## Post-fix note (846a01f)
+
+Commit `846a01f` rewrote the flowchart layout and added slack/label fixes in
+`class`, `er`, `c4`, and `state`. Pre-fix -> post-fix on this host:
+
+- Flowchart layout: N100 1.094 ms -> 167.5 µs (-84.7%), N500 27.49 ms ->
+  874.8 µs (-96.8%, ~31x faster), N500 B/op 46.85 MB -> 3.02 MB (-93.6%).
+  The old per-rank `countCrossings` allocation/sort hotspot is gone; scaling
+  is now near-linear (N50 85.6 µs, N100 167.5 µs, N500 874.8 µs; 5x nodes ->
+  5.2x time).
+- Official flowcharts: `flowchart_basic` 15.36 -> 11.46 µs (-25%),
+  `flowchart_labels` 18.47 -> 13.02 µs (-30%), `flowchart_shapes` 37.05 ->
+  21.28 µs (-43%), `flowchart_subgraph` 12.56 -> 8.88 µs (-29%);
+  `all-official` 142.3 -> 109.6 µs (-23%).
+- Tradeoff from the slack/label fixes: layout phase grew for `class`
+  (93.2 -> 104.3 µs/sweep, +11.9%), `er` (99.5 -> 115.3 µs, +15.9%), `c4`
+  (48.7 -> 52.5 µs, +7.9%), and `state` (152.6 -> 162.1 µs, +6.2%). Render
+  docs sweeps grew correspondingly by 5.2% (`class`), 7.9% (`er`), 2.3%
+  (`c4`), and 3.5% (`state`); `Render/docs-all` moved 4.83 -> 5.17 ms
+  (+7.1%). All remain well inside the budgets.
+- Remaining after the fix: the allocation-byte targets still fail (tiny
+  official rows 16.6–59.2 KiB vs 16 KiB; N500 3.02 MB vs 128 KiB), and N500
+  geometry is still ~45k x 26k px. Latency and allocation-count targets pass.
 
 ## Micro rows
 
-Command: the baseline command above. `Svg/write` is the 4-item scene in
-`bench/bench.zig`; `Render/pie/docs1|2` are the two pie docs examples kept
-from the original suite.
+Focused micro run (`--filter=Text,^Svg`, 300ms x3). `Svg/write` is the
+4-item scene in `bench/bench.zig`; `Render/pie/docs1|2` are the two pie docs
+examples kept from the original suite.
 
 | Row                  | ns/op |  MB/s | B/op | allocs/op |
 | -------------------- | ----: | ----: | ---: | --------: |
 | `Text/width/short`   |     7 |     — |    0 |         0 |
-| `Text/width/60ascii` |    36 |     — |    0 |         0 |
+| `Text/width/60ascii` |    35 |     — |    0 |         0 |
 | `Text/width/utf8`    |    24 |     — |    0 |         0 |
 | `Text/width/bold`    |     7 |     — |    0 |         0 |
-| `Text/width/mono`    |     6 |     — |    0 |         0 |
-| `Svg/write`          |   376 |     — |    0 |         0 |
+| `Text/width/mono`    |     5 |     — |    0 |         0 |
+| `Svg/write`          |   386 |     — |    0 |         0 |
 | `Svg/writeNumber`    |    10 |     — |    0 |         0 |
-| `Svg/writeEscaped`   |    52 |     — |    0 |         0 |
-| `Render/pie/docs1`   |  2482 | 34.64 | 2944 |         1 |
-| `Render/pie/docs2`   |  4530 | 61.36 | 4862 |         1 |
+| `Svg/writeEscaped`   |    56 |     — |    0 |         0 |
+| `Render/pie/docs1`   |  2514 | 34.21 | 2944 |         1 |
+| `Render/pie/docs2`   |  4558 | 61.00 | 4862 |         1 |
 
 ## Official corpus rows
 
-`corpus/official/*.mmd` reads at setup; `Render/all-official` renders every
-currently supported official source in one op. All 10 official sources are
-included in the baseline (`state_basic` landed before the run).
+`corpus/official/*.mmd` reads at setup; `Render/all-official` renders all 10
+official sources in one op (109.6 µs, 1 alloc per diagram).
 
 | Row                                  |  ns/op |  MB/s |   B/op | allocs/op |
 | ------------------------------------ | -----: | ----: | -----: | --------: |
-| `Render/official/flowchart_basic`    |  15357 |  7.81 |  40552 |         1 |
-| `Render/official/flowchart_edges`    |  18134 | 11.69 |  84984 |         1 |
-| `Render/official/flowchart_labels`   |  18470 | 12.07 |  48928 |         1 |
-| `Render/official/flowchart_shapes`   |  37045 |  7.02 | 126072 |         1 |
-| `Render/official/flowchart_styles`   |  11139 | 29.17 |  23888 |         1 |
-| `Render/official/flowchart_subgraph` |  12563 | 12.18 |  34160 |         1 |
-| `Render/official/sequence_basic`     |   3910 | 26.60 |  12496 |         1 |
-| `Render/official/sequence_frames`    |   9298 | 30.65 |  38192 |         1 |
-| `Render/official/class_basic`        |   5980 | 14.55 |  15640 |         1 |
-| `Render/official/state_basic`        |   7555 | 12.31 |  22832 |         1 |
-| `Render/all-official`                | 142255 | 13.09 | 447744 |        10 |
+| `Render/official/flowchart_basic`    |  11457 | 10.47 |  22844 |         1 |
+| `Render/official/flowchart_edges`    |  15859 | 13.37 |  56364 |         1 |
+| `Render/official/flowchart_labels`   |  13024 | 17.12 |  25680 |         1 |
+| `Render/official/flowchart_shapes`   |  21280 | 12.22 |  60600 |         1 |
+| `Render/official/flowchart_styles`   |   9971 | 32.59 |  16964 |         1 |
+| `Render/official/flowchart_subgraph` |   8883 | 17.22 |  21884 |         1 |
+| `Render/official/sequence_basic`     |   3925 | 26.49 |  12496 |         1 |
+| `Render/official/sequence_frames`    |   9272 | 30.74 |  38192 |         1 |
+| `Render/official/class_basic`        |   6110 | 14.24 |  16008 |         1 |
+| `Render/official/state_basic`        |   7898 | 11.77 |  23768 |         1 |
+| `Render/all-official`                | 109580 | 16.99 | 294800 |        10 |
 
 ## Scaling rows
 
@@ -121,196 +156,201 @@ nodes and N edges: a chain over the first half, a fan from `n0` to the second
 half, and a back edge from the last node to `n0` (cycle breaking).
 `sequence/N<n>` is N alternating messages. The other rows are one larger
 chart/tree/git input each (`pie/N50`, `mindmap/N100`, `treeview/N100`,
-`git/N100`, `timeline/N50`, `xychart/N60`).
+`git/N100`, `timeline/N50`, `xychart/N60`). Flowchart now scales near-linearly:
+5x nodes (N100 -> N500) costs about 5.2x time and 5.5x arena bytes.
 
-| Row                             |    ns/op |  MB/s |     B/op | allocs/op |
-| ------------------------------- | -------: | ----: | -------: | --------: |
-| `Render/scaling/flowchart/N10`  |    29143 |  9.71 |    87224 |         1 |
-| `Render/scaling/flowchart/N50`  |   515128 |  2.91 |   879784 |         1 |
-| `Render/scaling/flowchart/N100` |  1093533 |  2.76 |  2547280 |         1 |
-| `Render/scaling/flowchart/N500` | 27485650 |  0.60 | 46848264 |         1 |
-| `Render/scaling/sequence/N10`   |     9329 | 25.51 |    36784 |         1 |
-| `Render/scaling/sequence/N50`   |    36107 | 28.75 |   187512 |         1 |
-| `Render/scaling/sequence/N100`  |    69535 | 29.31 |   359248 |         1 |
-| `Render/scaling/pie/N50`        |    26439 | 37.86 |    44056 |         1 |
-| `Render/scaling/mindmap/N100`   |    55495 | 27.34 |   120528 |         1 |
-| `Render/scaling/treeview/N100`  |    46129 | 58.01 |   118864 |         1 |
-| `Render/scaling/git/N100`       |    37456 | 29.13 |   173600 |         1 |
-| `Render/scaling/timeline/N50`   |    49052 | 20.37 |    96424 |         1 |
-| `Render/scaling/xychart/N60`    |    15539 | 38.93 |    46672 |         1 |
+| Row                             |  ns/op |  MB/s |    B/op | allocs/op |
+| ------------------------------- | -----: | ----: | ------: | --------: |
+| `Render/scaling/flowchart/N10`  |  18512 | 15.29 |   44700 |         1 |
+| `Render/scaling/flowchart/N50`  |  85568 | 17.51 |  303356 |         1 |
+| `Render/scaling/flowchart/N100` | 167457 | 18.05 |  545068 |         1 |
+| `Render/scaling/flowchart/N500` | 874842 | 18.94 | 3021564 |         1 |
+| `Render/scaling/sequence/N10`   |   9309 | 25.57 |   36784 |         1 |
+| `Render/scaling/sequence/N50`   |  35825 | 28.97 |  187512 |         1 |
+| `Render/scaling/sequence/N100`  |  68853 | 29.60 |  359248 |         1 |
+| `Render/scaling/pie/N50`        |  26450 | 37.84 |   44056 |         1 |
+| `Render/scaling/mindmap/N100`   |  55869 | 27.15 |  120528 |         1 |
+| `Render/scaling/treeview/N100`  |  46521 | 57.52 |  118864 |         1 |
+| `Render/scaling/git/N100`       |  37330 | 29.23 |  173600 |         1 |
+| `Render/scaling/timeline/N50`   |  48271 | 20.70 |   96424 |         1 |
+| `Render/scaling/xychart/N60`    |  15645 | 38.67 |   46672 |         1 |
 
 ## Docs rows
 
 Every example of each `corpus/mermaid-12.1.0/docs/<type>-docs.json` is
 rendered in one sweep; `ns/example` normalizes by the example count. The
 aggregate `Render/docs-all` row renders all 522 examples in one op:
-4.826 ms/op, 25.44 MB/s, 11.37 MB/op, 521 allocs/op (about one arena
-chunk per example on average; see the per-type rows).
+5.171 ms/op, 23.75 MB/s, 10.84 MB/op, 521 allocs/op (about one arena chunk
+per example on average; see the per-type rows).
 
 | Type          | Examples | ns/op (sweep) | ns/example |  MB/s | B/op (sweep) | allocs/op |
 | ------------- | -------: | ------------: | ---------: | ----: | -----------: | --------: |
-| agentflow     |       12 |        164698 |    13724.8 | 25.19 |       512864 |        12 |
-| architecture  |        6 |         51918 |     8653.0 | 49.56 |       154384 |         6 |
-| block         |       30 |         86334 |     2877.8 | 31.68 |       326600 |        30 |
-| c4            |        6 |        165500 |    27583.3 | 76.14 |       545344 |         6 |
-| class         |       38 |        270203 |     7110.6 | 25.84 |       728784 |        38 |
-| cynefin       |        3 |         15972 |     5324.0 | 47.39 |        42112 |         3 |
-| er            |       25 |        248127 |     9925.1 | 23.49 |       920552 |        25 |
-| eventmodeling |       12 |         60120 |     5010.0 | 35.68 |       104720 |        12 |
-| flowchart     |      114 |        617191 |     5414.0 | 15.17 |      1420688 |       114 |
-| gantt         |       11 |         73169 |     6651.7 | 63.21 |       115280 |        10 |
-| git           |       35 |        297481 |     8499.5 | 51.79 |       776600 |        35 |
-| info          |        2 |          2682 |     1341.0 |  7.08 |         1860 |         2 |
-| ishikawa      |        1 |          8119 |     8119.0 | 53.94 |        12200 |         1 |
-| journey       |        1 |          7005 |     7005.0 | 28.26 |        13624 |         1 |
-| kanban        |        3 |         16899 |     5633.0 | 63.85 |        34510 |         3 |
-| mindmap       |       13 |         33162 |     2550.9 | 32.08 |        45208 |        13 |
-| packet        |        4 |         79869 |    19967.2 | 10.45 |       110152 |         4 |
-| pie           |        2 |          7135 |     3567.5 | 51.01 |         7806 |         2 |
-| quadrant      |        3 |         17305 |     5768.3 | 85.81 |        30240 |         3 |
-| radar         |        3 |         24821 |     8273.7 | 34.24 |        36904 |         3 |
-| railroad      |       14 |        167583 |    11970.2 | 15.75 |       843784 |        14 |
-| requirement   |        9 |         70480 |     7831.1 | 51.57 |       187800 |         9 |
-| sankey        |        8 |         99031 |    12378.9 | 35.17 |       130264 |         8 |
-| sequence      |       38 |        254052 |     6685.6 | 30.52 |       887496 |        38 |
-| state         |       22 |        272179 |    12371.8 | 17.18 |      1116872 |        22 |
-| swimlane      |       13 |        232552 |    17888.6 | 16.60 |       613384 |        13 |
-| timeline      |       14 |        112714 |     8051.0 | 40.82 |       174488 |        14 |
-| treemap       |        8 |         41510 |     5188.8 | 33.22 |        86320 |         8 |
-| treeview      |       13 |         51253 |     3942.5 | 43.84 |        65216 |        13 |
-| usecase       |       24 |        210689 |     8778.7 | 30.84 |       545344 |        24 |
-| venn          |        8 |        110322 |    13790.2 | 11.15 |        50344 |         8 |
-| wardley       |       19 |        176763 |     9303.3 | 27.52 |       565512 |        19 |
-| xychart       |        8 |         67136 |     8392.0 | 36.06 |       165072 |         8 |
+| agentflow     |       12 |        175232 |    14602.6 | 23.67 |       631752 |        12 |
+| architecture  |        6 |         51856 |     8642.7 | 49.62 |       154384 |         6 |
+| block         |       30 |         86362 |     2878.8 | 31.67 |       326600 |        30 |
+| c4            |        6 |        169358 |    28226.3 | 74.41 |       545664 |         6 |
+| class         |       38 |        284330 |     7482.4 | 24.55 |       754768 |        38 |
+| cynefin       |        3 |         16172 |     5390.8 | 46.80 |        42112 |         3 |
+| er            |       25 |        267622 |    10704.9 | 21.79 |       942080 |        25 |
+| eventmodeling |       12 |         60390 |     5032.5 | 35.52 |       104720 |        12 |
+| flowchart     |      114 |        495868 |     4349.7 | 18.88 |       939280 |       114 |
+| gantt         |       11 |         73076 |     6643.3 | 63.29 |       115280 |        10 |
+| git           |       35 |        293286 |     8379.6 | 52.53 |       776600 |        35 |
+| info          |        2 |          2674 |     1336.8 |  7.11 |         1860 |         2 |
+| ishikawa      |        1 |          8178 |     8177.5 | 53.56 |        12200 |         1 |
+| journey       |        1 |          7046 |     7045.5 | 28.10 |        13624 |         1 |
+| kanban        |        3 |         16911 |     5637.0 | 63.80 |        34510 |         3 |
+| mindmap       |       13 |         33452 |     2573.3 | 31.80 |        45208 |        13 |
+| packet        |        4 |         80202 |    20050.4 | 10.41 |       110152 |         4 |
+| pie           |        2 |          7129 |     3564.5 | 51.05 |         7806 |         2 |
+| quadrant      |        3 |         18092 |     6030.5 | 82.08 |        30240 |         3 |
+| radar         |        3 |         24882 |     8293.8 | 34.16 |        36904 |         3 |
+| railroad      |       14 |        168806 |    12057.6 | 15.64 |       843784 |        14 |
+| requirement   |        9 |         70791 |     7865.7 | 51.34 |       187800 |         9 |
+| sankey        |        8 |         99519 |    12439.9 | 35.00 |       130264 |         8 |
+| sequence      |       38 |        254138 |     6687.8 | 30.51 |       887496 |        38 |
+| state         |       22 |        281747 |    12806.7 | 16.59 |      1154160 |        22 |
+| swimlane      |       13 |        159812 |    12293.2 | 24.15 |       362416 |        13 |
+| timeline      |       14 |        113622 |     8115.9 | 40.50 |       174488 |        14 |
+| treemap       |        8 |         41548 |     5193.6 | 33.19 |        86320 |         8 |
+| treeview      |       13 |         51524 |     3963.4 | 43.61 |        65216 |        13 |
+| usecase       |       24 |        211978 |     8832.4 | 30.65 |       545344 |        24 |
+| venn          |        8 |        110613 |    13826.6 | 11.12 |        50344 |         8 |
+| wardley       |       19 |        178052 |     9371.2 | 27.31 |       565512 |        19 |
+| xychart       |        8 |         67428 |     8428.6 | 35.91 |       165072 |         8 |
 
 ## Phase rows
 
-Per-type attribution over all docs examples of that type; timings are sweeps
-(compare with the per-type docs row, where the remainder is preprocess,
-detect, arena setup, and writer glue). `Write/*` uses a prebuilt scene and a
-fresh fixed writer per example, so its 0 B/op / 0 allocs/op is the expected
-invariant for allocator-free `scene`/`svg`. Parse and Layout use one fresh
-arena per example: their allocs/op is about the example count in the Docs
-table (for example `Parse/flowchart` is 114 allocs/op for 114 examples;
-`Parse/gantt` is 10 for 11 examples), and Write is 0 allocs/op for all 33
-types.
+Per-type attribution over all docs examples of that type (full sweep,
+100ms x2); timings are sweeps (compare with the per-type docs row, where the
+remainder is preprocess, detect, arena setup, and writer glue). `Write/*`
+uses a prebuilt scene and a fresh fixed writer per example, so its 0 B/op /
+0 allocs/op is the expected invariant for allocator-free `scene`/`svg`. Parse
+and Layout use one fresh arena per example: their allocs/op is about the
+example count in the Docs table (for example `Parse/flowchart` is 114
+allocs/op for 114 examples; `Parse/gantt` is 10 for 11 examples), and Write
+is 0 allocs/op for all 33 types.
 
 | Type          | Parse ns/op | Layout ns/op | Write ns/op | Parse B/op | Layout B/op | Write B/op |
 | ------------- | ----------: | -----------: | ----------: | ---------: | ----------: | ---------: |
-| agentflow     |       42935 |        73464 |       18773 |     199826 |      308520 |          0 |
-| architecture  |        8134 |        14315 |       14066 |      22532 |      132936 |          0 |
-| block         |       19528 |        15080 |       21190 |     163992 |      124544 |          0 |
-| c4            |       26784 |        48682 |       38394 |     129376 |      398600 |          0 |
-| class         |       62998 |        93242 |       44091 |     136504 |      576184 |          0 |
-| cynefin       |        1900 |         2643 |        5424 |       2640 |       39008 |          0 |
-| er            |       26813 |        99461 |       52746 |     140408 |      771152 |          0 |
-| eventmodeling |        5745 |         6976 |       22356 |      32496 |       76536 |          0 |
-| flowchart     |      114890 |       309347 |       79716 |     435036 |      954952 |          0 |
-| gantt         |        9627 |        17244 |       18825 |      19518 |       85752 |          0 |
-| git           |       59539 |        34695 |       82037 |     212784 |      557432 |          0 |
-| info          |          38 |          260 |        1184 |          0 |        1860 |          0 |
-| ishikawa      |         575 |         1943 |        2562 |       2568 |        9896 |          0 |
-| journey       |         659 |         1261 |        2596 |       2344 |       11088 |          0 |
-| kanban        |        2933 |         4025 |        4659 |      11720 |       21582 |          0 |
-| mindmap       |        3531 |         6585 |       10405 |      15112 |       31048 |          0 |
-| packet        |        1429 |        12133 |       27869 |       3144 |       74868 |          0 |
-| pie           |         523 |         1240 |        2247 |        576 |        7278 |          0 |
-| quadrant      |        2978 |         1080 |        5612 |       5504 |       13680 |          0 |
-| radar         |        3383 |         1213 |        9011 |      11272 |       24632 |          0 |
-| railroad      |       17235 |        17680 |       61911 |      81992 |      751880 |          0 |
-| requirement   |        7061 |        24638 |       16800 |      15616 |      164560 |          0 |
-| sankey        |        7563 |        28860 |       26865 |      19558 |      107272 |          0 |
-| sequence      |       25639 |        72156 |       72346 |     123232 |      755736 |          0 |
-| state         |       24047 |       152604 |       41188 |     150192 |      952328 |          0 |
-| swimlane      |       45545 |       117573 |       26143 |     184632 |      422184 |          0 |
-| timeline      |        4383 |        22424 |       39966 |      14320 |      157872 |          0 |
-| treemap       |        5907 |        10952 |       10474 |      44320 |       40016 |          0 |
-| treeview      |       19103 |         3370 |       12947 |      29552 |       36456 |          0 |
-| usecase       |       30148 |        78189 |       42122 |     114134 |      401352 |          0 |
-| venn          |        4662 |        94324 |        5069 |      15488 |       33960 |          0 |
-| wardley       |       19853 |        39717 |       55832 |      42960 |      523824 |          0 |
-| xychart       |        6254 |         6847 |       23729 |      10344 |      150800 |          0 |
+| agentflow     |       42666 |        84320 |       18508 |     199826 |      427408 |          0 |
+| architecture  |        8189 |        14458 |       14049 |      22532 |      132936 |          0 |
+| block         |       19414 |        15237 |       21289 |     163992 |      124544 |          0 |
+| c4            |       26662 |        52549 |       38717 |     129376 |      399528 |          0 |
+| class         |       62998 |       104300 |       44396 |     136504 |      602168 |          0 |
+| cynefin       |        1894 |         2658 |        5404 |       2640 |       39008 |          0 |
+| er            |       26742 |       115294 |       53288 |     140408 |      792600 |          0 |
+| eventmodeling |        5724 |         7203 |       22492 |      32496 |       76536 |          0 |
+| flowchart     |      115178 |       189354 |       82621 |     435036 |      473544 |          0 |
+| gantt         |        9726 |        17190 |       18896 |      19518 |       85752 |          0 |
+| git           |       59167 |        35424 |       81870 |     212784 |      557432 |          0 |
+| info          |          38 |          255 |        1179 |          0 |        1860 |          0 |
+| ishikawa      |         574 |         1942 |        2568 |       2568 |        9896 |          0 |
+| journey       |         658 |         1256 |        2634 |       2344 |       11088 |          0 |
+| kanban        |        2960 |         4030 |        4679 |      11720 |       21582 |          0 |
+| mindmap       |        3538 |         6398 |       10405 |      15112 |       31048 |          0 |
+| packet        |        1430 |        12177 |       27850 |       3144 |       74868 |          0 |
+| pie           |         524 |         1197 |        2244 |        576 |        7278 |          0 |
+| quadrant      |        2974 |         1820 |        5672 |       5504 |       13680 |          0 |
+| radar         |        3552 |         1218 |        9018 |      11272 |       24632 |          0 |
+| railroad      |       17142 |        17766 |       61876 |      81992 |      751880 |          0 |
+| requirement   |        7206 |        24505 |       16868 |      15616 |      164560 |          0 |
+| sankey        |        7612 |        28954 |       26900 |      19558 |      107272 |          0 |
+| sequence      |       25672 |        72686 |       72382 |     123232 |      755736 |          0 |
+| state         |       24990 |       162131 |       41466 |     150192 |      989616 |          0 |
+| swimlane      |       45641 |        52982 |       26174 |     184632 |      171216 |          0 |
+| timeline      |        4420 |        22524 |       40287 |      14320 |      157872 |          0 |
+| treemap       |        5894 |        10944 |       10514 |      44320 |       40016 |          0 |
+| treeview      |       19088 |         3382 |       12906 |      29552 |       36456 |          0 |
+| usecase       |       30180 |        77246 |       42252 |     114134 |      401352 |          0 |
+| venn          |        4670 |        94696 |        5044 |      15488 |       33960 |          0 |
+| wardley       |       19854 |        39728 |       56002 |      42960 |      523824 |          0 |
+| xychart       |        6226 |         6871 |       23728 |      10344 |      150800 |          0 |
 
 ## Hotspots
 
-1. **Flowchart `optimizeOrder` allocates per rank and re-sorts crossings.**
-   `src/diagrams/flowchart/layout.zig` (`optimizeOrder`, `countCrossings`)
-   calls `countCrossings` after every `sweepLayer` for every rank, in both
-   directions, over up to `sweep_limit = 6` sweeps. Each call allocates a
-   fresh `PairRec` array (`w.pairs.len` entries) and BIT array from the arena
-   and sorts all pairs again; arena memory is never reclaimed, so a chain-like
-   graph pays O(sweeps × ranks × pairs log pairs) time and O(sweeps × ranks ×
-   pairs) arena bytes. This is the whole N500 budget miss and its 46.85 MB
-   B/op:
-   - baseline: N50 0.515 ms / 0.88 MB, N100 1.094 ms / 2.55 MB, N500 27.49 ms
-     / 46.85 MB (5x nodes -> 25x bytes).
-   - one-off probe of N500: parse 290 µs / 1.75 MB, layout 27.44 ms /
-     48.02 MB (98% of total), write 179 µs / 0 allocs.
-   - one-off probe of generated chain-only 500 nodes (max_rank 499): layout
-     17.3 ms / 75 MB; fan-only 500 nodes (max_rank 1): layout 260 µs /
-     3.3 MB. Rank count, not node or edge count, drives the blow-up.
-   - follow-up for the flowchart layout worker: hoist `recs`/`bit` allocation
-     out of `countCrossings`/rank loops, reuse scratch, and avoid recounting
-     all pairs after every rank (incremental delta or once per sweep).
-2. **Flowchart N500 geometry is huge even though it is finite.**
+1. **Flowchart scaling is fixed; the remaining cost is arena bytes.**
+   Commit `846a01f` removed the per-rank `countCrossings` allocation/sort loop
+   in `src/diagrams/flowchart/layout.zig`. Pre-fix scaling was N50 0.515 ms /
+   0.88 MB, N100 1.094 ms / 2.55 MB, N500 27.49 ms / 46.85 MB; now it is
+   N50 85.6 µs / 303 KB, N100 167.5 µs / 545 KB, N500 874.8 µs / 3.02 MB
+   (5x nodes -> 5.2x time, 5.5x bytes). N500 passes the 25 ms latency budget
+   with 29x margin. Its B/op is still over the 128 KiB byte target (3.02 MB,
+   ~23x); the docs `Layout/flowchart` sweep is 189.4 µs / 474 KB over 114
+   examples (~4.2 KB/example) and every single-diagram render row is
+   1 alloc/op. A follow-up allocation audit of layout scratch is only needed
+   if the byte target is enforced.
+2. **Flowchart N500 geometry is still huge even though it is fast and finite.**
    The generated N500 graph puts 250 fan-out targets at rank 1, producing a
-   viewBox of about 44,972 × 25,966 px (chain-only probe: 145 × 51,966 px).
-   `svg.write` still takes only 179 µs (1 MiB buffer fit, 0 allocs), so this
-   is layout geometry rather than writer cost; rank spacing is ~104 px. The
-   N500 output fit the 1 MiB bench buffer.
-3. **Tiny official flowcharts are layout-dominated and arena-heavy.**
-   One-off phase probe: `flowchart_basic` parse 2.23 µs / 7.4 KB, layout
-   7.95 µs / 32.6 KB, write 2.28 µs / 0 allocs; full render 15.36 µs leaves
-   ~2.9 µs glue (preprocess/detect/LimitWriter/arena). `flowchart_shapes`:
-   parse 4.45 µs / 29 KB, layout 22.3 µs / 95.7 KB, write 4.41 µs; full
-   render 37.0 µs. `countCrossings` per-rank allocations plus 1.5x arena
-   chunk growth explain the >16 KiB B/op on 8 of 10 official rows even though
-   every official row is only 1 alloc/op. The `Svg/write` micro row is 376 ns
-   and `Write/*` is 0 allocs/op across all types, so the writer is not the
-   problem.
-4. **Docs per-example heavies.** Highest `ns/example`: `c4` 27.6 µs,
-   `packet` 20.0 µs, `swimlane` 17.9 µs, `venn` 13.8 µs, `agentflow`
-   13.7 µs, `state` 12.4 µs, `sankey` 12.4 µs, `railroad` 12.0 µs. Layout
-   B/op per docs sweep is largest for `state` (952 KB / 22), `er` (771 KB /
-   25), `sequence` (756 KB / 38), `railroad` (752 KB / 14), `class` (576 KB /
-   38), `wardley` (524 KB / 19), and `swimlane` (422 KB / 13) — arena scratch
-   per example of roughly 15–54 KB, worth a follow-up allocation audit.
-   Writer time dominates several smaller docs types: `git` write is 82 µs of
-   a 297 µs sweep (35 examples, many scene items), `sequence` write is 72 µs
-   of 254 µs, `timeline` 40 µs of 113 µs, and `packet` 28 µs of 80 µs.
-5. **Micro rows are healthy.** Text measurement is 7 ns short, 36 ns for 60
-   ASCII (about 1.7 ns/byte), 24 ns for the 16-byte UTF-8 mix, and 0 allocs;
-   `svg.writeNumber` 10 ns and `svg.writeEscaped` 52 ns are 0 allocs.
+   viewBox of 44,971.645 × 25,966 px (verified by rendering the same source
+   with the ReleaseFast CLI; SVG 244.9 KB, fits the 1 MiB bench buffer,
+   viewBox finite and in-bounds). Rank spacing is ~104 px. Writing is not the
+   bottleneck (`Write/flowchart` averages 0.72 µs/example over the 114 docs
+   examples; the `Svg/write` micro row is 386 ns); this is layout geometry, so
+   consumers rendering dense fan-outs should expect large viewBoxes.
+3. **Tiny official rows are layout/arena-heavy; the byte budget is still
+   missed.** Official rows: `flowchart_basic` 11.46 µs / 22.8 KB,
+   `flowchart_labels` 13.02 µs / 25.7 KB, `flowchart_shapes` 21.28 µs /
+   60.6 KB, `flowchart_edges` 15.86 µs / 56.4 KB, `flowchart_styles` 9.97 µs
+   / 17.0 KB, `flowchart_subgraph` 8.88 µs / 21.9 KB, `sequence_frames`
+   9.27 µs / 38.2 KB, `state_basic` 7.90 µs / 23.8 KB; only
+   `sequence_basic` (3.93 µs / 12.5 KB) and `class_basic` (6.11 µs /
+   16.0 KB) are under 16 KiB. All are 1 alloc/op. Docs `flowchart` phase
+   averages: parse 1.01 µs, layout 1.66 µs, write 0.72 µs per example
+   (3.39 µs sum) against 4.35 µs/example full render, leaving ~0.96 µs
+   preprocess/detect/arena glue. Layout is still the largest phase, but the
+   over-16 KiB B/op is dominated by arena chunk capacity (1.5x growth), not a
+   leak; the old 23.9–126 KiB range is down to 16.6–59.2 KiB.
+4. **Docs per-example heavies.** Highest `ns/example`: `c4` 28.2 µs,
+   `packet` 20.1 µs, `agentflow` 14.6 µs, `venn` 13.8 µs, `state` 12.8 µs,
+   `sankey` 12.4 µs, `swimlane` 12.3 µs, `railroad` 12.1 µs. Layout B/op
+   per docs sweep is largest for `state` (990 KB / 22), `er` (793 KB / 25),
+   `sequence` (756 KB / 38), `railroad` (752 KB / 14), `class` (602 KB /
+   38), `git` (557 KB / 35), `wardley` (524 KB / 19), `flowchart` (474 KB /
+   114), and `agentflow` (427 KB / 12) — per-example arena scratch of
+   roughly 4–54 KB. Writer time dominates several smaller docs sweeps: `git`
+   write 82 µs of 293 µs, `sequence` write 72 µs of 254 µs, `railroad` write
+   62 µs of 169 µs, `timeline` write 40 µs of 114 µs, and `packet` write
+   28 µs of 80 µs.
+5. **Micro rows are healthy.** Text measurement is 7 ns short, 35 ns for 60
+   ASCII (about 1.6 ns/byte), 24 ns for the 16-byte UTF-8 mix, and 0 allocs;
+   `svg.writeNumber` 10 ns and `svg.writeEscaped` 56 ns are 0 allocs,
+   `svg.write` is 386 ns for the 4-item scene.
 6. **Cycles.** `--cycles` worked on this host (`perf_event_paranoid=1`):
-   `flowchart_basic` 50,361 cycles/op, 210,981 instructions/op, IPC 4.19;
-   `sequence_basic` 12,837 cycles/op, 62,356 instructions/op, IPC 4.86;
-   `all-official` 465,173 cycles/op, 1,953,693 instructions/op, IPC 4.20;
-   `flowchart_shapes` 121,497 cycles/op, IPC 4.44. Full row values are in
-   the `--cycles` command under How to run.
+   `flowchart_basic` 37,534 cycles/op, 172,591 instructions/op, IPC 4.60;
+   `sequence_basic` 12,649 cycles/op, 62,339 instructions/op, IPC 4.93;
+   `all-official` 357,782 cycles/op, 1,606,883 instructions/op, IPC 4.49;
+   `flowchart_shapes` 69,451 cycles/op, IPC 4.85. Full row values are in the
+   `--cycles` command under How to run.
 
 ## How to run, profile, and gate
 
 Run from the repository root inside the dev shell (`direnv exec . sh -c
-'...'` or export its PATH). Use isolated caches when other workers build:
-`ZIG_GLOBAL_CACHE_DIR=/tmp/zig-global-perf
-ZIG_LOCAL_CACHE_DIR=/tmp/zig-local-perf`.
+'...'` or export its PATH). Use isolated caches when other workers build or
+when comparing runs: `ZIG_GLOBAL_CACHE_DIR=/tmp/zig-global-perf2
+ZIG_LOCAL_CACHE_DIR=/tmp/zig-local-perf2`.
 
-- Full baseline:
-  `just bench -- --benchtime=200ms --count=3 --benchmem --no-env` (3m01s).
+- Full re-baseline:
+  `just bench -- --benchtime=100ms --count=2 --benchmem --no-env` (2m47s
+  including a cold build; 167 rows). For higher precision on the budget rows,
+  add focused runs: `--benchtime=300ms --count=3 --filter=official`,
+  `--benchtime=200ms --count=3 --filter=scaling`,
+  `--benchtime=300ms --count=3 --filter=Text,^Svg`, and
+  `--benchtime=150ms --count=2 --filter=docs`. A 200ms count 3 full sweep is
+  optional on a quiet host.
 - Smoke (proves every row builds and runs; not a measurement — at 8x the
-  fixed timer read inflates Text rows to ~70 ns):
-  `just bench-smoke` or
-  `zig build bench -- --benchtime=8x --count=1 --benchmem`.
+  fixed timer read inflates the Text rows): `just bench-smoke` (167 rows,
+  exit 0) or `zig build bench -- --benchtime=8x --count=1 --benchmem`.
 - Machine-readable: add `--jsonl`; one JSON object per result, e.g.
   `zig build bench -- --benchtime=1x --count=1 --benchmem --jsonl
   --filter=flowchart_basic` emits
-  `{"name":"Render/official/flowchart_basic","status":"ok","iters":1,"values":[{"value":43909,"unit":"ns/op"}, ...]}`.
-- Hardware counters: `zig build bench -- --benchtime=200ms --count=1
+  `{"name":"Render/official/flowchart_basic","status":"ok","iters":1,"values":[{"value":18680,"unit":"ns/op"}, ...]}`.
+- Hardware counters: `zig build bench -- --benchtime=100ms --count=1
   --no-env --benchmem --cycles --filter=official` (reports cycles/op,
   instructions/op, branches/op, branch-misses/op, cache-references/op,
   cache-misses/op, ipc). `perf` is not installed in this dev shell; when
   available, profile `zig build bench-bin` (`zig-out/bin/bench-mermaid`) with
-  `perf record ./zig-out/bin/bench-mermaid --benchtime=200ms --count=1
+  `perf record ./zig-out/bin/bench-mermaid --benchtime=100ms --count=1
   --filter=flowchart_basic` and `perf report`.
 - Filtering: testingx filters are comma-separated contains/glob patterns;
   use a slashless substring or group prefix (`--filter=flowchart_basic`,
@@ -328,9 +368,10 @@ ZIG_LOCAL_CACHE_DIR=/tmp/zig-local-perf`.
   `parse` and `layout`); `Render/official` names live in
   `bench/render_bench.zig` and scaling specs in `bench/scaling_bench.zig`.
 - Regression gate suggestion (do not put timing gates in `just ci`): archive
-  `--jsonl --benchmem` output on a quiet runner; hard-gate only deterministic
+  `--jsonl --benchmem` output on a quiet runner; hard-gate deterministic
   signals (no FAIL rows, no unexpected SKIPs, allocs/op not above baseline)
   and compare ns/op against this baseline with a generous tolerance (for
-  example flag >20–25% regressions and re-run before failing). Budget rows
-  worth gating whenever quiet runners are available: official rows, N100,
-  and allocation bytes; N500 is already a known fail to fix first.
+  example flag >20–25% regressions and re-run before failing). Official
+  rows, N100, and N500 latency now all clear their budgets, so they are the
+  right candidates for a soft gate; allocation-byte budgets still fail and
+  should stay advisory until the layout scratch is reduced.
