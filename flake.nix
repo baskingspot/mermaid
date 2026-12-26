@@ -32,8 +32,9 @@
               config.devShells.zig
             ];
 
-            # Project-specific tools.
-            packages = with pkgs; [ ];
+            # Project-specific tools: resvg rasterizes our SVGs for visual
+            # comparison against corpus/official/.
+            packages = with pkgs; [ resvg ];
           };
         };
     };
