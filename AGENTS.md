@@ -6,6 +6,21 @@ Working notes for AI coding agents in baskingspot/mermaid.
 
 Mermaid diagrams to SVG in Zig, with no browser and no Node. It is incubating: unstable, with no promises about its API.
 
+The repository is a scaffold. `docs/slop/design.md` holds the proposed pipeline and the open decisions. `docs/slop/references.md` records what was checked in Pele and mermaid-rs-renderer. Read both before changing the shape.
+
+## Sources of truth
+
+- Mermaid 12.1.0 (`mermaid@12.1.0`, commit `21f72f07ea22c0af48a3149c550654e80d8e40cb`) is the syntax authority. Its Jison grammars are under `corpus/mermaid-12.1.0/grammar/`.
+- `corpus/mermaid-12.1.0/specs/` holds the parser specs ported from that tag, with `SKIPPED.md` per type. `corpus/mermaid-12.1.0/suites/` records the upstream file mapping.
+- `corpus/mermaid-12.1.0/docs/` holds the code blocks from the official syntax docs, one JSON array per type.
+- `corpus/official/` holds mermaid.js-rendered SVGs and their `.mmd` sources for visual comparison. They are references, not byte-for-byte targets.
+- Do not edit files under `corpus/`. Record every divergence from Mermaid in `docs/slop/`, with the input and the behavior.
+- If code, data, or tests come from Pele or mermaid-rs-renderer, add it to `THIRD_PARTY.md` with the license. Both are MIT.
+
+## What the org has
+
+`baskingspot/svg` and `baskingspot/raster` are rasterizers limited to 256 px per side and do not draw text, so they cannot render full diagrams. `baskingspot/text` has Unicode data and segmentation, not font metrics. `baskingspot/testingx` runs tests and benchmarks, `baskingspot/cli` parses flags, and `baskingspot/stdx` holds containers and strict parsers.
+
 ## Environment
 
 Zig 0.17, the current stable. The flake is the tool contract, from `baskingspot/nix`: direnv loads the dev shell from `.envrc`, which provides Zig, `ziglint`, and the base tools. Nothing comes from the system PATH. The shell is already in it, so run commands directly. For another directory's dev shell, use `direnv exec <dir> <command>`. The justfile is the command interface: `just test`, `just lint`, `just ci`. Run `just fmt` before you commit.
