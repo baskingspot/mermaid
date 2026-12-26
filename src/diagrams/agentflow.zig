@@ -2564,34 +2564,31 @@ fn emitSelfLoop(
     w: *Work,
     edge: *const Edge,
     rect: Rect,
+    shape: flowchart_model.Shape,
     st: fstyle.Style,
     edge_items: *std.ArrayList(scene.Item),
     label_items: *std.ArrayList(scene.Item),
 ) !void {
     const paint = edgePaint(edge.kind, st, w.theme);
     const color = paint.stroke orelse w.theme.line_color;
-    const cx = rect.x + rect.w;
     const cy = rect.y + rect.h / 2;
-    const out_x = cx + 24;
+    const out_x = rect.x + rect.w + 24;
+    const start = shapes.boundary(shape, rect, .{ .x = out_x, .y = cy - 10 });
+    const end = shapes.boundary(shape, rect, .{ .x = out_x, .y = cy + 10 });
+    const c2: Point = .{ .x = out_x, .y = cy + 28 };
     const ops = [_]PathOp{
-        .{ .move_to = .{ .x = cx - 6, .y = cy - 10 } },
+        .{ .move_to = start },
         .{ .cubic_to = .{
             .c1 = .{ .x = out_x, .y = cy - 28 },
-            .c2 = .{ .x = out_x, .y = cy + 28 },
-            .to = .{ .x = cx - 6, .y = cy + 10 },
+            .c2 = c2,
+            .to = end,
         } },
     };
     try appendPath(w.arena, edge_items, &ops, paint);
     if (edge.arrow == .point) {
-        try appendArrowhead(
-            w.arena,
-            edge_items,
-            .{ .x = cx - 6, .y = cy + 10 },
-            .{ .x = out_x, .y = cy + 28 },
-            color,
-        );
+        try appendArrowhead(w.arena, edge_items, end, c2, color);
     } else if (edge.arrow == .cross) {
-        try appendCross(w.arena, edge_items, .{ .x = cx - 6, .y = cy + 10 }, color);
+        try appendCross(w.arena, edge_items, end, color);
     }
     if (edge.label.len > 0) {
         const label_size = @max(w.theme.font_size * 0.875, 1);
@@ -2615,6 +2612,7 @@ fn emitEdgePath(
     edge_items: *std.ArrayList(scene.Item),
     label_items: *std.ArrayList(scene.Item),
     loop_rect: ?Rect,
+    loop_shape: ?flowchart_model.Shape,
 ) !void {
     if (points.len >= 2 and !(points.len == 2 and points[0].x == points[1].x and
         points[0].y == points[1].y))
@@ -2647,7 +2645,8 @@ fn emitEdgePath(
         return;
     }
     if (loop_rect) |rect| {
-        try emitSelfLoop(w, edge, rect, st, edge_items, label_items);
+        const shape = loop_shape orelse .rounded;
+        try emitSelfLoop(w, edge, rect, shape, st, edge_items, label_items);
     }
 }
 
@@ -2715,30 +2714,43 @@ const GraphEdgePlan = struct {
     self_loop: bool,
 };
 
+fn childShape(w: *const Work, child: Child) flowchart_model.Shape {
+    if (child.is_cluster) return .rect;
+    const ent = w.entities.items[child.entity_index];
+    if (ent.kind == .collapsed) return .collapsed_group;
+    return flowchartShape(ent.shape);
+}
+
+/// Snap a routed polyline's first and last points from the node bounding box
+/// to the actual shape outline, so arrowheads touch the drawn boundary.
+fn snapRouteEndpoints(
+    w: *const Work,
+    pts: []Point,
+    from_child: Child,
+    to_child: Child,
+) void {
+    if (pts.len < 2) return;
+    const last = pts.len - 1;
+    pts[0] = shapes.boundary(childShape(w, from_child), from_child.rect, pts[1]);
+    pts[last] = shapes.boundary(childShape(w, to_child), to_child.rect, pts[last - 1]);
+}
+
 fn containerSegment(
     w: *const Work,
     frame: Rect,
-    child: Rect,
+    child: Child,
     side: ContainerSide,
 ) struct { a: Point, b: Point } {
     const fc = rectCenter(frame);
-    const cc = rectCenter(child);
+    const cc = rectCenter(child.rect);
     const fallback = fallbackDir(w);
     const dir = normalizeDir(.{ .x = cc.x - fc.x, .y = cc.y - fc.y }, fallback);
-    switch (side) {
-        .child_to_container => {
-            return .{
-                .a = rayBoundary(child, cc, dir),
-                .b = rayBoundary(frame, fc, dir),
-            };
-        },
-        .container_to_child => {
-            return .{
-                .a = rayBoundary(frame, fc, dir),
-                .b = rayBoundary(child, cc, .{ .x = -dir.x, .y = -dir.y }),
-            };
-        },
-    }
+    const border = rayBoundary(frame, fc, dir);
+    const child_edge = shapes.boundary(childShape(w, child), child.rect, border);
+    return switch (side) {
+        .child_to_container => .{ .a = child_edge, .b = border },
+        .container_to_child => .{ .a = border, .b = child_edge },
+    };
 }
 
 fn translateOp(op: *PathOp, dx: f32, dy: f32) void {
@@ -2929,8 +2941,24 @@ fn layoutLevel(w: *Work, container: ?[]const u8) !Output {
                 try pts.append(w.arena, .{ .x = gp.x, .y = gp.y });
             }
         }
-        const loop_rect: ?Rect = if (plan.self_loop) children[plan.from_child].rect else null;
-        try emitEdgePath(w, edge, pts.items, st, &out.edges, &out.labels, loop_rect);
+        const from_child = children[plan.from_child];
+        const to_child = children[plan.to_child];
+        if (!plan.self_loop) snapRouteEndpoints(w, pts.items, from_child, to_child);
+        const loop_rect: ?Rect = if (plan.self_loop) from_child.rect else null;
+        const loop_shape: ?flowchart_model.Shape = if (plan.self_loop)
+            childShape(w, from_child)
+        else
+            null;
+        try emitEdgePath(
+            w,
+            edge,
+            pts.items,
+            st,
+            &out.edges,
+            &out.labels,
+            loop_rect,
+            loop_shape,
+        );
     }
 
     // 4. Draw leaf entities at their placements.
@@ -3022,11 +3050,11 @@ fn layoutLevel(w: *Work, container: ?[]const u8) !Output {
     for (deferred.items) |item| {
         if (item.child_index >= children.len) continue;
         const child = children[item.child_index];
-        const seg = containerSegment(w, local_frame, child.rect, item.side);
+        const seg = containerSegment(w, local_frame, child, item.side);
         const edge = &w.model.edges[item.model_edge];
         const st = try edgeStyleOf(w, edge);
         const pts = [_]Point{ seg.a, seg.b };
-        try emitEdgePath(w, edge, &pts, st, &out.edges, &out.labels, null);
+        try emitEdgePath(w, edge, &pts, st, &out.edges, &out.labels, null, null);
     }
 
     out.width = frame.w;
@@ -3689,4 +3717,222 @@ test "agentflow generated larger graph is deterministic, finite, and fast" {
     try testing.expectEqualStrings(first, second);
     try testing.expect(mem.find(u8, first, ">Team 7</text>") != null);
     try testing.expect(mem.find(u8, first, ">Step 7-11</text>") != null);
+}
+
+fn testColorMatches(a: Color, b: Color) bool {
+    return a.r == b.r and a.g == b.g and a.b == b.b and @abs(a.a - b.a) < 0.01;
+}
+
+fn testPaintFilledWith(paint: Paint, color: Color) bool {
+    const fill = paint.fill orelse return false;
+    return testColorMatches(fill, color);
+}
+
+fn testRectsOverlap(a: Rect, b: Rect) bool {
+    const overlap_x = @min(a.x + a.w, b.x + b.w) - @max(a.x, b.x);
+    const overlap_y = @min(a.y + a.h, b.y + b.h) - @max(a.y, b.y);
+    return overlap_x > 0.01 and overlap_y > 0.01;
+}
+
+fn testRectContains(outer: Rect, inner: Rect) bool {
+    return inner.x >= outer.x - 0.01 and inner.y >= outer.y - 0.01 and
+        inner.x + inner.w <= outer.x + outer.w + 0.01 and
+        inner.y + inner.h <= outer.y + outer.h + 0.01;
+}
+
+fn testRectArea(r: Rect) f32 {
+    return r.w * r.h;
+}
+
+test "agentflow nested flow containers separate, nest, and route cluster edges" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const th = theme_mod.Theme.default;
+    const source =
+        \\agentflow-beta TB
+        \\  connector llm["LLM API"]
+        \\  flow coffee_team["Coffee Team"]
+        \\    flow researcher["Researcher"]
+        \\      research["research_location"]@{ shape: tool }
+        \\      write["write_copy"]@{ shape: tool, connectorRef: "llm.chat" }
+        \\      research --> write
+        \\    end
+        \\    flow designer["Designer"]
+        \\      render["generate_html"]@{ shape: tool }
+        \\      brand["Nordic Brand Guide"]@{ shape: refdoc }
+        \\      render -.- brand
+        \\    end
+        \\    researcher --> designer
+        \\  end
+    ;
+    const sc = try renderScene(arena, source, .{});
+    var clusters: std.ArrayList(Rect) = .empty;
+    var nodes: std.ArrayList(Rect) = .empty;
+    var connector: ?Rect = null;
+    var tips: std.ArrayList(Point) = .empty;
+    for (sc.items) |item| switch (item) {
+        .rect => |r| {
+            if (testPaintFilledWith(r.paint, th.secondary_color)) {
+                try clusters.append(arena, r.rect);
+            } else if (testPaintFilledWith(r.paint, th.tertiary)) {
+                connector = r.rect;
+            } else if (testPaintFilledWith(r.paint, th.primary_color)) {
+                try nodes.append(arena, r.rect);
+            }
+        },
+        .path => |p| {
+            if (!testPaintFilledWith(p.paint, th.line_color)) continue;
+            if (p.ops.len < 3) continue;
+            switch (p.ops[0]) {
+                .move_to => |tip| try tips.append(arena, tip),
+                else => {},
+            }
+        },
+        else => {},
+    };
+    try testing.expectEqual(@as(usize, 3), clusters.items.len);
+    var root_index: usize = 0;
+    for (clusters.items, 0..) |rect, i| {
+        if (testRectArea(rect) > testRectArea(clusters.items[root_index])) root_index = i;
+    }
+    const root = clusters.items[root_index];
+    var children: [2]Rect = undefined;
+    var child_count: usize = 0;
+    for (clusters.items, 0..) |rect, i| {
+        if (i == root_index) continue;
+        try testing.expect(testRectContains(root, rect));
+        children[child_count] = rect;
+        child_count += 1;
+    }
+    try testing.expectEqual(@as(usize, 2), child_count);
+    try testing.expect(!testRectsOverlap(children[0], children[1]));
+    const llm_rect = connector orelse return error.TestUnexpectedResult;
+    try testing.expect(!testRectsOverlap(llm_rect, root));
+    for (nodes.items) |rect| try testing.expect(testRectContains(root, rect));
+    const designer = if (children[0].y >= children[1].y) children[0] else children[1];
+    var landed: bool = false;
+    for (tips.items) |tip| {
+        if (@abs(tip.y - designer.y) <= 0.6 and tip.x >= designer.x and
+            tip.x <= designer.x + designer.w)
+        {
+            landed = true;
+        }
+    }
+    try testing.expect(landed);
+}
+
+test "agentflow container edges point at the child boundary on the near side" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const th = theme_mod.Theme.default;
+    const sources = [_][]const u8{
+        "agentflow-beta TB\n  flow f[\"F\"]\n    a[\"Task A\"]\n    f --> a\n  end\n",
+        "agentflow-beta TB\n  flow f[\"F\"]\n    a[\"Task A\"]\n    a --> f\n  end\n",
+    };
+    for (sources, 0..) |source, direction| {
+        const sc = try renderScene(arena, source, .{});
+        var frame: ?Rect = null;
+        var child: ?Rect = null;
+        var tip: ?Point = null;
+        var line_start: ?Point = null;
+        for (sc.items) |item| switch (item) {
+            .rect => |r| {
+                if (testPaintFilledWith(r.paint, th.secondary_color)) frame = r.rect;
+                if (testPaintFilledWith(r.paint, th.primary_color)) child = r.rect;
+            },
+            .path => |p| {
+                if (testPaintFilledWith(p.paint, th.line_color) and p.ops.len >= 3) {
+                    switch (p.ops[0]) {
+                        .move_to => |pt| tip = pt,
+                        else => {},
+                    }
+                } else if (!testPaintFilledWith(p.paint, th.line_color) and
+                    p.paint.fill == null and p.paint.stroke != null and p.ops.len >= 2)
+                {
+                    switch (p.ops[0]) {
+                        .move_to => |pt| line_start = pt,
+                        else => {},
+                    }
+                }
+            },
+            else => {},
+        };
+        const child_rect = child orelse return error.TestUnexpectedResult;
+        const frame_rect = frame orelse return error.TestUnexpectedResult;
+        const arrow_tip = tip orelse return error.TestUnexpectedResult;
+        const start = line_start orelse return error.TestUnexpectedResult;
+        if (direction == 0) {
+            // Container to child: from the frame border to the near child edge.
+            try testing.expect(@abs(start.y - (frame_rect.y + frame_rect.h)) <= 0.6);
+            try testing.expect(@abs(arrow_tip.y - (child_rect.y + child_rect.h)) <= 0.6);
+        } else {
+            // Child to container: from the child edge to the frame border.
+            try testing.expect(@abs(start.y - (child_rect.y + child_rect.h)) <= 0.6);
+            try testing.expect(@abs(arrow_tip.y - (frame_rect.y + frame_rect.h)) <= 0.6);
+        }
+    }
+}
+
+test "agentflow diamond arrowheads stop on the diamond outline" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const th = theme_mod.Theme.default;
+    const source =
+        \\agentflow-beta TB
+        \\  check["Tests pass?"]@{ shape: decision }
+        \\  fix["Fix the build"]@{ shape: task }
+        \\  fix --x check
+    ;
+    const sc = try renderScene(arena, source, .{});
+    var diamond: ?Rect = null;
+    var diamond_center: Point = .{ .x = 0, .y = 0 };
+    var cross_center: ?Point = null;
+    for (sc.items) |item| switch (item) {
+        .path => |p| {
+            if (testPaintFilledWith(p.paint, th.primary_color) and
+                p.paint.stroke != null and p.ops.len >= 4)
+            {
+                var bounds: Bounds = .{};
+                for (p.ops) |op| switch (op) {
+                    .move_to => |pt| bounds.addPoint(pt),
+                    .line_to => |pt| bounds.addPoint(pt),
+                    else => {},
+                };
+                if (bounds.any) {
+                    diamond = .{
+                        .x = bounds.min_x,
+                        .y = bounds.min_y,
+                        .w = bounds.max_x - bounds.min_x,
+                        .h = bounds.max_y - bounds.min_y,
+                    };
+                    diamond_center = .{
+                        .x = bounds.min_x + (bounds.max_x - bounds.min_x) * 0.5,
+                        .y = bounds.min_y + (bounds.max_y - bounds.min_y) * 0.5,
+                    };
+                }
+            } else if (p.paint.fill == null and p.paint.stroke != null and
+                testColorMatches(p.paint.stroke.?, th.@"error") and p.ops.len >= 4)
+            {
+                for (p.ops) |op| switch (op) {
+                    .move_to => |pt| {
+                        if (cross_center == null) {
+                            cross_center = .{ .x = pt.x + 5, .y = pt.y + 5 };
+                        }
+                    },
+                    else => {},
+                };
+            }
+        },
+        else => {},
+    };
+    const rect = diamond orelse return error.TestUnexpectedResult;
+    const tip = cross_center orelse return error.TestUnexpectedResult;
+    const hw = rect.w * 0.5;
+    const hh = rect.h * 0.5;
+    const on_diamond = @abs(tip.x - diamond_center.x) / hw +
+        @abs(tip.y - diamond_center.y) / hh;
+    try testing.expect(on_diamond > 0.95 and on_diamond < 1.05);
 }

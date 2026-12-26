@@ -80,8 +80,8 @@ pub fn size(shape: Shape, m: Metrics) Size {
         },
         .odd => blk: {
             const h = th + 26;
-            const point = h * 0.35;
-            break :blk .{ .w = tw + point + 24, .h = h };
+            const notch = h * 0.25;
+            break :blk .{ .w = tw + 2 * notch + 20, .h = h };
         },
         .lean_r, .lean_l => blk: {
             const h = th + 26;
@@ -230,12 +230,14 @@ fn polygon(shape: Shape, rect: Rect) ?Poly {
             poly.push(x0, cy);
         },
         .odd => {
-            const point = @min(w * 0.30, h * 0.35);
+            // Mermaid's asymmetric shape: straight right edge with a
+            // concave V-notch cut into the left edge at mid-height.
+            const notch = @min(w * 0.25, h * 0.25);
             poly.push(x0, y0);
-            poly.push(x1 - point, y0);
-            poly.push(x1, cy);
-            poly.push(x1 - point, y1);
+            poly.push(x1, y0);
+            poly.push(x1, y1);
             poly.push(x0, y1);
+            poly.push(x0 + notch, cy);
         },
         .lean_r => {
             const slant = h * 0.30;
@@ -326,7 +328,7 @@ fn polygon(shape: Shape, rect: Rect) ?Poly {
 
 fn appendRectGrow(
     arena: Allocator,
-    items: *std.ArrayList(scene.Item),
+    items: anytype,
     rect: Rect,
     radius: f32,
     paint: Paint,
@@ -340,7 +342,7 @@ fn appendRectGrow(
 
 fn appendEllipseGrow(
     arena: Allocator,
-    items: *std.ArrayList(scene.Item),
+    items: anytype,
     rect: Rect,
     paint: Paint,
 ) !void {
@@ -349,7 +351,7 @@ fn appendEllipseGrow(
 
 fn appendPathGrow(
     arena: Allocator,
-    items: *std.ArrayList(scene.Item),
+    items: anytype,
     ops: *std.ArrayList(PathOp),
     paint: Paint,
 ) !void {
@@ -364,11 +366,81 @@ fn insetRect(rect: Rect, inset: f32) Rect {
     return .{ .x = rect.x + dx, .y = rect.y + dy, .w = rect.w - 2 * dx, .h = rect.h - 2 * dy };
 }
 
+/// Number of scene items `emit` appends for `shape`. Layout pre-sizes the
+/// scene item slice with this so emission never grows a list.
+pub fn emissionCount(shape: Shape) u32 {
+    return switch (shape) {
+        .text => 0,
+        .rect,
+        .rounded,
+        .stadium,
+        .circle,
+        .sm_circ,
+        .f_circ,
+        .ellipse,
+        .bang,
+        .cloud,
+        .icon_circle,
+        .icon,
+        .icon_rounded,
+        .icon_square,
+        .image_square,
+        .console,
+        .collapsed_group,
+        .brace,
+        .brace_r,
+        .braces,
+        .bolt,
+        .person,
+        .fork,
+        .doc,
+        .flag,
+        .delay,
+        .bow_rect,
+        .curv_trap,
+        .diam,
+        .hex,
+        .odd,
+        .lean_r,
+        .lean_l,
+        .trap_b,
+        .trap_t,
+        .tri,
+        .flip_tri,
+        .sl_rect,
+        .hourglass,
+        .notch_rect,
+        .notch_pent,
+        .tag_rect,
+        .folder,
+        => 1,
+        .dbl_circ,
+        .fr_circ,
+        .cross_circ,
+        .cyl,
+        .datastore,
+        .h_cyl,
+        .lin_cyl,
+        .div_rect,
+        .tag_doc,
+        .bucket,
+        => 2,
+        .fr_rect,
+        .lin_rect,
+        .win_pane,
+        .lin_doc,
+        .docs,
+        .st_rect,
+        => 3,
+        .browser => 5,
+    };
+}
+
 /// Emit the shape's geometry (no label text) into `items`. Paint applies to
 /// the main outline; decorative lines use stroke-only copies.
 pub fn emit(
     arena: Allocator,
-    items: *std.ArrayList(scene.Item),
+    items: anytype,
     shape: Shape,
     rect: Rect,
     paint: Paint,
@@ -503,7 +575,7 @@ pub fn emit(
 
 fn emitPolygon(
     arena: Allocator,
-    items: *std.ArrayList(scene.Item),
+    items: anytype,
     pts: []const Point,
     paint: Paint,
 ) !void {
@@ -521,7 +593,7 @@ fn emitPolygon(
 
 fn emitVerticalLines(
     arena: Allocator,
-    items: *std.ArrayList(scene.Item),
+    items: anytype,
     rect: Rect,
     inset: f32,
     paint: Paint,
@@ -541,7 +613,7 @@ fn emitVerticalLines(
 
 fn emitVerticalLineAt(
     arena: Allocator,
-    items: *std.ArrayList(scene.Item),
+    items: anytype,
     x: f32,
     y0: f32,
     y1: f32,
@@ -555,7 +627,7 @@ fn emitVerticalLineAt(
 
 fn emitHorizontalLineAt(
     arena: Allocator,
-    items: *std.ArrayList(scene.Item),
+    items: anytype,
     y: f32,
     x0: f32,
     x1: f32,
@@ -569,7 +641,7 @@ fn emitHorizontalLineAt(
 
 fn emitCylinderVertical(
     arena: Allocator,
-    items: *std.ArrayList(scene.Item),
+    items: anytype,
     rect: Rect,
     paint: Paint,
 ) !void {
@@ -606,7 +678,7 @@ fn emitCylinderVertical(
 
 fn emitCylinderHorizontal(
     arena: Allocator,
-    items: *std.ArrayList(scene.Item),
+    items: anytype,
     rect: Rect,
     paint: Paint,
     lined: bool,
@@ -667,7 +739,7 @@ fn appendDocumentOutline(ops: *std.ArrayList(PathOp), arena: Allocator, rect: Re
 
 fn emitDocument(
     arena: Allocator,
-    items: *std.ArrayList(scene.Item),
+    items: anytype,
     rect: Rect,
     paint: Paint,
     shape: Shape,
@@ -710,7 +782,7 @@ fn emitDocument(
 
 fn emitDocuments(
     arena: Allocator,
-    items: *std.ArrayList(scene.Item),
+    items: anytype,
     rect: Rect,
     paint: Paint,
 ) !void {
@@ -741,7 +813,7 @@ fn emitDocuments(
 
 fn emitStackedRect(
     arena: Allocator,
-    items: *std.ArrayList(scene.Item),
+    items: anytype,
     rect: Rect,
     paint: Paint,
 ) !void {
@@ -770,7 +842,7 @@ fn emitStackedRect(
 
 fn emitFlag(
     arena: Allocator,
-    items: *std.ArrayList(scene.Item),
+    items: anytype,
     rect: Rect,
     paint: Paint,
 ) !void {
@@ -798,7 +870,7 @@ fn emitFlag(
 
 fn emitDelay(
     arena: Allocator,
-    items: *std.ArrayList(scene.Item),
+    items: anytype,
     rect: Rect,
     paint: Paint,
 ) !void {
@@ -822,7 +894,7 @@ fn emitDelay(
 
 fn emitBowRect(
     arena: Allocator,
-    items: *std.ArrayList(scene.Item),
+    items: anytype,
     rect: Rect,
     paint: Paint,
 ) !void {
@@ -849,7 +921,7 @@ fn emitBowRect(
 
 fn emitCurvedTrap(
     arena: Allocator,
-    items: *std.ArrayList(scene.Item),
+    items: anytype,
     rect: Rect,
     paint: Paint,
 ) !void {
@@ -877,7 +949,7 @@ fn emitCurvedTrap(
 
 fn emitBucket(
     arena: Allocator,
-    items: *std.ArrayList(scene.Item),
+    items: anytype,
     rect: Rect,
     paint: Paint,
 ) !void {
@@ -938,14 +1010,25 @@ test "emit produces finite geometry for every shape" {
         .fill = .{ .r = 0xEC, .g = 0xEC, .b = 0xFF },
         .stroke = .{ .r = 0x93, .g = 0x70, .b = 0xDB },
     };
-    inline for (std.meta.tags(Shape)) |shape| {
-        var items: std.ArrayList(scene.Item) = .empty;
-        try emit(arena, &items, shape, rect, paint, 5);
-        switch (shape) {
-            .text => try std.testing.expectEqual(@as(usize, 0), items.items.len),
-            else => try std.testing.expect(items.items.len >= 1),
+    const Sink = struct {
+        const Self = @This();
+
+        arena: Allocator,
+        items: std.ArrayList(scene.Item) = .empty,
+
+        fn append(self: *Self, _: Allocator, item: scene.Item) !void {
+            try self.items.append(self.arena, item);
         }
-        for (items.items) |*item| {
+    };
+    inline for (std.meta.tags(Shape)) |shape| {
+        var sink: Sink = .{ .arena = arena };
+        try emit(arena, &sink, shape, rect, paint, 5);
+        try std.testing.expectEqual(@as(usize, emissionCount(shape)), sink.items.items.len);
+        switch (shape) {
+            .text => try std.testing.expectEqual(@as(usize, 0), sink.items.items.len),
+            else => try std.testing.expect(sink.items.items.len >= 1),
+        }
+        for (sink.items.items) |*item| {
             switch (item.*) {
                 .rect => |r| try std.testing.expect(r.rect.isFinite()),
                 .ellipse => |e| try std.testing.expect(e.rect.isFinite()),

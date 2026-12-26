@@ -13,8 +13,9 @@
 //! `c4BoundaryInRow`, each boundary sized around its content and a wrapped
 //! header. Shapes grow to fit their wrapped type badge, label, and description.
 //! Relations are orthogonal arrows clipped at the endpoint box edges; relation
-//! labels sit on the route with a background patch. Every allocation lives in
-//! `arena`; the model borrows `text` and the scene borrows arena storage.
+//! labels sit on the route with a background patch and are emitted after all
+//! nodes and edges, sliding to a clear spot when one exists. Every allocation
+//! lives in `arena`; the model borrows `text` and the scene borrows arena storage.
 
 const std = @import("std");
 const math = std.math;
@@ -52,6 +53,18 @@ const label_wrap: f32 = 340;
 const descr_wrap: f32 = 240;
 const header_wrap: f32 = 280;
 const rel_label_wrap: f32 = 190;
+const rel_label_pad_x: f32 = 6;
+const rel_label_pad_y: f32 = 2;
+const rel_label_gap: f32 = 4;
+const rel_label_side_x: f32 = 8;
+const rel_label_side_y: f32 = 6;
+const rel_label_edge_slack: f32 = 8;
+const rel_label_slides = [_]f32{ 0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8, 0.1, 0.9 };
+const label_search_budget: usize = 2_000_000;
+
+// Fallback fonts (DejaVu Sans) run up to ~16% wider than the Arial tables.
+// Layout with headroom so wrapped lines and pills still fit those glyphs.
+const font_safety: f32 = 1.2;
 
 const section_gap: f32 = 3;
 const line_height_factor: f32 = 1.35;
@@ -988,6 +1001,15 @@ const RelLabel = struct {
     }
 };
 
+fn layoutTextWidth(
+    measurer: text_mod.TextMeasurer,
+    text: []const u8,
+    size: f32,
+    style: text_mod.Style,
+) f32 {
+    return measurer.width(text, size, style) * font_safety;
+}
+
 fn measureBlock(
     arena: Allocator,
     measurer: text_mod.TextMeasurer,
@@ -1046,13 +1068,13 @@ fn wrapParagraph(
 ) !void {
     const trimmed = mem.trim(u8, para, " \t\r");
     if (trimmed.len == 0) return;
-    const full_w = measurer.width(trimmed, size, style);
+    const full_w = layoutTextWidth(measurer, trimmed, size, style);
     if (full_w <= max_width) {
         try out.append(arena, trimmed);
         if (full_w > max_line_w.*) max_line_w.* = full_w;
         return;
     }
-    const space_w = measurer.width(" ", size, style);
+    const space_w = layoutTextWidth(measurer, " ", size, style);
     var buf: std.ArrayList(u8) = .empty;
     var line_w: f32 = 0;
     var i: usize = 0;
@@ -1062,7 +1084,7 @@ fn wrapParagraph(
         const start = i;
         while (i < trimmed.len and trimmed[i] != ' ' and trimmed[i] != '\t') i += 1;
         const word = trimmed[start..i];
-        const word_w = measurer.width(word, size, style);
+        const word_w = layoutTextWidth(measurer, word, size, style);
         if (buf.items.len == 0) {
             try buf.appendSlice(arena, word);
             line_w = word_w;
@@ -1526,8 +1548,14 @@ fn buildRelations(l: *Layouter) !void {
         const from_rect = endpointRect(l, from_ref);
         const to_rect = endpointRect(l, to_ref);
         l.rel_points[index] = try routeBetween(l.arena, from_rect, to_rect);
-        l.rel_labels[index] = try measureRelLabel(l, rel, l.rel_points[index]);
+        l.rel_labels[index] = try measureRelLabel(
+            l,
+            rel,
+            l.rel_points[index],
+            l.rel_labels[0..index],
+        );
     }
+    resolveRelLabelOverlaps(l);
 }
 
 fn endpointRect(l: *const Layouter, ref: EndpointRef) scene.Rect {
@@ -1675,7 +1703,12 @@ fn verticalRoute(
     return points;
 }
 
-fn measureRelLabel(l: *Layouter, rel: Rel, points: []const scene.Point) !RelLabel {
+fn measureRelLabel(
+    l: *Layouter,
+    rel: Rel,
+    points: []const scene.Point,
+    prior: []const RelLabel,
+) !RelLabel {
     const th = l.th;
     var result: RelLabel = .{ .label = .{}, .techn = .{} };
     const label = try measureBlock(
@@ -1703,26 +1736,110 @@ fn measureRelLabel(l: *Layouter, rel: Rel, points: []const scene.Point) !RelLabe
     if (label.empty() and techn.empty()) return result;
     result.label = label;
     result.techn = techn;
-    const width = @max(label.width, techn.width) + 8;
-    const height = label.height + techn.height + 4;
-    const mid = polylineMidpoint(points);
-    const horizontal = @abs(mid.end.x - mid.start.x) >= @abs(mid.end.y - mid.start.y);
+    const width = @max(label.width, techn.width) + 2 * rel_label_pad_x;
+    const height = label.height + techn.height + 2 * rel_label_pad_y;
     const offset_x: f32 = @floatFromInt(rel.offset_x);
     const offset_y: f32 = @floatFromInt(rel.offset_y);
-    var cx = mid.point.x + offset_x;
-    var cy = mid.point.y + offset_y;
-    if (horizontal) {
-        cy -= height / 2 + 6;
-    } else {
-        cx += width / 2 + 8;
+    const mid = polylineAt(points, 0.5);
+    var rect = labelRectAt(mid, width, height, offset_x, offset_y, false);
+    const care = l.m.rels.len * (l.m.shapes.len + l.m.boundaries.len + l.m.rels.len) <=
+        label_search_budget;
+    if (care and !labelRectClear(l, rect, prior)) {
+        if (findClearLabelRect(l, points, width, height, prior)) |clear| rect = clear;
     }
-    result.rect = .{ .x = cx - width / 2, .y = cy - height / 2, .w = width, .h = height };
+    result.rect = rect;
     return result;
+}
+
+fn findClearLabelRect(
+    l: *const Layouter,
+    points: []const scene.Point,
+    width: f32,
+    height: f32,
+    prior: []const RelLabel,
+) ?scene.Rect {
+    for (rel_label_slides) |fraction| {
+        const mid = polylineAt(points, fraction);
+        for ([_]bool{ false, true }) |flipped| {
+            const rect = labelRectAt(mid, width, height, 0, 0, flipped);
+            if (labelRectClear(l, rect, prior)) return rect;
+        }
+    }
+    return null;
+}
+
+fn labelRectAt(
+    mid: Midpoint,
+    width: f32,
+    height: f32,
+    offset_x: f32,
+    offset_y: f32,
+    flipped: bool,
+) scene.Rect {
+    const horizontal = @abs(mid.end.x - mid.start.x) >= @abs(mid.end.y - mid.start.y);
+    if (horizontal) {
+        const y = if (flipped)
+            mid.point.y + offset_y + rel_label_side_y
+        else
+            mid.point.y + offset_y - height - rel_label_side_y;
+        return .{
+            .x = mid.point.x + offset_x - width / 2,
+            .y = y,
+            .w = width,
+            .h = height,
+        };
+    }
+    const x = if (flipped)
+        mid.point.x + offset_x - width - rel_label_side_x
+    else
+        mid.point.x + offset_x + rel_label_side_x;
+    return .{
+        .x = x,
+        .y = mid.point.y + offset_y - height / 2,
+        .w = width,
+        .h = height,
+    };
+}
+
+fn labelRectClear(l: *const Layouter, rect: scene.Rect, prior: []const RelLabel) bool {
+    for (0..l.m.shapes.len) |index| {
+        const shape = insetRect(shapeRect(l, index), rel_label_edge_slack);
+        if (rectsOverlap(rect, shape)) return false;
+    }
+    for (0..l.m.boundaries.len) |index| {
+        if (rectsOverlap(rect, boundaryHeaderRect(l, index))) return false;
+    }
+    for (prior) |other| {
+        if (other.empty()) continue;
+        if (labelRectsClash(rect, other.rect)) return false;
+    }
+    return true;
+}
+
+fn boundaryHeaderRect(l: *const Layouter, index: usize) scene.Rect {
+    const rect = boundaryRect(l, index);
+    const text = l.boundary_text[index];
+    return .{
+        .x = rect.x + boundary_pad_x,
+        .y = rect.y + boundary_header_top,
+        .w = text.width,
+        .h = text.height,
+    };
+}
+
+fn insetRect(rect: scene.Rect, amount: f32) scene.Rect {
+    const dx = @min(amount, rect.w / 2);
+    const dy = @min(amount, rect.h / 2);
+    return .{ .x = rect.x + dx, .y = rect.y + dy, .w = rect.w - 2 * dx, .h = rect.h - 2 * dy };
+}
+
+fn rectsOverlap(a: scene.Rect, b: scene.Rect) bool {
+    return a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h;
 }
 
 const Midpoint = struct { point: scene.Point, start: scene.Point, end: scene.Point };
 
-fn polylineMidpoint(points: []const scene.Point) Midpoint {
+fn polylineAt(points: []const scene.Point, fraction: f32) Midpoint {
     if (points.len == 0) {
         const zero: scene.Point = .{ .x = 0, .y = 0 };
         return .{ .point = zero, .start = zero, .end = zero };
@@ -1735,7 +1852,7 @@ fn polylineMidpoint(points: []const scene.Point) Midpoint {
     if (total <= 0) {
         return .{ .point = points[0], .start = points[0], .end = points[points.len - 1] };
     }
-    var remaining = total / 2;
+    var remaining = total * @min(@max(fraction, 0), 1);
     for (points[1..], 0..) |point, i| {
         const a = points[i];
         const b = point;
@@ -1759,6 +1876,66 @@ fn distance(a: scene.Point, b: scene.Point) f32 {
     return @sqrt(dx * dx + dy * dy);
 }
 
+fn resolveRelLabelOverlaps(l: *Layouter) void {
+    for (l.rel_labels, 0..) |*label, index| {
+        if (label.empty()) continue;
+        const prior = l.rel_labels[0..index];
+        var moves: usize = 0;
+        while (firstLabelClash(label.rect, prior)) |other| {
+            if (moves >= 8) {
+                stackLabelBelowPrior(label, prior);
+                break;
+            }
+            nudgeLabelClear(label, other);
+            moves += 1;
+        }
+    }
+}
+
+fn firstLabelClash(rect: scene.Rect, prior: []const RelLabel) ?scene.Rect {
+    for (prior) |other| {
+        if (other.empty()) continue;
+        if (labelRectsClash(rect, other.rect)) return other.rect;
+    }
+    return null;
+}
+
+fn labelRectsClash(a: scene.Rect, b: scene.Rect) bool {
+    return a.x < b.x + b.w + rel_label_gap and
+        b.x < a.x + a.w + rel_label_gap and
+        a.y < b.y + b.h + rel_label_gap and
+        b.y < a.y + a.h + rel_label_gap;
+}
+
+fn nudgeLabelClear(label: *RelLabel, other: scene.Rect) void {
+    const rect = label.rect;
+    const candidates = [_]struct { x_axis: bool, delta: f32 }{
+        .{ .x_axis = true, .delta = other.x + other.w + rel_label_gap - rect.x },
+        .{ .x_axis = true, .delta = other.x - rel_label_gap - rect.x - rect.w },
+        .{ .x_axis = false, .delta = other.y + other.h + rel_label_gap - rect.y },
+        .{ .x_axis = false, .delta = other.y - rel_label_gap - rect.y - rect.h },
+    };
+    var best = candidates[0];
+    for (candidates[1..]) |candidate| {
+        if (@abs(candidate.delta) < @abs(best.delta)) best = candidate;
+    }
+    if (best.x_axis) {
+        label.rect.x += best.delta;
+    } else {
+        label.rect.y += best.delta;
+    }
+}
+
+fn stackLabelBelowPrior(label: *RelLabel, prior: []const RelLabel) void {
+    var bottom: ?f32 = null;
+    for (prior) |other| {
+        if (other.empty()) continue;
+        const edge = other.rect.y + other.rect.h;
+        bottom = if (bottom) |b| @max(b, edge) else edge;
+    }
+    if (bottom) |b| label.rect.y = b + rel_label_gap;
+}
+
 // ---------------------------------------------------------------------------
 // Scene emission
 // ---------------------------------------------------------------------------
@@ -1779,7 +1956,7 @@ fn emit(l: *Layouter) !scene.Scene {
     const title_size = th.font_size + title_size_delta;
     const title_h: f32 = if (l.m.title != null) title_size * line_height_factor else 0;
     const title_w: f32 = if (l.m.title) |title|
-        l.opts.measurer.width(title, title_size, .{ .bold = true })
+        layoutTextWidth(l.opts.measurer, title, title_size, .{ .bold = true })
     else
         0;
     const has_content = !bounds.empty();
@@ -1796,8 +1973,9 @@ fn emit(l: *Layouter) !scene.Scene {
 
     var items: std.ArrayList(scene.Item) = .empty;
     try emitBoundaries(l, &items, shift_x, shift_y);
-    try emitRelations(l, &items, shift_x, shift_y);
     try emitShapes(l, &items, shift_x, shift_y);
+    try emitRelationEdges(l, &items, shift_x, shift_y);
+    try emitRelationLabels(l, &items, shift_x, shift_y);
     if (l.m.title) |title| {
         try items.append(l.arena, .{ .text = .{
             .pos = .{ .x = width / 2, .y = margin + title_h / 2 },
@@ -1937,7 +2115,7 @@ fn emitCenteredBlock(
     return y + section_gap;
 }
 
-fn emitRelations(l: *Layouter, items: *std.ArrayList(scene.Item), dx: f32, dy: f32) !void {
+fn emitRelationEdges(l: *Layouter, items: *std.ArrayList(scene.Item), dx: f32, dy: f32) !void {
     const th = l.th;
     for (l.m.rels, 0..) |rel, index| {
         const points = l.rel_points[index];
@@ -1969,6 +2147,11 @@ fn emitRelations(l: *Layouter, items: *std.ArrayList(scene.Item), dx: f32, dy: f
             const from = shiftPoint(points[points.len - 2], dx, dy);
             try appendArrowHead(l.arena, items, tip, from, line_color);
         }
+    }
+}
+
+fn emitRelationLabels(l: *Layouter, items: *std.ArrayList(scene.Item), dx: f32, dy: f32) !void {
+    for (l.m.rels, 0..) |rel, index| {
         try emitRelLabel(l, &l.rel_labels[index], rel, items, dx, dy);
     }
 }
@@ -2021,7 +2204,7 @@ fn emitRelLabel(
     } });
     const color = rel.text_color orelse th.text_color;
     const center_x = rect.x + rect.w / 2;
-    var cursor_y = rect.y + 2;
+    var cursor_y = rect.y + rel_label_pad_y;
     cursor_y = try emitRelBlock(l.arena, items, label.label, center_x, cursor_y, color);
     _ = try emitRelBlock(l.arena, items, label.techn, center_x, cursor_y, color);
 }
@@ -2182,6 +2365,39 @@ fn loadDocs(arena: Allocator, path: []const u8) ![]const []const u8 {
     return sources;
 }
 
+fn isNodeRect(item: scene.Item) bool {
+    return switch (item) {
+        .rect => |r| r.paint.fill != null and r.paint.stroke != null,
+        else => false,
+    };
+}
+
+fn isLabelPill(item: scene.Item) bool {
+    return switch (item) {
+        .rect => |r| r.paint.stroke == null and r.radius == 3,
+        else => false,
+    };
+}
+
+fn normalizeSpaces(arena: Allocator, text: []const u8) ![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    var pending_space = false;
+    for (text) |byte| {
+        const is_space = byte == ' ' or byte == '\t' or byte == '\n' or byte == '\r';
+        if (is_space) {
+            pending_space = out.items.len > 0;
+            continue;
+        }
+        if (pending_space) {
+            try out.append(arena, ' ');
+            pending_space = false;
+        }
+        try out.append(arena, byte);
+    }
+    const result = try out.toOwnedSlice(arena);
+    return result;
+}
+
 test "c4 docs examples parse and render deterministically" {
     var state = testArena();
     defer state.deinit();
@@ -2240,6 +2456,90 @@ test "c4 docs examples parse and render deterministically" {
         }
         for (needles[index]) |needle| {
             try testing.expect(mem.find(u8, hay, needle) != null);
+        }
+    }
+}
+
+test "c4 relation labels draw above nodes and clear of each other" {
+    var state = testArena();
+    defer state.deinit();
+    const arena = state.allocator();
+    const docs = try loadDocs(arena, "corpus/mermaid-12.1.0/docs/c4-docs.json");
+
+    for (docs) |raw_source| {
+        const source = try stripCommentLines(arena, stripFrontmatter(raw_source));
+        const model = try parse(arena, source);
+        const sc = try renderScene(arena, source, .{});
+        try expectFiniteScene(&sc);
+
+        var last_node_rect: usize = 0;
+        var has_node_rect = false;
+        for (sc.items, 0..) |item, index| {
+            if (isNodeRect(item)) {
+                last_node_rect = index;
+                has_node_rect = true;
+            }
+        }
+        try testing.expect(has_node_rect);
+
+        var expected_pills: usize = 0;
+        for (model.rels) |rel| {
+            if (rel.label.len > 0 or rel.techn.len > 0) expected_pills += 1;
+        }
+
+        var pills: std.ArrayList(scene.Rect) = .empty;
+        var first_pill: ?usize = null;
+        for (sc.items, 0..) |item, index| {
+            if (!isLabelPill(item)) continue;
+            try testing.expect(index > last_node_rect);
+            if (first_pill == null) first_pill = index;
+            try pills.append(arena, item.rect.rect);
+        }
+        try testing.expectEqual(expected_pills, pills.items.len);
+        if (expected_pills == 0) continue;
+
+        const pill_start = first_pill.?;
+        const title_index = if (model.title != null) sc.items.len - 1 else sc.items.len;
+        var label_text: std.ArrayList(u8) = .empty;
+        var current_pill: ?scene.Rect = null;
+        for (sc.items[pill_start..title_index]) |item| switch (item) {
+            .rect => |r| {
+                try testing.expect(isLabelPill(item));
+                current_pill = r.rect;
+            },
+            .text => |t| {
+                try testing.expect(current_pill != null);
+                const pill = current_pill.?;
+                const style: text_mod.Style = .{ .bold = t.weight == .bold };
+                const text_w = layoutTextWidth(
+                    text_mod.TextMeasurer.default,
+                    t.text,
+                    t.size,
+                    style,
+                );
+                try testing.expect(text_w <= pill.w - 2 * rel_label_pad_x + 0.05);
+                try label_text.appendSlice(arena, t.text);
+                try label_text.append(arena, ' ');
+            },
+            else => try testing.expect(false),
+        };
+        const hay = try normalizeSpaces(arena, label_text.items);
+        for (model.rels) |rel| {
+            if (rel.label.len > 0) {
+                const decoded = try decodeMarkup(arena, rel.label);
+                try testing.expect(mem.find(u8, hay, try normalizeSpaces(arena, decoded)) != null);
+            }
+            if (rel.techn.len > 0) {
+                const techn = try arena.print("[{s}]", .{rel.techn});
+                try testing.expect(mem.find(u8, hay, try normalizeSpaces(arena, techn)) != null);
+            }
+        }
+        for (pills.items, 0..) |a, i| {
+            for (pills.items[i + 1 ..]) |b| {
+                const overlap = a.x < b.x + b.w - 0.01 and b.x < a.x + a.w - 0.01 and
+                    a.y < b.y + b.h - 0.01 and b.y < a.y + a.h - 0.01;
+                try testing.expect(!overlap);
+            }
         }
     }
 }

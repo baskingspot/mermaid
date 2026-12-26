@@ -27,10 +27,12 @@ const style = @import("style.zig");
 const pad_x: f32 = 25.0;
 const pad_top: f32 = 35.0;
 const pad_bottom: f32 = 20.0;
-const label_pad_x: f32 = 4.0;
-const label_pad_y: f32 = 2.0;
+const label_pad_x: f32 = 6.0;
+const label_pad_y: f32 = 3.0;
 const label_line_gap: f32 = 8.0;
 const parallel_gap: f32 = 12.0;
+const reverse_bow: f32 = 28.0;
+const cluster_gap_ratio: f32 = 0.8;
 const arrow_len: f32 = 10.0;
 const arrow_half: f32 = 4.0;
 const head_circle_r: f32 = 5.0;
@@ -88,10 +90,34 @@ const Pair = struct {
     high_item: u32,
 };
 
-const PairRec = struct {
-    boundary: u32,
+const PosPair = struct {
     low_pos: u32,
     high_pos: u32,
+};
+
+const CrossIndex = struct {
+    pair_start: []u32,
+    pair_order: []u32,
+    recs: []PosPair,
+    bit: []u32,
+};
+
+const ItemSink = struct {
+    items: []scene.Item,
+    len: usize = 0,
+
+    pub fn append(self: *ItemSink, _: Allocator, item: scene.Item) !void {
+        if (self.len >= self.items.len) return error.InvalidGeometry;
+        self.items[self.len] = item;
+        self.len += 1;
+    }
+};
+
+const SceneItemCounts = struct {
+    clusters: usize = 0,
+    edges: usize = 0,
+    nodes: usize = 0,
+    labels: usize = 0,
 };
 
 const Bounds = struct {
@@ -160,6 +186,7 @@ const Work = struct {
     pedges: std.ArrayList(PEdge),
     dummies: std.ArrayList(Dummy),
     synth_map: std.StringHashMapUnmanaged(u32),
+    cluster_content: []?Rect = &.{},
 
     max_rank: u32 = 0,
     layer_start: []u32 = &.{},
@@ -377,6 +404,52 @@ fn projectGraph(w: *Work) !void {
     w.sg_entity = try w.arena.alloc(?u32, SG);
     for (w.sg_entity) |*slot| slot.* = null;
 
+    // Content and routing-proxy requirements are model properties; compute
+    // them before creating entities so the entity list can be sized exactly.
+    w.node_has_content = try w.arena.alloc(bool, SG);
+    for (w.node_has_content) |*slot| slot.* = false;
+    for (0..SG) |s_usize| {
+        const s: u32 = @intCast(s_usize);
+        var has = false;
+        for (w.model.subgraphs[s].nodes) |id| {
+            if (w.model.subgraph_index.get(id)) |child| {
+                if (child != s and !isHiddenSg(w, @intCast(child))) has = true;
+            } else if (w.model.vertex_index.get(id)) |vi| {
+                if (w.outer_collapsed[s] == null and w.node_parent[vi] == s) has = true;
+            }
+        }
+        w.node_has_content[s] = has;
+    }
+    const proxy_needed = try w.arena.alloc(bool, SG);
+    for (proxy_needed) |*slot| slot.* = false;
+    for (w.model.edges) |e| {
+        for ([_][]const u8{ e.start, e.end }) |id| {
+            if (w.model.subgraph_index.get(id)) |si| {
+                if (w.outer_collapsed[si] == null) proxy_needed[si] = true;
+            }
+        }
+    }
+    var known_entities: usize = 0;
+    for (0..SG) |s_usize| {
+        const s: u32 = @intCast(s_usize);
+        if (w.outer_collapsed[s] == s) known_entities += 1;
+    }
+    for (w.model.vertices, 0..) |v, vi| {
+        if (w.model.subgraph_index.get(v.id) != null) continue;
+        if (w.node_parent[vi]) |parent| {
+            if (w.outer_collapsed[parent] != null) continue;
+        }
+        known_entities += 1;
+    }
+    for (0..SG) |s_usize| {
+        const s: u32 = @intCast(s_usize);
+        if (w.outer_collapsed[s] != null) continue;
+        if (w.model.subgraphs[s].isCollapsed()) continue;
+        if (!w.node_has_content[s] or proxy_needed[s]) known_entities += 1;
+    }
+    try w.entities.ensureTotalCapacityPrecise(w.arena, known_entities);
+    try w.pedges.ensureTotalCapacityPrecise(w.arena, w.model.edges.len);
+
     for (w.model.vertices, 0..) |v, vi| {
         // A vertex entry that shares an id with a subgraph is the cluster
         // boundary node created for edge endpoints; the cluster proxy or
@@ -403,36 +476,6 @@ fn projectGraph(w: *Work) !void {
         w.vertex_entity[vi] = index;
     }
 
-    w.node_has_content = try w.arena.alloc(bool, SG);
-    for (w.node_has_content) |*slot| slot.* = false;
-    for (0..SG) |s| {
-        var has = false;
-        for (w.model.subgraphs[s].nodes) |id| {
-            if (w.model.subgraph_index.get(id)) |child| {
-                if (child != s and !isHiddenSg(w, @intCast(child))) has = true;
-            } else if (w.model.vertex_index.get(id)) |vi| {
-                if (w.vertex_entity[vi]) |ent| {
-                    const member = w.entities.items[ent];
-                    if (member.drawn and member.container == @as(u32, @intCast(s))) {
-                        has = true;
-                    }
-                }
-            }
-        }
-        w.node_has_content[s] = has;
-    }
-
-    // Only clusters with an edge endpoint need a routing proxy; empty
-    // clusters always need one so their title-only box participates in layout.
-    const proxy_needed = try w.arena.alloc(bool, SG);
-    for (proxy_needed) |*slot| slot.* = false;
-    for (w.model.edges) |e| {
-        for ([_][]const u8{ e.start, e.end }) |id| {
-            if (w.model.subgraph_index.get(id)) |si| {
-                if (w.outer_collapsed[si] == null) proxy_needed[si] = true;
-            }
-        }
-    }
     for (0..SG) |s_usize| {
         const s: u32 = @intCast(s_usize);
         if (w.outer_collapsed[s]) |oc| {
@@ -481,7 +524,7 @@ fn projectGraph(w: *Work) !void {
                 pe.self_loop = true;
             }
         }
-        try w.pedges.append(w.arena, pe);
+        w.pedges.appendAssumeCapacity(pe);
     }
 }
 
@@ -539,35 +582,58 @@ fn edgeWeight(e: model.Edge) u32 {
     return @max(@as(u32, 1), e.length);
 }
 
+const Frame = struct { node: u32, next: u32 };
+
+/// Scratch reused by cycle breaking, ranking, and ordering so the arena
+/// holds one set of arrays instead of one per phase.
+const RankScratch = struct {
+    a: []u32,
+    b: []u32,
+    c: []u32,
+    start: []u32,
+    adj: []u32,
+    state: []u8,
+    frames: []Frame,
+};
+
 fn assignRanks(w: *Work) !void {
     const count = w.entityCount();
     if (count == 0) return;
-    try breakCycles(w, count);
-    try longestPathRanks(w, count);
+    const active = try activeEdges(w);
+    var scratch: RankScratch = .{
+        .a = try w.arena.alloc(u32, count),
+        .b = try w.arena.alloc(u32, count),
+        .c = try w.arena.alloc(u32, count),
+        .start = try w.arena.alloc(u32, count + 1),
+        .adj = try w.arena.alloc(u32, active.len),
+        .state = try w.arena.alloc(u8, count),
+        .frames = try w.arena.alloc(Frame, count),
+    };
+    try breakCycles(w, count, active, &scratch);
+    try longestPathRanks(w, count, active, &scratch);
     try insertDummies(w);
 }
 
-fn breakCycles(w: *Work, count: u32) !void {
-    const active = try activeEdges(w);
-    const out_deg = try w.arena.alloc(u32, count);
-    for (out_deg) |*slot| slot.* = 0;
+fn breakCycles(w: *Work, count: u32, active: []const u32, s: *RankScratch) !void {
+    const out_deg = s.a;
+    @memset(out_deg, 0);
     for (active) |pe_index| {
-        const pe = w.pedges.items[pe_index];
-        out_deg[pe.start_entity] += 1;
+        out_deg[w.pedges.items[pe_index].start_entity] += 1;
     }
-    const adj_start = try w.arena.alloc(u32, count + 1);
+    const adj_start = s.start;
     adj_start[0] = 0;
     for (0..count) |i| adj_start[i + 1] = adj_start[i] + out_deg[i];
-    const adj = try w.arena.alloc(u32, active.len);
-    const cursor = try w.arena.dupe(u32, adj_start[0..count]);
+    const adj = s.adj;
+    const cursor = s.b;
+    @memcpy(cursor, adj_start[0..count]);
     for (active) |pe_index| {
         const pe = w.pedges.items[pe_index];
         adj[cursor[pe.start_entity]] = @intCast(pe_index);
         cursor[pe.start_entity] += 1;
     }
-    const state = try w.arena.alloc(u8, count);
-    for (state) |*slot| slot.* = 0;
-    const frames = try w.arena.alloc(Frame, count);
+    const state = s.state;
+    @memset(state, 0);
+    const frames = s.frames;
     for (0..count) |root_usize| {
         const root: u32 = @intCast(root_usize);
         if (state[root] != 0) continue;
@@ -595,25 +661,27 @@ fn breakCycles(w: *Work, count: u32) !void {
     }
 }
 
-const Frame = struct { node: u32, next: u32 };
-
 /// Indices into `w.pedges` for non-dropped, non-self edges, in creation order.
 fn activeEdges(w: *const Work) ![]u32 {
-    var list: std.ArrayList(u32) = .empty;
+    var count: usize = 0;
+    for (w.pedges.items) |pe| {
+        if (!pe.dropped and !pe.self_loop) count += 1;
+    }
+    const slice = try w.arena.alloc(u32, count);
+    var cursor: usize = 0;
     for (w.pedges.items, 0..) |pe, index| {
         if (pe.dropped or pe.self_loop) continue;
-        try list.append(w.arena, @intCast(index));
+        slice[cursor] = @intCast(index);
+        cursor += 1;
     }
-    const slice = try list.toOwnedSlice(w.arena);
     return slice;
 }
 
-fn longestPathRanks(w: *Work, count: u32) !void {
-    const active = try activeEdges(w);
-    const indeg = try w.arena.alloc(u32, count);
-    for (indeg) |*slot| slot.* = 0;
-    const out_deg = try w.arena.alloc(u32, count);
-    for (out_deg) |*slot| slot.* = 0;
+fn longestPathRanks(w: *Work, count: u32, active: []const u32, s: *RankScratch) !void {
+    const indeg = s.a;
+    const out_deg = s.b;
+    @memset(indeg, 0);
+    @memset(out_deg, 0);
     for (active) |pe_index| {
         const pe = w.pedges.items[pe_index];
         const u = if (pe.reversed) pe.end_entity else pe.start_entity;
@@ -621,22 +689,22 @@ fn longestPathRanks(w: *Work, count: u32) !void {
         out_deg[u] += 1;
         indeg[v] += 1;
     }
-    const adj_start = try w.arena.alloc(u32, count + 1);
+    const adj_start = s.start;
     adj_start[0] = 0;
     for (0..count) |i| adj_start[i + 1] = adj_start[i] + out_deg[i];
-    const adj = try w.arena.alloc(u32, active.len);
-    const cursor = try w.arena.dupe(u32, adj_start[0..count]);
+    const adj = s.adj;
+    const cursor = s.c;
+    @memcpy(cursor, adj_start[0..count]);
     for (active) |pe_index| {
         const pe = w.pedges.items[pe_index];
         const u = if (pe.reversed) pe.end_entity else pe.start_entity;
         adj[cursor[u]] = @intCast(pe_index);
         cursor[u] += 1;
     }
-    const ranks = try w.arena.alloc(u32, count);
-    for (ranks) |*slot| slot.* = 0;
-    const done = try w.arena.alloc(bool, count);
-    for (done) |*slot| slot.* = false;
-    const queue = try w.arena.alloc(u32, count);
+    for (w.entities.items) |*entity| entity.rank = 0;
+    const done = s.state;
+    @memset(done, 0);
+    const queue = cursor;
     var head: u32 = 0;
     var tail: u32 = 0;
     for (0..count) |i| {
@@ -648,15 +716,15 @@ fn longestPathRanks(w: *Work, count: u32) !void {
     while (head < tail) {
         const u = queue[head];
         head += 1;
-        done[u] = true;
+        done[u] = 1;
         var i: u32 = adj_start[u];
         while (i < adj_start[u + 1]) : (i += 1) {
             const pe_index = adj[i];
             const pe = w.pedges.items[pe_index];
             const v = if (pe.reversed) pe.start_entity else pe.end_entity;
             const edge = w.model.edges[pe.model_index];
-            const candidate = ranks[u] +| edgeWeight(edge);
-            if (candidate > ranks[v]) ranks[v] = candidate;
+            const candidate = w.entities.items[u].rank +| edgeWeight(edge);
+            if (candidate > w.entities.items[v].rank) w.entities.items[v].rank = candidate;
             if (indeg[v] > 0) indeg[v] -= 1;
             if (indeg[v] == 0) {
                 queue[tail] = v;
@@ -664,26 +732,36 @@ fn longestPathRanks(w: *Work, count: u32) !void {
             }
         }
     }
-    for (ranks, 0..) |rank, i| {
-        if (!done[i]) ranks[i] = 0;
-        _ = rank;
-    }
     var max_rank: u32 = 0;
-    for (ranks) |rank| max_rank = @max(max_rank, rank);
+    for (w.entities.items, 0..) |*entity, i| {
+        if (done[i] == 0) entity.rank = 0;
+        max_rank = @max(max_rank, entity.rank);
+    }
     w.max_rank = max_rank;
-    for (w.entities.items, 0..) |*entity, i| entity.rank = ranks[i];
+}
+
+fn dummyTotal(ru: u32, rv: u32) u32 {
+    return (if (rv > ru) rv - ru else ru - rv) -| 1;
 }
 
 fn insertDummies(w: *Work) !void {
     const count = w.entityCount();
     const vertical = w.isVertical();
+    var total_dummies: usize = 0;
+    for (w.pedges.items) |pe| {
+        if (pe.dropped or pe.self_loop) continue;
+        const ru = w.entities.items[pe.start_entity].rank;
+        const rv = w.entities.items[pe.end_entity].rank;
+        total_dummies += dummyTotal(ru, rv);
+    }
+    try w.dummies.ensureTotalCapacityPrecise(w.arena, total_dummies);
     for (w.pedges.items) |*pe| {
         if (pe.dropped or pe.self_loop) continue;
         const ru = w.entities.items[pe.start_entity].rank;
         const rv = w.entities.items[pe.end_entity].rank;
         if (ru == rv) continue;
-        const step: i32 = if (rv > ru) 1 else -1;
         const diff: u32 = if (rv > ru) rv - ru else ru - rv;
+        const step: i32 = if (rv > ru) 1 else -1;
         const total: u32 = diff - 1;
         pe.dummy_start = w.dummyCount();
         pe.dummy_count = total;
@@ -699,7 +777,7 @@ fn insertDummies(w: *Work) !void {
             const rank_i: i64 = @as(i64, @intCast(ru)) + @as(i64, step) * @as(i64, k);
             const rank: u32 = @intCast(@max(rank_i, 0));
             const extent: f32 = if (k - 1 == total / 2) middle_extent else 0;
-            try w.dummies.append(w.arena, .{ .rank = rank, .extent = extent });
+            w.dummies.appendAssumeCapacity(.{ .rank = rank, .extent = extent });
         }
     }
     w.item_count = count + w.dummyCount();
@@ -708,15 +786,15 @@ fn insertDummies(w: *Work) !void {
 fn buildOrdering(w: *Work) !void {
     if (w.item_count == 0) return;
     const layer_count = w.max_rank + 1;
-    const counts = try w.arena.alloc(u32, layer_count);
-    for (counts) |*slot| slot.* = 0;
-    for (w.entities.items) |entity| counts[entity.rank] += 1;
-    for (w.dummies.items) |dummy| counts[dummy.rank] += 1;
+    const cursor = try w.arena.alloc(u32, layer_count);
+    @memset(cursor, 0);
+    for (w.entities.items) |entity| cursor[entity.rank] += 1;
+    for (w.dummies.items) |dummy| cursor[dummy.rank] += 1;
     w.layer_start = try w.arena.alloc(u32, layer_count + 1);
     w.layer_start[0] = 0;
-    for (0..layer_count) |r| w.layer_start[r + 1] = w.layer_start[r] + counts[r];
+    for (0..layer_count) |r| w.layer_start[r + 1] = w.layer_start[r] + cursor[r];
     w.order = try w.arena.alloc(u32, w.item_count);
-    const cursor = try w.arena.dupe(u32, w.layer_start[0..layer_count]);
+    for (0..layer_count) |r| cursor[r] = w.layer_start[r];
     var item: u32 = 0;
     while (item < w.item_count) : (item += 1) {
         const rank = w.itemRank(item);
@@ -726,27 +804,46 @@ fn buildOrdering(w: *Work) !void {
     try buildAdjacency(w);
 }
 
+fn pairLinkCount(w: *const Work, pe: PEdge) usize {
+    if (pe.dropped or pe.self_loop) return 0;
+    const ru = w.entities.items[pe.start_entity].rank;
+    const rv = w.entities.items[pe.end_entity].rank;
+    if (ru == rv) return 0;
+    return if (rv > ru) rv - ru else ru - rv;
+}
+
+fn writeChainPair(w: *const Work, pairs: []Pair, cursor: *usize, a: u32, b: u32) void {
+    const ra = w.itemRank(a);
+    const rb = w.itemRank(b);
+    if (ra + 1 == rb) {
+        pairs[cursor.*] = .{ .low_item = a, .high_item = b };
+        cursor.* += 1;
+    } else if (rb + 1 == ra) {
+        pairs[cursor.*] = .{ .low_item = b, .high_item = a };
+        cursor.* += 1;
+    }
+}
+
 fn buildAdjacency(w: *Work) !void {
     const entity_count = w.entityCount();
-    var pairs: std.ArrayList(Pair) = .empty;
+    var pair_count: usize = 0;
+    for (w.pedges.items) |pe| pair_count += pairLinkCount(w, pe);
+    w.pairs = try w.arena.alloc(Pair, pair_count);
+    var pair_cursor: usize = 0;
     for (w.pedges.items) |pe| {
-        if (pe.dropped or pe.self_loop or pe.dummy_count == 0) {
-            if (pe.dropped or pe.self_loop) continue;
-            try appendChainPair(w, &pairs, pe.start_entity, pe.end_entity);
-            continue;
-        }
+        if (pe.dropped or pe.self_loop) continue;
         var prev = pe.start_entity;
         var d: u32 = 0;
         while (d < pe.dummy_count) : (d += 1) {
             const current = entity_count + pe.dummy_start + d;
-            try appendChainPair(w, &pairs, prev, current);
+            writeChainPair(w, w.pairs, &pair_cursor, prev, current);
             prev = current;
         }
-        try appendChainPair(w, &pairs, prev, pe.end_entity);
+        writeChainPair(w, w.pairs, &pair_cursor, prev, pe.end_entity);
     }
-    w.pairs = try pairs.toOwnedSlice(w.arena);
+    std.debug.assert(pair_cursor == w.pairs.len);
     const degree = try w.arena.alloc(u32, w.item_count);
-    for (degree) |*slot| slot.* = 0;
+    @memset(degree, 0);
     for (w.pairs) |pair| {
         degree[pair.low_item] += 1;
         degree[pair.high_item] += 1;
@@ -755,22 +852,12 @@ fn buildAdjacency(w: *Work) !void {
     w.adj_start[0] = 0;
     for (0..w.item_count) |i| w.adj_start[i + 1] = w.adj_start[i] + degree[i];
     w.adj_items = try w.arena.alloc(u32, 2 * w.pairs.len);
-    const cursor = try w.arena.dupe(u32, w.adj_start[0..w.item_count]);
+    for (0..w.item_count) |i| degree[i] = w.adj_start[i];
     for (w.pairs) |pair| {
-        w.adj_items[cursor[pair.low_item]] = pair.high_item;
-        cursor[pair.low_item] += 1;
-        w.adj_items[cursor[pair.high_item]] = pair.low_item;
-        cursor[pair.high_item] += 1;
-    }
-}
-
-fn appendChainPair(w: *Work, pairs: *std.ArrayList(Pair), a: u32, b: u32) !void {
-    const ra = w.itemRank(a);
-    const rb = w.itemRank(b);
-    if (ra + 1 == rb) {
-        try pairs.append(w.arena, .{ .low_item = a, .high_item = b });
-    } else if (rb + 1 == ra) {
-        try pairs.append(w.arena, .{ .low_item = b, .high_item = a });
+        w.adj_items[degree[pair.low_item]] = pair.high_item;
+        degree[pair.low_item] += 1;
+        w.adj_items[degree[pair.high_item]] = pair.low_item;
+        degree[pair.high_item] += 1;
     }
 }
 
@@ -785,38 +872,82 @@ fn recomputePositions(w: *Work) void {
     }
 }
 
-fn optimizeOrder(w: *Work) !void {
-    if (w.item_count == 0) return;
-    w.pos = try w.arena.alloc(u32, w.item_count);
-    recomputePositions(w);
-    const best_order = try w.arena.dupe(u32, w.order);
-    var best_cross = try countCrossings(w);
-    const bary = try w.arena.alloc(f64, w.item_count);
-    const sweeps: u32 = if (w.item_count <= sweep_item_cap) sweep_limit else 2;
-    var iteration: u32 = 0;
-    while (iteration < sweeps) : (iteration += 1) {
-        var r: u32 = 1;
-        while (r <= w.max_rank) : (r += 1) {
-            try sweepLayer(w, r, r - 1, bary);
-            const crossings = try countCrossings(w);
-            if (crossings < best_cross) {
-                best_cross = crossings;
-                @memcpy(best_order, w.order);
-            }
-        }
-        var back: i32 = @as(i32, @intCast(w.max_rank)) - 1;
-        while (back >= 0) : (back -= 1) {
-            const rank: u32 = @intCast(back);
-            try sweepLayer(w, rank, rank + 1, bary);
-            const crossings = try countCrossings(w);
-            if (crossings < best_cross) {
-                best_cross = crossings;
-                @memcpy(best_order, w.order);
-            }
-        }
+fn buildCrossIndex(w: *Work) !CrossIndex {
+    const boundaries = w.max_rank;
+    const pair_start = try w.arena.alloc(u32, boundaries + 1);
+    @memset(pair_start, 0);
+    for (w.pairs) |pair| {
+        const boundary = w.itemRank(pair.low_item);
+        pair_start[boundary + 1] += 1;
     }
-    @memcpy(w.order, best_order);
-    recomputePositions(w);
+    var max_pairs: usize = 0;
+    var max_layer: usize = 0;
+    var b: u32 = 0;
+    while (b < boundaries) : (b += 1) {
+        pair_start[b + 1] += pair_start[b];
+        max_pairs = @max(max_pairs, pair_start[b + 1] - pair_start[b]);
+        const len: usize = w.layer_start[b + 2] - w.layer_start[b + 1];
+        max_layer = @max(max_layer, len);
+    }
+    const pair_order = try w.arena.alloc(u32, w.pairs.len);
+    const cursor = try w.arena.alloc(u32, boundaries);
+    @memcpy(cursor, pair_start[0..boundaries]);
+    for (w.pairs, 0..) |pair, i| {
+        const boundary = w.itemRank(pair.low_item);
+        pair_order[cursor[boundary]] = @intCast(i);
+        cursor[boundary] += 1;
+    }
+    return .{
+        .pair_start = pair_start,
+        .pair_order = pair_order,
+        .recs = try w.arena.alloc(PosPair, max_pairs),
+        .bit = try w.arena.alloc(u32, max_layer + 2),
+    };
+}
+
+fn posPairLess(_: void, a: PosPair, b: PosPair) bool {
+    if (a.low_pos != b.low_pos) return a.low_pos < b.low_pos;
+    return a.high_pos < b.high_pos;
+}
+
+fn crossBoundary(w: *Work, idx: *CrossIndex, boundary: u32) f64 {
+    const start = idx.pair_start[boundary];
+    const end = idx.pair_start[boundary + 1];
+    const count: usize = end - start;
+    if (count == 0) return 0;
+    var i: usize = 0;
+    while (i < count) : (i += 1) {
+        const pair = w.pairs[idx.pair_order[start + i]];
+        idx.recs[i] = .{
+            .low_pos = w.pos[pair.low_item],
+            .high_pos = w.pos[pair.high_item],
+        };
+    }
+    const recs = idx.recs[0..count];
+    std.sort.pdq(PosPair, recs, {}, posPairLess);
+    const high_len: usize = w.layer_start[boundary + 2] - w.layer_start[boundary + 1];
+    const bit_len = high_len + 2;
+    @memset(idx.bit[0..bit_len], 0);
+    var total: f64 = 0;
+    var seen: u32 = 0;
+    for (recs) |rec| {
+        const pos_val = rec.high_pos;
+        var sum: u32 = 0;
+        var k: usize = @as(usize, pos_val) + 1;
+        while (k > 0) : (k -= k & (~k +% 1)) sum += idx.bit[k];
+        total += @floatFromInt(seen - sum);
+        k = @as(usize, pos_val) + 1;
+        while (k < bit_len) : (k += k & (~k +% 1)) idx.bit[k] += 1;
+        seen += 1;
+    }
+    return total;
+}
+
+fn crossingBoundaries(w: *Work, idx: *CrossIndex, rank: u32) f64 {
+    var sum: f64 = 0;
+    if (rank > 0) sum += crossBoundary(w, idx, rank - 1);
+    if (rank < w.max_rank) sum += crossBoundary(w, idx, rank);
+    return sum;
 }
 
 const BaryCtx = struct { bary: []const f64 };
@@ -826,9 +957,10 @@ fn baryLess(ctx: BaryCtx, a: u32, b: u32) bool {
     return a < b;
 }
 
-fn sweepLayer(w: *Work, rank: u32, neighbor_rank: u32, bary: []f64) !void {
+fn layerNeedsSort(w: *Work, rank: u32, neighbor_rank: u32, bary: []f64) bool {
     const start = w.layer_start[rank];
     const end = w.layer_start[rank + 1];
+    if (end - start <= 1) return false;
     var i = start;
     while (i < end) : (i += 1) {
         const item = w.order[i];
@@ -845,57 +977,66 @@ fn sweepLayer(w: *Work, rank: u32, neighbor_rank: u32, bary: []f64) !void {
         const fallback: f64 = @floatFromInt(w.pos[item]);
         bary[item] = if (count > 0) sum / count else fallback;
     }
+    const ctx: BaryCtx = .{ .bary = bary };
+    i = start + 1;
+    while (i < end) : (i += 1) {
+        if (baryLess(ctx, w.order[i], w.order[i - 1])) return true;
+    }
+    return false;
+}
+
+fn applyLayerSort(w: *Work, rank: u32, bary: []const f64) void {
+    const start = w.layer_start[rank];
+    const end = w.layer_start[rank + 1];
     const slice = w.order[start..end];
     std.sort.pdq(u32, slice, BaryCtx{ .bary = bary }, baryLess);
     var j: u32 = 0;
     while (j < slice.len) : (j += 1) w.pos[slice[j]] = j;
 }
 
-fn pairRecLess(_: void, a: PairRec, b: PairRec) bool {
-    if (a.boundary != b.boundary) return a.boundary < b.boundary;
-    if (a.low_pos != b.low_pos) return a.low_pos < b.low_pos;
-    return a.high_pos < b.high_pos;
-}
-
-fn countCrossings(w: *Work) !f64 {
-    if (w.pairs.len == 0) return 0;
-    const recs = try w.arena.alloc(PairRec, w.pairs.len);
-    for (w.pairs, 0..) |pair, i| {
-        const boundary = w.itemRank(pair.low_item);
-        recs[i] = .{
-            .boundary = boundary,
-            .low_pos = w.pos[pair.low_item],
-            .high_pos = w.pos[pair.high_item],
-        };
-    }
-    std.sort.pdq(PairRec, recs, {}, pairRecLess);
-    var max_layer: usize = 0;
-    var r: u32 = 0;
-    while (r <= w.max_rank) : (r += 1) {
-        const len: usize = w.layer_start[r + 1] - w.layer_start[r];
-        max_layer = @max(max_layer, len);
-    }
-    const bit = try w.arena.alloc(u32, max_layer + 2);
+fn optimizeOrder(w: *Work) !void {
+    if (w.item_count == 0) return;
+    if (w.max_rank == 0 or w.pairs.len == 0) return;
+    w.pos = try w.arena.alloc(u32, w.item_count);
+    recomputePositions(w);
+    const best_order = try w.arena.dupe(u32, w.order);
+    var index = try buildCrossIndex(w);
     var total: f64 = 0;
-    var index: usize = 0;
-    while (index < recs.len) {
-        const boundary = recs[index].boundary;
-        const high_len: usize = w.layer_start[boundary + 2] - w.layer_start[boundary + 1];
-        const bit_len = high_len + 2;
-        @memset(bit[0..bit_len], 0);
-        var seen: u32 = 0;
-        while (index < recs.len and recs[index].boundary == boundary) : (index += 1) {
-            const pos_val = recs[index].high_pos;
-            var sum: u32 = 0;
-            var k: usize = @as(usize, pos_val) + 1;
-            while (k > 0) : (k -= k & (~k +% 1)) sum += bit[k];
-            total += @floatFromInt(seen - sum);
-            k = @as(usize, pos_val) + 1;
-            while (k < bit_len) : (k += k & (~k +% 1)) bit[k] += 1;
-            seen += 1;
+    var boundary: u32 = 0;
+    while (boundary < w.max_rank) : (boundary += 1) {
+        total += crossBoundary(w, &index, boundary);
+    }
+    var best_cross = total;
+    const bary = try w.arena.alloc(f64, w.item_count);
+    const sweeps: u32 = if (w.item_count <= sweep_item_cap) sweep_limit else 2;
+    var iteration: u32 = 0;
+    while (iteration < sweeps) : (iteration += 1) {
+        var r: u32 = 1;
+        while (r <= w.max_rank) : (r += 1) {
+            if (!layerNeedsSort(w, r, r - 1, bary)) continue;
+            const before = crossingBoundaries(w, &index, r);
+            applyLayerSort(w, r, bary);
+            total += crossingBoundaries(w, &index, r) - before;
+            if (total < best_cross) {
+                best_cross = total;
+                @memcpy(best_order, w.order);
+            }
+        }
+        var back: i32 = @as(i32, @intCast(w.max_rank)) - 1;
+        while (back >= 0) : (back -= 1) {
+            const rank: u32 = @intCast(back);
+            if (!layerNeedsSort(w, rank, rank + 1, bary)) continue;
+            const before = crossingBoundaries(w, &index, rank);
+            applyLayerSort(w, rank, bary);
+            total += crossingBoundaries(w, &index, rank) - before;
+            if (total < best_cross) {
+                best_cross = total;
+                @memcpy(best_order, w.order);
+            }
         }
     }
-    return total;
+    @memcpy(w.order, best_order);
+    recomputePositions(w);
 }
 
 fn finalPoint(direction: model.Direction, cross: f32, rank_center: f32) Point {
@@ -959,25 +1100,28 @@ fn computeCoordinates(w: *Work) !void {
     w.cross = try w.arena.alloc(f32, w.item_count);
     var r: u32 = 0;
     while (r < layer_count) : (r += 1) placeRankCross(w, r);
-    const rank_max = try w.arena.alloc(f32, layer_count);
-    for (rank_max) |*slot| slot.* = 0;
+    // The extent array doubles as the center array: each step reads the
+    // current extent once and then overwrites it with the computed center.
+    const rank_centers = try w.arena.alloc(f32, layer_count);
+    @memset(rank_centers, 0);
     var item: u32 = 0;
     while (item < w.item_count) : (item += 1) {
         const rank = w.itemRank(item);
-        rank_max[rank] = @max(rank_max[rank], rankExtentOf(w, item));
+        rank_centers[rank] = @max(rank_centers[rank], rankExtentOf(w, item));
     }
-    w.rank_centers = try w.arena.alloc(f32, layer_count);
-    w.rank_centers[0] = 0;
+    var prev_max = rank_centers[0];
+    rank_centers[0] = 0;
     var index: u32 = 1;
     while (index < layer_count) : (index += 1) {
+        const curr_max = rank_centers[index];
         const gap = if (index - 1 < w.max_rank)
             rank_gap[index - 1]
         else
             safeSpacing(w.theme.rank_spacing, 50.0);
-        const half_prev = rank_max[index - 1] / 2;
-        const half_curr = rank_max[index] / 2;
-        w.rank_centers[index] = w.rank_centers[index - 1] + half_prev + gap + half_curr;
+        rank_centers[index] = rank_centers[index - 1] + prev_max / 2 + gap + curr_max / 2;
+        prev_max = curr_max;
     }
+    w.rank_centers = rank_centers;
     const direction = w.model.direction;
     const count = w.entityCount();
     for (w.entities.items, 0..) |*entity, i| {
@@ -1011,13 +1155,13 @@ fn widenRankGaps(w: *Work, rank_gap: []f32) !void {
         if (diff == 1) {
             const boundary: u32 = @min(ru, rv);
             if (boundary < w.max_rank) {
-                rank_gap[boundary] = @max(rank_gap[boundary], extent + 20.0);
+                rank_gap[boundary] = @max(rank_gap[boundary], extent + 28.0);
             }
             continue;
         }
         if (pe.dummy_count == 0) continue;
         const middle = w.dummies.items[pe.dummy_start + pe.dummy_count / 2];
-        const required = extent / 2 + 20.0;
+        const required = extent / 2 + 24.0;
         if (middle.rank > 0) rank_gap[middle.rank - 1] = @max(rank_gap[middle.rank - 1], required);
         if (middle.rank < w.max_rank) rank_gap[middle.rank] = @max(rank_gap[middle.rank], required);
     }
@@ -1065,7 +1209,10 @@ fn computeClusters(w: *Work) !void {
     const SG = w.model.subgraphs.len;
     if (SG == 0) return;
     for (w.clusters) |*info| info.box = null;
-    const content = try w.arena.alloc(?Rect, SG);
+    if (w.cluster_content.len != SG) {
+        w.cluster_content = try w.arena.alloc(?Rect, SG);
+    }
+    const content = w.cluster_content;
     for (content) |*slot| slot.* = null;
     for (w.entities.items) |entity| {
         if (!hasBox(entity)) continue;
@@ -1145,30 +1292,51 @@ fn shiftSubtree(w: *Work, cluster: u32, dx: f32, dy: f32) void {
     }
 }
 
-fn shiftClusterAway(w: *Work, cluster: u32, own: Rect, other: Rect) !void {
-    const overlap_x = @min(own.x + own.w, other.x + other.w) - @max(own.x, other.x);
-    const overlap_y = @min(own.y + own.h, other.y + other.h) - @max(own.y, other.y);
-    const margin: f32 = 10.0;
+fn minClusterGap(w: *const Work) f32 {
+    return @max(12.0, safeSpacing(w.theme.node_spacing, 50.0) * cluster_gap_ratio);
+}
+
+fn axisGap(a0: f32, a1: f32, b0: f32, b1: f32) f32 {
+    return @max(a0 - b1, b0 - a1);
+}
+
+fn clustersTooClose(a: Rect, b: Rect, min_gap: f32) bool {
+    const gap_x = axisGap(a.x, a.x + a.w, b.x, b.x + b.w);
+    const gap_y = axisGap(a.y, a.y + a.h, b.y, b.y + b.h);
+    return @max(gap_x, gap_y) < min_gap;
+}
+
+fn shiftClusterAway(w: *Work, cluster: u32, own: Rect, other: Rect, min_gap: f32) !void {
+    const gap_x = axisGap(own.x, own.x + own.w, other.x, other.x + other.w);
+    const gap_y = axisGap(own.y, own.y + own.h, other.y, other.y + other.h);
+    if (@max(gap_x, gap_y) >= min_gap) return;
     const own_center = own.center();
     const other_center = other.center();
-    if (overlap_x <= overlap_y) {
-        const dx = (overlap_x + margin) * (if (own_center.x >= other_center.x) @as(f32, 1) else -1);
+    const dx_center = @abs(own_center.x - other_center.x);
+    const dy_center = @abs(own_center.y - other_center.y);
+    const shift_x = if (gap_x != gap_y) gap_x > gap_y else dx_center >= dy_center;
+    if (shift_x) {
+        const amount = min_gap - gap_x;
+        const dx = amount * (if (own_center.x >= other_center.x) @as(f32, 1) else -1);
         shiftSubtree(w, cluster, dx, 0);
     } else {
-        const dy = (overlap_y + margin) * (if (own_center.y >= other_center.y) @as(f32, 1) else -1);
+        const amount = min_gap - gap_y;
+        const dy = amount * (if (own_center.y >= other_center.y) @as(f32, 1) else -1);
         shiftSubtree(w, cluster, 0, dy);
     }
     try computeClusters(w);
 }
 
-/// Separate overlapping sibling clusters by moving the later-declared
-/// cluster's whole subtree. Bounded rounds keep it deterministic and linear
-/// enough for dense docs examples.
+/// Keep sibling clusters apart by at least `minClusterGap`, moving the
+/// later-declared cluster's whole subtree when two boxes are closer than the
+/// gap along both axes. Bounded rounds keep it deterministic.
 fn separateClusters(w: *Work) !void {
     const SG = w.model.subgraphs.len;
     if (SG < 2) return;
+    const min_gap = minClusterGap(w);
+    const max_rounds: u32 = @intCast(@min(@as(usize, 1024), SG * SG + 8));
     var round: u32 = 0;
-    while (round < 12) : (round += 1) {
+    while (round < max_rounds) : (round += 1) {
         var moved = false;
         var i: usize = 0;
         while (i < SG and !moved) : (i += 1) {
@@ -1181,13 +1349,13 @@ fn separateClusters(w: *Work) !void {
                 if (clustersRelated(w, a_idx, b_idx)) continue;
                 const a = w.clusters[a_idx].box orelse continue;
                 const b = w.clusters[b_idx].box orelse continue;
-                if (!rectsOverlap(a, b)) continue;
+                if (!clustersTooClose(a, b, min_gap)) continue;
                 const a_later = w.model.subgraphs[a_idx].declaration_index >
                     w.model.subgraphs[b_idx].declaration_index;
                 if (a_later) {
-                    try shiftClusterAway(w, a_idx, a, b);
+                    try shiftClusterAway(w, a_idx, a, b, min_gap);
                 } else {
-                    try shiftClusterAway(w, b_idx, b, a);
+                    try shiftClusterAway(w, b_idx, b, a, min_gap);
                 }
                 moved = true;
                 break;
@@ -1280,27 +1448,99 @@ fn pairKeyLess(_: void, a: PairKeyRec, b: PairKeyRec) bool {
     return a.edge < b.edge;
 }
 
+fn labelBoxHeight(label: labels.Label) f32 {
+    if (label.lines.len == 0) return 0;
+    return Work.labelHeight(label) + 2 * label_pad_y;
+}
+
+fn parallelStepFor(max_h: f32) f32 {
+    if (max_h > 0) return @max(parallel_gap, max_h + label_line_gap + 4.0);
+    return parallel_gap;
+}
+
+/// Offsets are expressed in each edge's own travel frame: positive bows to
+/// the left of travel. Back edges travel opposite to their forward twins, so
+/// prefixing them with `reverse_bow` places their arcs on the other side
+/// while forward edges stay near the center line.
+fn assignGroupOffsets(w: *Work, group: []const PairKeyRec) void {
+    if (group.len == 0) return;
+    const first = w.pedges.items[group[0].edge];
+    if (first.start_entity == first.end_entity) {
+        var max_h: f32 = 0;
+        for (group) |rec| max_h = @max(max_h, labelBoxHeight(w.pedges.items[rec.edge].label));
+        const step = parallelStepFor(max_h);
+        for (group, 0..) |rec, j| {
+            w.pedges.items[rec.edge].offset = @as(f32, @floatFromInt(j)) * step;
+        }
+        return;
+    }
+    var nf: usize = 0;
+    var nr: usize = 0;
+    var max_hf: f32 = 0;
+    var max_hr: f32 = 0;
+    for (group) |rec| {
+        const pe = w.pedges.items[rec.edge];
+        const h = labelBoxHeight(pe.label);
+        if (pe.reversed) {
+            nr += 1;
+            max_hr = @max(max_hr, h);
+        } else {
+            nf += 1;
+            max_hf = @max(max_hf, h);
+        }
+    }
+    const step_f = parallelStepFor(max_hf);
+    const step_r = parallelStepFor(max_hr);
+    if (nr == 0) {
+        const mid = @as(f32, @floatFromInt(nf - 1)) / 2.0;
+        for (group, 0..) |rec, j| {
+            w.pedges.items[rec.edge].offset = (@as(f32, @floatFromInt(j)) - mid) * step_f;
+        }
+        return;
+    }
+    if (nf == 0) {
+        for (group, 0..) |rec, j| {
+            w.pedges.items[rec.edge].offset = reverse_bow + @as(f32, @floatFromInt(j)) * step_r;
+        }
+        return;
+    }
+    var fi: usize = 0;
+    var ri: usize = 0;
+    for (group) |rec| {
+        const pe = &w.pedges.items[rec.edge];
+        if (pe.reversed) {
+            pe.offset = reverse_bow + @as(f32, @floatFromInt(ri)) * step_r;
+            ri += 1;
+        } else {
+            pe.offset = @as(f32, @floatFromInt(fi)) * step_f;
+            fi += 1;
+        }
+    }
+}
+
 fn assignParallelOffsets(w: *Work) !void {
-    var recs: std.ArrayList(PairKeyRec) = .empty;
+    var count: usize = 0;
+    for (w.pedges.items) |pe| {
+        if (!pe.dropped) count += 1;
+    }
+    const recs = try w.arena.alloc(PairKeyRec, count);
+    var cursor: usize = 0;
     for (w.pedges.items, 0..) |pe, index| {
         if (pe.dropped) continue;
         const lo: u32 = @min(pe.start_entity, pe.end_entity);
         const hi: u32 = @max(pe.start_entity, pe.end_entity);
-        const key: u64 = (@as(u64, lo) << 32) | @as(u64, hi);
-        try recs.append(w.arena, .{ .key = key, .edge = @intCast(index) });
+        recs[cursor] = .{
+            .key = (@as(u64, lo) << 32) | @as(u64, hi),
+            .edge = @intCast(index),
+        };
+        cursor += 1;
     }
-    std.sort.pdq(PairKeyRec, recs.items, {}, pairKeyLess);
+    std.sort.pdq(PairKeyRec, recs, {}, pairKeyLess);
     var i: usize = 0;
-    while (i < recs.items.len) {
+    while (i < recs.len) {
         var end = i + 1;
-        while (end < recs.items.len and recs.items[end].key == recs.items[i].key) : (end += 1) {}
-        const group_len: f32 = @floatFromInt(end - i);
-        var j = i;
-        while (j < end) : (j += 1) {
-            const position: f32 = @floatFromInt(j - i);
-            const offset = (position - (group_len - 1) / 2) * parallel_gap;
-            w.pedges.items[recs.items[j].edge].offset = offset;
-        }
+        while (end < recs.len and recs[end].key == recs[i].key) : (end += 1) {}
+        assignGroupOffsets(w, recs[i..end]);
         i = end;
     }
 }
@@ -1611,7 +1851,7 @@ fn distSquared(a: Point, b: Point) f32 {
 
 fn pushPath(
     w: *Work,
-    items: *std.ArrayList(scene.Item),
+    items: *ItemSink,
     ops: *std.ArrayList(PathOp),
     paint: scene.Paint,
 ) ![]const PathOp {
@@ -1625,7 +1865,7 @@ const HeadKind = enum { point, cross, circle };
 
 fn emitHead(
     w: *Work,
-    items: *std.ArrayList(scene.Item),
+    items: *ItemSink,
     kind: HeadKind,
     tip: Point,
     incoming: Point,
@@ -1732,7 +1972,7 @@ fn emitEdgeLabel(
     label: labels.Label,
     center: Point,
     color: Color,
-    items: *std.ArrayList(scene.Item),
+    items: *ItemSink,
     bounds: *Bounds,
 ) !void {
     if (label.lines.len == 0) return;
@@ -1766,11 +2006,31 @@ fn emitEdgeLabel(
     }
 }
 
+fn edgeLabelCenter(w: *Work, pe: *const PEdge, points: []const Point) Point {
+    const edge = &w.model.edges[pe.model_index];
+    const midpoint = polylineMidpoint(points);
+    const perp = perpendicular(midpoint.dir);
+    const height = Work.labelHeight(pe.label) + 2 * label_pad_y;
+    const push = height / 2 + label_line_gap;
+    const lateral = if (pe.offset < 0) -push else push;
+    var base = midpoint.mid;
+    if (points.len == 2) {
+        const kind = curveKind(w, edge);
+        if (kind == .smooth or kind == .linear) {
+            base.x += perp.x * pe.offset;
+            base.y += perp.y * pe.offset;
+        } else {
+            base.x += pe.offset;
+        }
+    }
+    return .{ .x = base.x + perp.x * lateral, .y = base.y + perp.y * lateral };
+}
+
 fn emitEdge(
     w: *Work,
     pe: *const PEdge,
-    edge_items: *std.ArrayList(scene.Item),
-    label_items: *std.ArrayList(scene.Item),
+    edge_items: *ItemSink,
+    label_items: *ItemSink,
     bounds: *Bounds,
 ) !void {
     if (pe.dropped) return;
@@ -1810,18 +2070,7 @@ fn emitEdge(
         }
     }
     if (pe.label.lines.len > 0) {
-        const midpoint = polylineMidpoint(points);
-        const perp = perpendicular(midpoint.dir);
-        const height = Work.labelHeight(pe.label) + 2 * label_pad_y;
-        // Parallel edges need room for their label boxes, not just for their
-        // curves; spread labels on the same side by height + gap.
-        const parallel_rank = pe.offset / parallel_gap;
-        const label_shift = parallel_rank * (height + 6.0);
-        const offset = height / 2 + label_line_gap + label_shift;
-        const center: Point = .{
-            .x = midpoint.mid.x + perp.x * offset,
-            .y = midpoint.mid.y + perp.y * offset,
-        };
+        const center = edgeLabelCenter(w, pe, points);
         try emitEdgeLabel(w, pe.label, center, label_color, label_items, bounds);
     }
 }
@@ -1832,8 +2081,8 @@ fn emitSelfLoop(
     paint: scene.Paint,
     color: ?Color,
     label_color: Color,
-    edge_items: *std.ArrayList(scene.Item),
-    label_items: *std.ArrayList(scene.Item),
+    edge_items: *ItemSink,
+    label_items: *ItemSink,
     bounds: *Bounds,
 ) !void {
     const entity = w.entities.items[pe.start_entity];
@@ -1845,7 +2094,7 @@ fn emitSelfLoop(
     }
     if (!(box.w > 0) or !(box.h > 0)) box = .{ .x = box.x - 20, .y = box.y - 15, .w = 40, .h = 30 };
     const center = box.center();
-    const out: f32 = @max(16.0, 36.0 + pe.offset * 2);
+    const out: f32 = 36.0 + pe.offset;
     const toward_start: Point = .{
         .x = box.x + box.w + out,
         .y = center.y - box.h * 0.22,
@@ -1856,8 +2105,8 @@ fn emitSelfLoop(
     };
     const start = endpointBoundary(w, pe.start_entity, toward_start);
     const end = endpointBoundary(w, pe.end_entity, toward_end);
-    const c1: Point = .{ .x = box.x + box.w + out, .y = center.y - box.h * 0.65 - pe.offset * 0.5 };
-    const c2: Point = .{ .x = box.x + box.w + out, .y = center.y + box.h * 0.65 + pe.offset * 0.5 };
+    const c1: Point = .{ .x = box.x + box.w + out, .y = center.y - box.h * 0.65 - pe.offset * 0.3 };
+    const c2: Point = .{ .x = box.x + box.w + out, .y = center.y + box.h * 0.65 + pe.offset * 0.3 };
     var ops: std.ArrayList(PathOp) = .empty;
     try ops.append(w.arena, .{ .move_to = start });
     try ops.append(w.arena, .{ .cubic_to = .{ .c1 = c1, .c2 = c2, .to = end } });
@@ -1880,7 +2129,7 @@ fn emitSelfLoop(
         const width = pe.label.max_w + 2 * label_pad_x;
         const label_center: Point = .{
             .x = box.x + box.w + out + 8 + width / 2,
-            .y = center.y,
+            .y = center.y + pe.offset,
         };
         try emitEdgeLabel(w, pe.label, label_center, label_color, label_items, bounds);
     }
@@ -1889,7 +2138,7 @@ fn emitSelfLoop(
 fn emitNode(
     w: *Work,
     entity: *const Entity,
-    items: *std.ArrayList(scene.Item),
+    items: *ItemSink,
     bounds: *Bounds,
 ) !void {
     const collapsed = entity.shape == .collapsed_group;
@@ -1922,7 +2171,7 @@ fn emitCluster(
     w: *Work,
     s: u32,
     box: Rect,
-    items: *std.ArrayList(scene.Item),
+    items: *ItemSink,
     bounds: *Bounds,
 ) !void {
     const info = w.clusters[s];
@@ -1952,12 +2201,60 @@ fn emitCluster(
     }
 }
 
+fn nonEmptyLines(label: labels.Label) usize {
+    var count: usize = 0;
+    for (label.lines) |line| {
+        if (line.len > 0) count += 1;
+    }
+    return count;
+}
+
+fn edgePathItemCount(w: *const Work, pe: *const PEdge) usize {
+    const st = w.edge_styles[pe.model_index];
+    if (st.stroke_none) return 0;
+    const edge = &w.model.edges[pe.model_index];
+    var count: usize = 1;
+    if (endHead(edge.kind) != null) count += 1;
+    if (startHead(edge.kind) != null) count += 1;
+    return count;
+}
+
+fn countSceneItems(w: *const Work) SceneItemCounts {
+    var counts: SceneItemCounts = .{};
+    const SG = w.model.subgraphs.len;
+    var s_back: i32 = @as(i32, @intCast(SG)) - 1;
+    while (s_back >= 0) : (s_back -= 1) {
+        const s: u32 = @intCast(s_back);
+        if (!w.isVisibleCluster(s)) continue;
+        if (w.clusters[s].box == null) continue;
+        counts.clusters += 1 + nonEmptyLines(w.clusters[s].label);
+    }
+    for (w.pedges.items) |pe| {
+        if (pe.dropped) continue;
+        const edge = &w.model.edges[pe.model_index];
+        if (edge.stroke == .invisible) continue;
+        counts.edges += edgePathItemCount(w, &pe);
+        if (pe.label.lines.len > 0) counts.labels += 1 + nonEmptyLines(pe.label);
+    }
+    for (w.entities.items) |entity| {
+        if (!entity.drawn) continue;
+        counts.nodes += shapes.emissionCount(entity.shape) + nonEmptyLines(entity.label);
+    }
+    return counts;
+}
+
 fn emitScene(w: *Work) !scene.Scene {
-    var cluster_items: std.ArrayList(scene.Item) = .empty;
-    var edge_items: std.ArrayList(scene.Item) = .empty;
-    var node_items: std.ArrayList(scene.Item) = .empty;
-    var label_items: std.ArrayList(scene.Item) = .empty;
     var bounds: Bounds = .{};
+    const counts = countSceneItems(w);
+    const total = counts.clusters + counts.edges + counts.nodes + counts.labels;
+    const items = try w.arena.alloc(scene.Item, total);
+    const edge_start = counts.clusters;
+    const node_start = edge_start + counts.edges;
+    const label_start = node_start + counts.nodes;
+    var cluster_sink: ItemSink = .{ .items = items[0..counts.clusters] };
+    var edge_sink: ItemSink = .{ .items = items[edge_start..][0..counts.edges] };
+    var node_sink: ItemSink = .{ .items = items[node_start..][0..counts.nodes] };
+    var label_sink: ItemSink = .{ .items = items[label_start..][0..counts.labels] };
 
     const SG = w.model.subgraphs.len;
     var s_back: i32 = @as(i32, @intCast(SG)) - 1;
@@ -1965,30 +2262,19 @@ fn emitScene(w: *Work) !scene.Scene {
         const s: u32 = @intCast(s_back);
         if (!w.isVisibleCluster(s)) continue;
         const box = w.clusters[s].box orelse continue;
-        try emitCluster(w, s, box, &cluster_items, &bounds);
+        try emitCluster(w, s, box, &cluster_sink, &bounds);
     }
     for (w.pedges.items) |*pe| {
-        try emitEdge(w, pe, &edge_items, &label_items, &bounds);
+        try emitEdge(w, pe, &edge_sink, &label_sink, &bounds);
     }
     for (w.entities.items) |*entity| {
         if (!entity.drawn) continue;
-        try emitNode(w, entity, &node_items, &bounds);
+        try emitNode(w, entity, &node_sink, &bounds);
     }
-
-    const total = cluster_items.items.len + edge_items.items.len +
-        node_items.items.len + label_items.items.len;
-    const items = try w.arena.alloc(scene.Item, total);
-    var cursor: usize = 0;
-    const parts = [_][]const scene.Item{
-        cluster_items.items,
-        edge_items.items,
-        node_items.items,
-        label_items.items,
-    };
-    for (parts) |part| {
-        @memcpy(items[cursor .. cursor + part.len], part);
-        cursor += part.len;
-    }
+    if (cluster_sink.len != counts.clusters) return error.InvalidGeometry;
+    if (edge_sink.len != counts.edges) return error.InvalidGeometry;
+    if (node_sink.len != counts.nodes) return error.InvalidGeometry;
+    if (label_sink.len != counts.labels) return error.InvalidGeometry;
 
     const padding_raw = w.theme.diagram_padding;
     const padding: f32 = if (math.isFinite(padding_raw) and padding_raw >= 0) padding_raw else 8.0;

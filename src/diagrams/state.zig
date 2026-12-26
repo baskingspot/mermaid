@@ -1237,8 +1237,20 @@ const label_size: f32 = 16;
 const label_row: f32 = 22;
 const state_pad_y: f32 = 9;
 const edge_label_size: f32 = 14;
+const edge_label_pad_x: f32 = 6;
+const edge_label_pad_y: f32 = 3;
+const edge_label_gap: f32 = 8;
+/// The built-in advance table is Arial, but the SVG asks for Trebuchet or a
+/// fallback sans such as DejaVu, which runs about 10% wider. Size text
+/// backgrounds against the wider face so fallback glyphs stay inside them.
+const text_fallback_scale: f32 = 1.10;
+const parallel_offset: f32 = 22;
+const port_margin: f32 = 3;
 const note_text_size: f32 = 14;
 const note_row: f32 = 20;
+const note_pad_x: f32 = 8;
+const note_pad_y: f32 = 6;
+const note_node_gap: f32 = 30;
 const composite_title_size: f32 = 16;
 const composite_title_row: f32 = 24;
 const composite_pad_x: f32 = 16;
@@ -1503,6 +1515,56 @@ fn layoutScope(ctx: *LayoutCtx, scope_idx: u32, depth: u32) LayoutError!Layout {
     return canvas.normalize();
 }
 
+const PlannedTransition = struct {
+    tr: Transition,
+    from_i: u32,
+    to_i: u32,
+    count: u32 = 1,
+    ordinal: u32 = 0,
+};
+
+fn transitionPairKey(a: u32, b: u32) u64 {
+    const lo: u32 = @min(a, b);
+    const hi: u32 = @max(a, b);
+    return (@as(u64, lo) << 32) | hi;
+}
+
+/// Filter transitions to the nodes present in this region and record how many
+/// transitions share each unordered endpoint pair, plus this edge's ordinal in
+/// that group. Reciprocal and parallel edges get distinct routes and label
+/// sides from this.
+fn planTransitions(
+    ctx: *LayoutCtx,
+    region: Region,
+    local_index: []const u32,
+    no_index: u32,
+) LayoutError![]PlannedTransition {
+    var planned: std.ArrayList(PlannedTransition) = .empty;
+    for (region.transitions) |tr| {
+        const from_i = local_index[tr.from];
+        const to_i = local_index[tr.to];
+        if (from_i == no_index or to_i == no_index) continue;
+        try planned.append(ctx.arena, .{ .tr = tr, .from_i = from_i, .to_i = to_i });
+    }
+    const items = planned.items;
+    var counts: std.AutoHashMapUnmanaged(u64, u32) = .empty;
+    for (items) |item| {
+        const entry = try counts.getOrPut(ctx.arena, transitionPairKey(item.from_i, item.to_i));
+        if (!entry.found_existing) entry.value_ptr.* = 0;
+        entry.value_ptr.* += 1;
+    }
+    var seen: std.AutoHashMapUnmanaged(u64, u32) = .empty;
+    for (items) |*item| {
+        const key = transitionPairKey(item.from_i, item.to_i);
+        item.count = counts.get(key) orelse 1;
+        const entry = try seen.getOrPut(ctx.arena, key);
+        if (!entry.found_existing) entry.value_ptr.* = 0;
+        item.ordinal = entry.value_ptr.*;
+        entry.value_ptr.* += 1;
+    }
+    return planned.toOwnedSlice(ctx.arena);
+}
+
 fn layoutRegion(
     ctx: *LayoutCtx,
     scope: Scope,
@@ -1520,12 +1582,10 @@ fn layoutRegion(
     const local_index = try ctx.arena.alloc(u32, ctx.m.states.len);
     @memset(local_index, no_index);
     for (states, 0..) |state_idx, i| local_index[state_idx] = @intCast(i);
-    const edges = try ctx.arena.alloc(graph.EdgeInput, region.transitions.len);
-    for (region.transitions, 0..) |tr, i| {
-        const from_i = local_index[tr.from];
-        const to_i = local_index[tr.to];
-        if (from_i == no_index or to_i == no_index) continue;
-        edges[i] = .{ .from = from_i, .to = to_i };
+    const planned = try planTransitions(ctx, region, local_index, no_index);
+    const edges = try ctx.arena.alloc(graph.EdgeInput, planned.len);
+    for (planned, 0..) |item, i| {
+        edges[i] = .{ .from = item.from_i, .to = item.to_i };
     }
     const result = try graph.layout(ctx.arena, nodes, edges, .{
         .direction = scope.direction,
@@ -1543,18 +1603,15 @@ fn layoutRegion(
         const placement = result.nodes[i];
         try drawStateNode(ctx, &canvas, state_idx, placement);
     }
-    for (region.transitions, 0..) |tr, ti| {
+    for (planned, 0..) |item, ti| {
         const route = if (ti < result.routes.len) result.routes[ti] else continue;
-        const from_i = local_index[tr.from];
-        const to_i = local_index[tr.to];
-        if (from_i == no_index or to_i == no_index) continue;
         try drawTransition(
             ctx,
             &canvas,
-            tr,
+            item,
             route.points,
-            result.nodes[from_i],
-            result.nodes[to_i],
+            result.nodes[item.from_i],
+            result.nodes[item.to_i],
         );
     }
     try drawRegionNotes(ctx, &canvas, region, result, local_index, no_index, depth);
@@ -1684,13 +1741,14 @@ fn routeToScenePoints(arena: Allocator, source_points: []const graph.Point) ![]P
     return out;
 }
 
-fn selfLoopPoints(arena: Allocator, r: graph.NodePlacement) ![]const Point {
+fn selfLoopPoints(arena: Allocator, r: graph.NodePlacement, ordinal: u32) ![]const Point {
+    const extra: f32 = @as(f32, @floatFromInt(ordinal)) * 16;
     const pts = try arena.alloc(Point, 5);
     const cy = r.y + r.h * 0.3;
     pts[0] = .{ .x = r.x + r.w, .y = cy };
-    pts[1] = .{ .x = r.x + r.w + 22, .y = cy };
-    pts[2] = .{ .x = r.x + r.w + 22, .y = r.y - 22 };
-    pts[3] = .{ .x = r.x + r.w * 0.55, .y = r.y - 22 };
+    pts[1] = .{ .x = r.x + r.w + 22 + extra, .y = cy };
+    pts[2] = .{ .x = r.x + r.w + 22 + extra, .y = r.y - 22 - extra };
+    pts[3] = .{ .x = r.x + r.w * 0.55, .y = r.y - 22 - extra };
     pts[4] = .{ .x = r.x + r.w * 0.55, .y = r.y };
     return pts;
 }
@@ -1756,99 +1814,344 @@ fn drawArrowhead(canvas: *Canvas, th: Theme, tip: Point, away: Point) !void {
     });
 }
 
-fn polylineMidpoint(points: []const Point) Point {
-    if (points.len == 0) return .{ .x = 0, .y = 0 };
-    if (points.len == 1) return points[0];
-    var total: f32 = 0;
-    for (0..points.len - 1) |i| {
-        const dx = points[i + 1].x - points[i].x;
-        const dy = points[i + 1].y - points[i].y;
-        total += @sqrt(dx * dx + dy * dy);
+const PolylineSample = struct { point: Point, dir: Point };
+
+const LabelMetrics = struct {
+    lines: []const []const u8,
+    w: f32,
+    h: f32,
+};
+
+fn pointDistance(a: Point, b: Point) f32 {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    return @sqrt(dx * dx + dy * dy);
+}
+
+fn samplePolylineMidpoint(points: []const Point) PolylineSample {
+    if (points.len == 0) {
+        return .{ .point = .{ .x = 0, .y = 0 }, .dir = .{ .x = 1, .y = 0 } };
     }
-    if (total <= 1e-6) return points[0];
+    if (points.len == 1) {
+        return .{ .point = points[0], .dir = .{ .x = 1, .y = 0 } };
+    }
+    var total: f32 = 0;
+    for (0..points.len - 1) |i| total += pointDistance(points[i], points[i + 1]);
+    if (total <= 1e-6) {
+        const last = points.len - 1;
+        return .{ .point = points[0], .dir = unitVec(points[0], points[last]) };
+    }
     var remaining = total * 0.5;
     for (0..points.len - 1) |i| {
-        const dx = points[i + 1].x - points[i].x;
-        const dy = points[i + 1].y - points[i].y;
-        const seg = @sqrt(dx * dx + dy * dy);
+        const a = points[i];
+        const b = points[i + 1];
+        const seg = pointDistance(a, b);
         if (seg <= 1e-6) continue;
         if (remaining <= seg) {
             const t = remaining / seg;
             return .{
-                .x = points[i].x + dx * t,
-                .y = points[i].y + dy * t,
+                .point = .{ .x = a.x + (b.x - a.x) * t, .y = a.y + (b.y - a.y) * t },
+                .dir = unitVec(a, b),
             };
         }
         remaining -= seg;
     }
-    return points[points.len - 1];
+    const last = points.len - 1;
+    return .{ .point = points[last], .dir = unitVec(points[last - 1], points[last]) };
 }
 
-fn drawTransition(
-    ctx: *LayoutCtx,
-    canvas: *Canvas,
-    tr: Transition,
-    source_points: []const graph.Point,
-    from_place: graph.NodePlacement,
-    _: graph.NodePlacement,
-) !void {
-    const raw = if (source_points.len == 1)
-        try selfLoopPoints(ctx.arena, from_place)
-    else
-        try routeToScenePoints(ctx.arena, source_points);
-    if (raw.len == 0) return;
-    const trimmed = try trimEnd(ctx.arena, raw, arrow_len);
-    const ops = try smoothOps(ctx.arena, trimmed);
-    try canvas.addPath(ops, .{
-        .stroke = ctx.th.line_color,
-        .stroke_width = ctx.th.stroke_width,
-        .line_join = .round,
-        .line_cap = .round,
-    });
-    if (raw.len >= 2) {
-        const last = raw.len - 1;
-        const away = unitVec(raw[last], raw[last - 1]);
-        try drawArrowhead(canvas, ctx.th, raw[last], away);
-    }
-    if (tr.label) |label| {
-        if (label.len > 0) {
-            const mid = polylineMidpoint(raw);
-            try drawTransitionLabel(ctx, canvas, label, mid);
-        }
-    }
-}
-
-fn drawTransitionLabel(
-    ctx: *LayoutCtx,
-    canvas: *Canvas,
-    label: []const u8,
-    center: Point,
-) !void {
+fn measureEdgeLabel(ctx: *LayoutCtx, label: []const u8) !?LabelMetrics {
     const lines = try splitLabelLines(ctx.arena, label);
-    if (lines.len == 0) return;
+    if (lines.len == 0) return null;
     var max_w: f32 = 0;
     for (lines) |line| {
         max_w = @max(max_w, ctx.measurer.width(line, edge_label_size, .{}));
     }
     const line_h = edge_label_size * 1.45;
     const total_h: f32 = @as(f32, @floatFromInt(lines.len)) * line_h;
+    const safe_w = max_w * text_fallback_scale;
+    return .{
+        .lines = lines,
+        .w = safe_w + 2 * edge_label_pad_x,
+        .h = total_h + 2 * edge_label_pad_y,
+    };
+}
+
+fn drawEdgeLabel(
+    ctx: *LayoutCtx,
+    canvas: *Canvas,
+    box: LabelMetrics,
+    center: Point,
+) !void {
     const bg: Rect = .{
-        .x = center.x - max_w * 0.5 - 6,
-        .y = center.y - total_h * 0.5 - 2,
-        .w = max_w + 12,
-        .h = total_h + 4,
+        .x = center.x - box.w * 0.5,
+        .y = center.y - box.h * 0.5,
+        .w = box.w,
+        .h = box.h,
     };
     try canvas.addRect(bg, 2, .{ .fill = ctx.th.primary_color });
-    for (lines, 0..) |line, i| {
+    const line_h = edge_label_size * 1.45;
+    const total_h = box.h - 2 * edge_label_pad_y;
+    const top = center.y - total_h * 0.5;
+    for (box.lines, 0..) |line, i| {
         const index: f32 = @floatFromInt(i);
         try canvas.addText(.{
-            .pos = .{ .x = center.x, .y = bg.y + 2 + (index + 0.5) * line_h },
+            .pos = .{ .x = center.x, .y = top + (index + 0.5) * line_h },
             .text = line,
             .size = edge_label_size,
             .anchor = .middle,
             .baseline = .middle,
             .color = ctx.th.text_color,
         });
+    }
+}
+
+fn labelSupport(box: LabelMetrics, normal: Point) f32 {
+    return @abs(normal.x) * box.w * 0.5 + @abs(normal.y) * box.h * 0.5 +
+        edge_label_gap;
+}
+
+fn labelNormal(dir: Point, side: f32) Point {
+    return .{ .x = -dir.y * side, .y = dir.x * side };
+}
+
+/// Side for a single labelled edge: near-vertical edges put the pill on the
+/// left, and diagonal edges use the outward side of their branch.
+fn labelSideForDir(dir: Point) f32 {
+    const abs_x = @abs(dir.x);
+    const abs_y = @abs(dir.y);
+    if (abs_x <= abs_y * 0.35) return 1;
+    return if (dir.x > 0) -1 else 1;
+}
+
+fn emitEdgeLabelAt(
+    ctx: *LayoutCtx,
+    canvas: *Canvas,
+    label: ?[]const u8,
+    anchor: Point,
+    normal: Point,
+) !void {
+    const raw = label orelse return;
+    const box = (try measureEdgeLabel(ctx, raw)) orelse return;
+    const support = labelSupport(box, normal);
+    const center: Point = .{
+        .x = anchor.x + normal.x * support,
+        .y = anchor.y + normal.y * support,
+    };
+    try drawEdgeLabel(ctx, canvas, box, center);
+}
+
+fn placementRect(place: graph.NodePlacement) Rect {
+    return .{ .x = place.x, .y = place.y, .w = place.w, .h = place.h };
+}
+
+fn placementCenter(place: graph.NodePlacement) Point {
+    return .{ .x = place.x + place.w * 0.5, .y = place.y + place.h * 0.5 };
+}
+
+fn clampToRange(value: f32, min: f32, max: f32) f32 {
+    return @min(@max(value, min), max);
+}
+
+fn parallelRoom(
+    from_rect: Rect,
+    to_rect: Rect,
+    vertical: bool,
+) f32 {
+    const cross_from = if (vertical) from_rect.w else from_rect.h;
+    const cross_to = if (vertical) to_rect.w else to_rect.h;
+    const room_from = @max(cross_from * 0.5 - port_margin, 0);
+    const room_to = @max(cross_to * 0.5 - port_margin, 0);
+    return @min(room_from, room_to);
+}
+
+fn parallelStraightPoints(
+    from_rect: Rect,
+    to_rect: Rect,
+    from_center: Point,
+    to_center: Point,
+    vertical: bool,
+    shift: f32,
+) [2]Point {
+    if (vertical) {
+        const margin = port_margin;
+        const lo0 = from_rect.x + @min(margin, from_rect.w * 0.5);
+        const hi0 = from_rect.x + from_rect.w - @min(margin, from_rect.w * 0.5);
+        const lo1 = to_rect.x + @min(margin, to_rect.w * 0.5);
+        const hi1 = to_rect.x + to_rect.w - @min(margin, to_rect.w * 0.5);
+        const x0 = clampToRange(from_center.x + shift, lo0, hi0);
+        const x1 = clampToRange(to_center.x + shift, lo1, hi1);
+        const down = to_center.y >= from_center.y;
+        const y0 = if (down) from_rect.y + from_rect.h else from_rect.y;
+        const y1 = if (down) to_rect.y else to_rect.y + to_rect.h;
+        return .{ .{ .x = x0, .y = y0 }, .{ .x = x1, .y = y1 } };
+    }
+    const margin = port_margin;
+    const lo0 = from_rect.y + @min(margin, from_rect.h * 0.5);
+    const hi0 = from_rect.y + from_rect.h - @min(margin, from_rect.h * 0.5);
+    const lo1 = to_rect.y + @min(margin, to_rect.h * 0.5);
+    const hi1 = to_rect.y + to_rect.h - @min(margin, to_rect.h * 0.5);
+    const y0 = clampToRange(from_center.y + shift, lo0, hi0);
+    const y1 = clampToRange(to_center.y + shift, lo1, hi1);
+    const right = to_center.x >= from_center.x;
+    const x0 = if (right) from_rect.x + from_rect.w else from_rect.x;
+    const x1 = if (right) to_rect.x else to_rect.x + to_rect.w;
+    return .{ .{ .x = x0, .y = y0 }, .{ .x = x1, .y = y1 } };
+}
+
+/// Perpendicular to the route, oriented so positive `side` shifts right in a
+/// vertical layout and down in a horizontal layout.
+fn routeNormal(axis: Point, vertical: bool) Point {
+    const n = perpVec(axis);
+    if (vertical) {
+        return if (n.x < 0) .{ .x = -n.x, .y = -n.y } else n;
+    }
+    return if (n.y < 0) .{ .x = -n.x, .y = -n.y } else n;
+}
+
+fn drawParallelTransition(
+    ctx: *LayoutCtx,
+    canvas: *Canvas,
+    tr: Transition,
+    from_place: graph.NodePlacement,
+    to_place: graph.NodePlacement,
+    side: f32,
+    magnitude: f32,
+) !void {
+    const from_rect = placementRect(from_place);
+    const to_rect = placementRect(to_place);
+    const from_center = placementCenter(from_place);
+    const to_center = placementCenter(to_place);
+    const axis = unitVec(from_center, to_center);
+    const vertical = @abs(axis.y) >= @abs(axis.x);
+    const normal = routeNormal(axis, vertical);
+    const room = parallelRoom(from_rect, to_rect, vertical);
+    const desired = parallel_offset * magnitude;
+    var ops: []const scene.PathOp = undefined;
+    var label_anchor: Point = undefined;
+    var label_normal: Point = undefined;
+    if (magnitude <= 1 and room >= 4) {
+        const shift = side * @min(desired, room);
+        const pts = parallelStraightPoints(
+            from_rect,
+            to_rect,
+            from_center,
+            to_center,
+            vertical,
+            shift,
+        );
+        const trimmed = try trimEnd(ctx.arena, &pts, arrow_len);
+        ops = try smoothOps(ctx.arena, trimmed);
+        label_anchor = .{ .x = (pts[0].x + pts[1].x) * 0.5, .y = (pts[0].y + pts[1].y) * 0.5 };
+        label_normal = .{ .x = normal.x * side, .y = normal.y * side };
+        try drawTransitionStroke(ctx, canvas, ops);
+        try drawArrowhead(canvas, ctx.th, pts[1], unitVec(pts[1], pts[0]));
+    } else {
+        const p0 = boundaryToward(from_rect, from_center, axis);
+        const p1 = boundaryToward(to_rect, to_center, .{ .x = -axis.x, .y = -axis.y });
+        const axis_len = pointDistance(p0, p1);
+        const dir = if (axis_len > 1e-6) unitVec(p0, p1) else axis;
+        const bow_normal = routeNormal(dir, vertical);
+        const bow: Point = .{
+            .x = bow_normal.x * side * desired,
+            .y = bow_normal.y * side * desired,
+        };
+        const c1: Point = .{
+            .x = p0.x + dir.x * axis_len * 0.25 + bow.x,
+            .y = p0.y + dir.y * axis_len * 0.25 + bow.y,
+        };
+        const c2: Point = .{
+            .x = p1.x - dir.x * axis_len * 0.25 + bow.x,
+            .y = p1.y - dir.y * axis_len * 0.25 + bow.y,
+        };
+        const path_ops = try ctx.arena.alloc(scene.PathOp, 2);
+        path_ops[0] = .{ .move_to = p0 };
+        path_ops[1] = .{ .cubic_to = .{ .c1 = c1, .c2 = c2, .to = p1 } };
+        ops = path_ops;
+        label_anchor = .{
+            .x = (p0.x + p1.x) * 0.5 + bow.x * 0.75,
+            .y = (p0.y + p1.y) * 0.5 + bow.y * 0.75,
+        };
+        label_normal = .{ .x = bow_normal.x * side, .y = bow_normal.y * side };
+        try drawTransitionStroke(ctx, canvas, ops);
+        try drawArrowhead(canvas, ctx.th, p1, unitVec(p1, c2));
+    }
+    try emitEdgeLabelAt(ctx, canvas, tr.label, label_anchor, label_normal);
+}
+
+fn boundaryToward(rect: Rect, center: Point, dir: Point) Point {
+    const hw = rect.w * 0.5;
+    const hh = rect.h * 0.5;
+    var t = math.inf(f32);
+    if (dir.x != 0) t = @min(t, hw / @abs(dir.x));
+    if (dir.y != 0) t = @min(t, hh / @abs(dir.y));
+    if (!math.isFinite(t)) return center;
+    return .{
+        .x = math.clamp(center.x + dir.x * t, rect.x, rect.x + rect.w),
+        .y = math.clamp(center.y + dir.y * t, rect.y, rect.y + rect.h),
+    };
+}
+
+fn drawTransitionStroke(ctx: *LayoutCtx, canvas: *Canvas, ops: []const scene.PathOp) !void {
+    try canvas.addPath(ops, .{
+        .stroke = ctx.th.line_color,
+        .stroke_width = ctx.th.stroke_width,
+        .line_join = .round,
+        .line_cap = .round,
+    });
+}
+
+fn drawTransition(
+    ctx: *LayoutCtx,
+    canvas: *Canvas,
+    plan: PlannedTransition,
+    source_points: []const graph.Point,
+    from_place: graph.NodePlacement,
+    to_place: graph.NodePlacement,
+) !void {
+    if (plan.count > 1 and plan.from_i != plan.to_i) {
+        const ordinal = plan.ordinal;
+        const side: f32 = if (ordinal % 2 == 0) 1 else -1;
+        const magnitude: f32 = @floatFromInt((ordinal >> 1) + 1);
+        try drawParallelTransition(
+            ctx,
+            canvas,
+            plan.tr,
+            from_place,
+            to_place,
+            side,
+            magnitude,
+        );
+        return;
+    }
+    try drawSingleTransition(ctx, canvas, plan, source_points, from_place);
+}
+
+fn drawSingleTransition(
+    ctx: *LayoutCtx,
+    canvas: *Canvas,
+    plan: PlannedTransition,
+    source_points: []const graph.Point,
+    from_place: graph.NodePlacement,
+) !void {
+    const raw = if (source_points.len == 1)
+        try selfLoopPoints(ctx.arena, from_place, plan.ordinal)
+    else
+        try routeToScenePoints(ctx.arena, source_points);
+    if (raw.len == 0) return;
+    const trimmed = try trimEnd(ctx.arena, raw, arrow_len);
+    const ops = try smoothOps(ctx.arena, trimmed);
+    try drawTransitionStroke(ctx, canvas, ops);
+    if (raw.len >= 2) {
+        const last = raw.len - 1;
+        const away = unitVec(raw[last], raw[last - 1]);
+        try drawArrowhead(canvas, ctx.th, raw[last], away);
+    }
+    if (plan.tr.label) |_| {
+        const sample = samplePolylineMidpoint(raw);
+        const side = labelSideForDir(sample.dir);
+        const normal = labelNormal(sample.dir, side);
+        try emitEdgeLabelAt(ctx, canvas, plan.tr.label, sample.point, normal);
     }
 }
 
@@ -1873,6 +2176,19 @@ fn noteOverlaps(rect: Rect, rects: []const Rect, count: usize) bool {
     return false;
 }
 
+fn measureNoteBox(ctx: *LayoutCtx, text: []const u8) !LabelBox {
+    const lines = try splitLabelLines(ctx.arena, text);
+    var max_w: f32 = 0;
+    for (lines) |line| {
+        max_w = @max(max_w, ctx.measurer.width(line, note_text_size, .{}));
+    }
+    const safe_w = max_w * text_fallback_scale;
+    const w = @max(safe_w + 2 * note_pad_x, 60);
+    const line_count = @max(lines.len, 1);
+    const h = @as(f32, @floatFromInt(line_count)) * note_row + 2 * note_pad_y;
+    return .{ .lines = lines, .w = w, .h = h };
+}
+
 fn layoutRegionNotes(
     ctx: *LayoutCtx,
     region: Region,
@@ -1888,15 +2204,7 @@ fn layoutRegionNotes(
     }
     var floating_y = result.height + 24;
     for (region.notes, 0..) |note, i| {
-        const box = try measureLabelBox(
-            ctx.arena,
-            ctx.measurer,
-            note.text,
-            note_text_size,
-            note_row,
-            6,
-            60,
-        );
+        const box = try measureNoteBox(ctx, note.text);
         var placed: ?Rect = null;
         if (note.target) |target| {
             const local = if (target < local_index.len) local_index[target] else no_index;
@@ -1904,9 +2212,9 @@ fn layoutRegionNotes(
                 const p = result.nodes[local];
                 var rect: Rect = .{
                     .x = if (note.side == .left)
-                        p.x - 24 - box.w
+                        p.x - note_node_gap - box.w
                     else
-                        p.x + p.w + 24,
+                        p.x + p.w + note_node_gap,
                     .y = p.y + p.h * 0.5 - box.h * 0.5,
                     .w = box.w,
                     .h = box.h,
@@ -1977,8 +2285,8 @@ fn drawNote(
         const index: f32 = @floatFromInt(i);
         try canvas.addText(.{
             .pos = .{
-                .x = note.rect.x + 8,
-                .y = note.rect.y + 6 + (index + 0.5) * note_row,
+                .x = note.rect.x + note_pad_x,
+                .y = note.rect.y + note_pad_y + (index + 0.5) * note_row,
             },
             .text = line,
             .size = note_text_size,
@@ -2453,4 +2761,221 @@ test "state: empty diagram renders positive viewBox" {
     const arena = state.allocator();
     const sc = try renderScene(arena, "stateDiagram-v2\n", .{});
     try expectFiniteScene(&sc);
+}
+
+fn segmentHitsRect(a: Point, b: Point, rect: Rect) bool {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const p = [4]f32{ -dx, dx, -dy, dy };
+    const q = [4]f32{
+        a.x - rect.x,
+        rect.x + rect.w - a.x,
+        a.y - rect.y,
+        rect.y + rect.h - a.y,
+    };
+    var t0: f32 = 0;
+    var t1: f32 = 1;
+    for (0..4) |i| {
+        if (p[i] == 0) {
+            if (q[i] < 0) return false;
+            continue;
+        }
+        const r = q[i] / p[i];
+        if (p[i] < 0) {
+            if (r > t1) return false;
+            if (r > t0) t0 = r;
+        } else {
+            if (r < t0) return false;
+            if (r < t1) t1 = r;
+        }
+    }
+    return t0 <= t1;
+}
+
+fn pathHitsRect(ops: []const scene.PathOp, rect: Rect) bool {
+    var cursor: Point = .{ .x = 0, .y = 0 };
+    for (ops) |op| switch (op) {
+        .move_to => |pt| cursor = pt,
+        .line_to => |pt| {
+            if (segmentHitsRect(cursor, pt, rect)) return true;
+            cursor = pt;
+        },
+        .quad_to => |q| {
+            if (segmentHitsRect(cursor, q.ctrl, rect)) return true;
+            if (segmentHitsRect(q.ctrl, q.to, rect)) return true;
+            cursor = q.to;
+        },
+        .cubic_to => |c| {
+            if (segmentHitsRect(cursor, c.c1, rect)) return true;
+            if (segmentHitsRect(c.c1, c.c2, rect)) return true;
+            if (segmentHitsRect(c.c2, c.to, rect)) return true;
+            cursor = c.to;
+        },
+        .arc_to => |a| cursor = a.to,
+        .close => {},
+    };
+    return false;
+}
+
+fn colorMatches(a: Color, b: Color) bool {
+    return a.r == b.r and a.g == b.g and a.b == b.b and @abs(a.a - b.a) < 0.01;
+}
+
+test "state: reciprocal transitions separate routes and labels" {
+    var state = testArena();
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\stateDiagram-v2
+        \\  A --> B : go
+        \\  B --> A : back
+    ;
+    const sc = try renderScene(arena, source, .{});
+    try expectFiniteScene(&sc);
+    var pills: [2]Rect = undefined;
+    var pill_count: usize = 0;
+    var line_starts: [2]Point = undefined;
+    var line_count: usize = 0;
+    var arrows: [2]Rect = undefined;
+    var arrow_count: usize = 0;
+    for (sc.items) |item| switch (item) {
+        .rect => |r| {
+            if (r.radius == 2) {
+                if (pill_count < pills.len) pills[pill_count] = r.rect;
+                pill_count += 1;
+            }
+        },
+        .path => |p| {
+            if (p.paint.fill == null and p.ops.len >= 2 and line_count < line_starts.len) {
+                switch (p.ops[0]) {
+                    .move_to => |pt| {
+                        line_starts[line_count] = pt;
+                        line_count += 1;
+                    },
+                    else => {},
+                }
+            } else if (p.paint.fill != null and arrow_count < arrows.len) {
+                var bounds: Bounds = .{};
+                for (p.ops) |op| switch (op) {
+                    .move_to => |pt| bounds.includePoint(pt),
+                    .line_to => |pt| bounds.includePoint(pt),
+                    else => {},
+                };
+                arrows[arrow_count] = .{
+                    .x = bounds.min_x,
+                    .y = bounds.min_y,
+                    .w = bounds.max_x - bounds.min_x,
+                    .h = bounds.max_y - bounds.min_y,
+                };
+                arrow_count += 1;
+            }
+        },
+        else => {},
+    };
+    try testing.expectEqual(@as(usize, 2), pill_count);
+    try testing.expectEqual(@as(usize, 2), line_count);
+    try testing.expectEqual(@as(usize, 2), arrow_count);
+    try testing.expect(!rectsOverlap(pills[0], pills[1]));
+    try testing.expect(@abs(line_starts[0].x - line_starts[1].x) >= 40.0);
+    for (pills) |pill| {
+        for (arrows) |arrow| try testing.expect(!rectsOverlap(pill, arrow));
+    }
+}
+
+test "state: transition pills stay off the arrow line" {
+    var state = testArena();
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\stateDiagram-v2
+        \\[*] --> Idle
+        \\Idle --> Active : start
+        \\state "Waiting" as Wait
+        \\Wait --> Active
+    ;
+    const sc = try renderScene(arena, source, .{});
+    try expectFiniteScene(&sc);
+    var pill: ?Rect = null;
+    for (sc.items) |item| switch (item) {
+        .rect => |r| if (r.radius == 2) {
+            pill = r.rect;
+        },
+        else => {},
+    };
+    const rect = pill orelse return error.TestUnexpectedResult;
+    for (sc.items) |item| switch (item) {
+        .path => |p| {
+            if (p.paint.fill == null and p.paint.stroke != null) {
+                try testing.expect(!pathHitsRect(p.ops, rect));
+            }
+        },
+        else => {},
+    };
+}
+
+test "state: notes fit text and keep clear of adjacent states" {
+    var state = testArena();
+    defer state.deinit();
+    const arena = state.allocator();
+    const th = Theme.default;
+    const source =
+        \\stateDiagram-v2
+        \\  State1: The state with a note
+        \\  note right of State1
+        \\    Important information! You can write
+        \\    notes.
+        \\  end note
+        \\  State1 --> State2
+        \\  note left of State2 : This is the note to the left.
+    ;
+    const sc = try renderScene(arena, source, .{});
+    try expectFiniteScene(&sc);
+    var notes: [2]Rect = undefined;
+    var note_count: usize = 0;
+    var states: [4]Rect = undefined;
+    var state_count: usize = 0;
+    for (sc.items) |item| switch (item) {
+        .rect => |r| {
+            const fill = r.paint.fill orelse continue;
+            if (colorMatches(fill, th.note_bkg)) {
+                if (note_count < notes.len) notes[note_count] = r.rect;
+                note_count += 1;
+            } else if (r.radius == th.radius) {
+                if (state_count < states.len) states[state_count] = r.rect;
+                state_count += 1;
+            }
+        },
+        else => {},
+    };
+    try testing.expectEqual(@as(usize, 2), note_count);
+    try testing.expectEqual(@as(usize, 2), state_count);
+    const opts: Options = .{};
+    const measurer = opts.measurer;
+    var text_in_notes: usize = 0;
+    for (notes) |note| {
+        const note_cy = note.y + note.h * 0.5;
+        var closest_gap: f32 = math.inf(f32);
+        for (states) |node| {
+            if (@abs((node.y + node.h * 0.5) - note_cy) > 8) continue;
+            const gap = if (note.x >= node.x + node.w)
+                note.x - (node.x + node.w)
+            else if (node.x >= note.x + note.w)
+                node.x - (note.x + note.w)
+            else
+                0;
+            closest_gap = @min(closest_gap, gap);
+        }
+        try testing.expect(closest_gap >= note_node_gap - 0.5);
+        for (sc.items) |item| switch (item) {
+            .text => |t| {
+                if (t.pos.x < note.x or t.pos.x > note.x + note.w) continue;
+                if (t.pos.y < note.y or t.pos.y > note.y + note.h) continue;
+                text_in_notes += 1;
+                const width = measurer.width(t.text, t.size, .{});
+                try testing.expect(t.pos.x + width + 10 <= note.x + note.w);
+            },
+            else => {},
+        };
+    }
+    try testing.expectEqual(@as(usize, 3), text_in_notes);
 }

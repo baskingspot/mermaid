@@ -21,6 +21,7 @@ const options = @import("../options.zig");
 const Options = options.Options;
 const scene = @import("../scene.zig");
 const svg_mod = @import("../svg.zig");
+const TextStyle = @import("../text.zig").Style;
 
 /// Mermaid's default theme pie palette (`pie1`..`pie12` in `theme-default.js`):
 /// primary #ECECFF, secondary #FFFFDE, and the hue/lightness adjustments of
@@ -53,6 +54,11 @@ const title_size_delta: f32 = 2;
 const min_inside_share: f64 = 0.08;
 const inside_label_radius: f32 = 0.62;
 const full_circle_epsilon: f64 = 1e-9;
+/// Arial tables under-measure the wider fallback fonts viewers pick for the
+/// theme font stack; DejaVu Sans runs up to 16% wider. Scale measured widths
+/// when sizing the canvas so rendered labels keep their padding instead of
+/// clipping at the right edge.
+const fallback_width_scale: f32 = 1.2;
 
 pub const Slice = struct {
     label: []const u8,
@@ -342,6 +348,10 @@ fn stripComment(line: []const u8) []const u8 {
     return line;
 }
 
+fn layoutWidth(opts: Options, label: []const u8, size: f32, style: TextStyle) f32 {
+    return opts.measurer.width(label, size, style) * fallback_width_scale;
+}
+
 pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
     const th = opts.theme;
     const count = model.slices.len;
@@ -369,14 +379,17 @@ pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
             try arena.print("{s}: {d} ({d}%)", .{ slice.label, slice.value, percent })
         else
             slice.label;
-        legend_width = @max(legend_width, opts.measurer.width(labels[index], label_size, .{}));
+        legend_width = @max(
+            legend_width,
+            layoutWidth(opts, labels[index], label_size, .{}),
+        );
     }
     legend_width += swatch + swatch_gap;
     const legend_height = @as(f32, @floatFromInt(count)) * row_height;
 
     const chart_width = diameter + legend_gap + legend_width;
     const title_width: f32 = if (model.title) |title|
-        opts.measurer.width(title, title_size, .{ .bold = true })
+        layoutWidth(opts, title, title_size, .{ .bold = true })
     else
         0;
     const content_width = @max(chart_width, title_width);
@@ -718,6 +731,56 @@ test "render docs example 1" {
     try std.testing.expect(mem.find(u8, rendered, "<path ") != null);
     try std.testing.expect(mem.find(u8, rendered, "NaN") == null);
     try std.testing.expect(mem.find(u8, rendered, "inf") == null);
+}
+
+const test_fallback_scale: f32 = 1.18;
+
+/// Re-measures text at DejaVu Sans's wider advance ratio with headroom above
+/// the widest measured run, to check the layout's fallback allowance.
+fn wideMeasure(_: ?*anyopaque, label: []const u8, size: f32, style: TextStyle) f32 {
+    const base: Options = .{};
+    return base.measurer.width(label, size, style) * test_fallback_scale;
+}
+
+fn textBox(t: scene.Text, wide: Options) scene.Rect {
+    const w = wide.measurer.width(t.text, t.size, .{ .bold = t.weight == .bold });
+    const x = switch (t.anchor) {
+        .start => t.pos.x,
+        .middle => t.pos.x - w / 2,
+        .end => t.pos.x - w,
+    };
+    return .{ .x = x, .y = t.pos.y - t.size / 2, .w = w, .h = t.size };
+}
+
+test "fallback font text extents stay inside the view box with margin" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const opts: Options = .{};
+    const wide: Options = .{ .measurer = .{ .measureFn = wideMeasure } };
+    const sources = [_][]const u8{
+        docs_pie_1,
+        testStripFrontmatter(docs_pie_2),
+        "pie\n\"Only\" : 1\n",
+        "pie\n\"dogs\" : 0\n\"rats\" : 40.12\n",
+    };
+    for (sources) |source| {
+        const sc = try renderScene(arena, source, opts);
+        const box = sc.view_box;
+        var texts: usize = 0;
+        for (sc.items) |item| switch (item) {
+            .text => |t| {
+                const rect = textBox(t, wide);
+                try std.testing.expect(rect.x >= box.x + 4);
+                try std.testing.expect(rect.y >= box.y + 4);
+                try std.testing.expect(rect.x + rect.w <= box.x + box.w - 4);
+                try std.testing.expect(rect.y + rect.h <= box.y + box.h - 4);
+                texts += 1;
+            },
+            else => {},
+        };
+        try std.testing.expect(texts > 0);
+    }
 }
 
 test "render docs example 2 with showData" {

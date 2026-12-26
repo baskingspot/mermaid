@@ -1339,6 +1339,15 @@ const cluster_title_h: f32 = 24;
 const dotted_dash = [_]f32{ 4, 4 };
 const note_dash = [_]f32{ 4, 4 };
 const min_box_width: f32 = 80;
+/// Text metrics come from Arial tables while the browser picks its own
+/// fallback face. Reserve 12% so wider fallback glyphs (DejaVu and friends)
+/// stay inside boxes, columns, and label pills.
+const text_slack: f32 = 1.12;
+const label_size: f32 = 14;
+const label_pad_x: f32 = 6;
+const label_pad_y: f32 = 3;
+const label_line_ratio: f32 = 1.45;
+const label_gap: f32 = 2;
 
 const BoxMetrics = struct {
     w: f32,
@@ -1350,18 +1359,18 @@ fn measureWidths(
     measurer: text_mod.TextMeasurer,
     c: ClassInfo,
 ) struct { title: f32, ann: f32, attr: f32, method: f32 } {
-    const title_w = measurer.width(c.label, title_size, .{ .bold = true });
+    const title_w = measurer.width(c.label, title_size, .{ .bold = true }) * text_slack;
     const ann_w: f32 = if (c.annotation) |ann|
-        measurer.width(ann, ann_size, .{})
+        measurer.width(ann, ann_size, .{}) * text_slack
     else
         0;
     var attr_w: f32 = 0;
     for (c.attributes) |member| {
-        attr_w = @max(attr_w, measurer.width(member.text, member_size, .{}));
+        attr_w = @max(attr_w, measurer.width(member.text, member_size, .{}) * text_slack);
     }
     var method_w: f32 = 0;
     for (c.methods) |member| {
-        method_w = @max(method_w, measurer.width(member.text, member_size, .{}));
+        method_w = @max(method_w, measurer.width(member.text, member_size, .{}) * text_slack);
     }
     return .{ .title = title_w, .ann = ann_w, .attr = attr_w, .method = method_w };
 }
@@ -1497,12 +1506,12 @@ fn rectUnion(a: ?Rect, b: Rect) Rect {
     return .{ .x = min_x, .y = min_y, .w = max_x - min_x, .h = max_y - min_y };
 }
 
-fn computeClusterRects(
-    arena: Allocator,
+fn fillClusterRects(
+    rects: []?Rect,
     m: *const Model,
     placements: []const graph.NodePlacement,
-) ![]?Rect {
-    const rects = try arena.alloc(?Rect, m.namespaces.len);
+    measurer: text_mod.TextMeasurer,
+) void {
     @memset(rects, null);
     var index: usize = m.namespaces.len;
     while (index > 0) {
@@ -1520,18 +1529,50 @@ fn computeClusterRects(
             }
         }
         if (group_box) |u| {
+            const label_w = measurer.width(
+                m.namespaces[index].label,
+                label_size,
+                .{ .bold = true },
+            ) * text_slack;
+            const w = @max(u.w + 2 * cluster_pad_x, label_w + 20);
             rects[index] = .{
                 .x = u.x - cluster_pad_x,
                 .y = u.y - cluster_title_h - cluster_pad_top,
-                .w = u.w + 2 * cluster_pad_x,
+                .w = w,
                 .h = u.h + cluster_title_h + cluster_pad_top + cluster_pad_bottom,
             };
         }
     }
+}
+
+fn computeClusterRects(
+    arena: Allocator,
+    m: *const Model,
+    placements: []const graph.NodePlacement,
+    measurer: text_mod.TextMeasurer,
+) ![]?Rect {
+    const rects = try arena.alloc(?Rect, m.namespaces.len);
+    fillClusterRects(rects, m, placements, measurer);
     return rects;
 }
 
-fn drawClusters(
+fn drawClusterBoxes(
+    canvas: *Canvas,
+    th: Theme,
+    m: *const Model,
+    rects: []const ?Rect,
+) !void {
+    for (m.namespaces, 0..) |_, i| {
+        const r = rects[i] orelse continue;
+        try canvas.addRect(r, th.radius, .{
+            .fill = th.secondary_color,
+            .stroke = th.secondary_border,
+            .stroke_width = th.stroke_width,
+        });
+    }
+}
+
+fn drawClusterTitles(
     canvas: *Canvas,
     th: Theme,
     m: *const Model,
@@ -1539,20 +1580,315 @@ fn drawClusters(
 ) !void {
     for (m.namespaces, 0..) |ns, i| {
         const r = rects[i] orelse continue;
-        try canvas.addRect(r, th.radius, .{
-            .fill = th.secondary_color,
-            .stroke = th.secondary_border,
-            .stroke_width = th.stroke_width,
-        });
         try canvas.addText(.{
             .pos = .{ .x = r.x + 10, .y = r.y + cluster_title_h * 0.5 + 2 },
             .text = ns.label,
-            .size = 14,
+            .size = label_size,
             .anchor = .start,
             .baseline = .middle,
             .weight = .bold,
             .color = th.primary_text,
         });
+    }
+}
+
+fn clusterTitleRect(measurer: text_mod.TextMeasurer, r: Rect, label: []const u8) Rect {
+    const w = measurer.width(label, label_size, .{ .bold = true }) * text_slack;
+    const h = label_size * 1.3;
+    const x = r.x + 10;
+    const cy = r.y + cluster_title_h * 0.5 + 2;
+    return .{ .x = x - 2, .y = cy - h * 0.5 - 2, .w = w + 4, .h = h + 4 };
+}
+
+fn rectsOverlap(a: Rect, b: Rect) bool {
+    if (!(a.w > 0) or !(a.h > 0) or !(b.w > 0) or !(b.h > 0)) return false;
+    return a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h;
+}
+
+fn rectsOverlapGap(a: Rect, b: Rect, gap: f32) bool {
+    return a.x - gap < b.x + b.w and b.x - gap < a.x + a.w and
+        a.y - gap < b.y + b.h and b.y - gap < a.y + a.h;
+}
+
+fn directionUsesCrossX(dir: Direction) bool {
+    return dir == .TB or dir == .BT;
+}
+
+fn rectCrossMin(r: Rect, cross_x: bool) f32 {
+    return if (cross_x) r.x else r.y;
+}
+
+fn rectCrossMax(r: Rect, cross_x: bool) f32 {
+    return if (cross_x) r.x + r.w else r.y + r.h;
+}
+
+fn rectRankMin(r: Rect, cross_x: bool) f32 {
+    return if (cross_x) r.y else r.x;
+}
+
+fn rectRankMax(r: Rect, cross_x: bool) f32 {
+    return if (cross_x) r.y + r.h else r.x + r.w;
+}
+
+fn rankRangesOverlap(a: Rect, b: Rect, cross_x: bool) bool {
+    return rectRankMin(a, cross_x) < rectRankMax(b, cross_x) and
+        rectRankMin(b, cross_x) < rectRankMax(a, cross_x);
+}
+
+fn namespaceRelated(m: *const Model, a: u32, b: u32) bool {
+    var current: ?u32 = a;
+    var steps: u32 = 0;
+    while (current) |idx| {
+        if (idx == b) return true;
+        if (steps > m.namespaces.len) break;
+        current = m.namespaces[idx].parent;
+        steps += 1;
+    }
+    current = b;
+    steps = 0;
+    while (current) |idx| {
+        if (idx == a) return true;
+        if (steps > m.namespaces.len) break;
+        current = m.namespaces[idx].parent;
+        steps += 1;
+    }
+    return false;
+}
+
+fn classInNamespace(m: *const Model, ns_idx: u32, ci: usize) bool {
+    var current = m.classes[ci].namespace;
+    var steps: u32 = 0;
+    while (current) |idx| {
+        if (idx == ns_idx) return true;
+        if (steps > m.namespaces.len) break;
+        current = m.namespaces[idx].parent;
+        steps += 1;
+    }
+    return false;
+}
+
+fn namespaceBounds(m: *const Model, placements: []const graph.NodePlacement, ns_idx: u32) ?Rect {
+    var bounds: ?Rect = null;
+    for (m.classes, 0..) |_, ci| {
+        if (!classInNamespace(m, ns_idx, ci)) continue;
+        const p = placements[ci];
+        bounds = rectUnion(bounds, .{ .x = p.x, .y = p.y, .w = p.w, .h = p.h });
+    }
+    return bounds;
+}
+
+fn rectShiftedCross(r: Rect, delta: f32, cross_x: bool) Rect {
+    var out = r;
+    if (cross_x) {
+        out.x += delta;
+    } else {
+        out.y += delta;
+    }
+    return out;
+}
+
+fn overlapsAnyCluster(candidate: Rect, rects: []const ?Rect) bool {
+    for (rects) |maybe| {
+        const r = maybe orelse continue;
+        if (rectsOverlap(candidate, r)) return true;
+    }
+    return false;
+}
+
+/// Choose the cross-axis delta that moves `node` out of `box` and preferably
+/// out of the whole sibling row; a trapped node between adjacent boxes exits
+/// the row's far side instead of oscillating between neighbours.
+fn escapeClusterDelta(
+    node: Rect,
+    box: Rect,
+    rects: []const ?Rect,
+    cross_x: bool,
+    gap: f32,
+) f32 {
+    const left_delta = rectCrossMin(box, cross_x) - gap - rectCrossMax(node, cross_x);
+    const right_delta = rectCrossMax(box, cross_x) + gap - rectCrossMin(node, cross_x);
+    const left_ok = !overlapsAnyCluster(rectShiftedCross(node, left_delta, cross_x), rects);
+    const right_ok = !overlapsAnyCluster(rectShiftedCross(node, right_delta, cross_x), rects);
+    if (left_ok and right_ok) {
+        return if (@abs(left_delta) <= @abs(right_delta)) left_delta else right_delta;
+    }
+    if (right_ok) return right_delta;
+    if (left_ok) return left_delta;
+    var max_cross = rectCrossMax(box, cross_x);
+    for (rects) |maybe| {
+        const r = maybe orelse continue;
+        max_cross = @max(max_cross, rectCrossMax(r, cross_x));
+    }
+    return max_cross + gap - rectCrossMin(node, cross_x);
+}
+
+fn shiftPlacement(p: *graph.NodePlacement, delta: f32, cross_x: bool) void {
+    if (cross_x) {
+        p.x += delta;
+    } else {
+        p.y += delta;
+    }
+}
+
+fn shiftNamespace(
+    placements: []graph.NodePlacement,
+    m: *const Model,
+    ns_idx: u32,
+    delta: f32,
+    cross_x: bool,
+) void {
+    for (placements, 0..) |*p, ci| {
+        if (!classInNamespace(m, ns_idx, ci)) continue;
+        shiftPlacement(p, delta, cross_x);
+    }
+}
+
+fn clusterGap(th: Theme) f32 {
+    return @max(th.node_spacing * 0.5, 12);
+}
+
+/// Rank spacing needed so nested namespace title bands do not overlap the
+/// nodes of the rank above. The first layout exposes the real overlap; the
+/// caller reruns the engine with the enlarged spacing so routes stay valid.
+fn verticalClusterExtra(
+    arena: Allocator,
+    m: *const Model,
+    placements: []const graph.NodePlacement,
+    measurer: text_mod.TextMeasurer,
+    cross_x: bool,
+) !f32 {
+    if (m.namespaces.len == 0) return 0;
+    const rects = try arena.alloc(?Rect, m.namespaces.len);
+    fillClusterRects(rects, m, placements, measurer);
+    var extra: f32 = 0;
+    for (m.namespaces, 0..) |_, ni| {
+        const box = rects[ni] orelse continue;
+        const content = namespaceBounds(m, placements, @intCast(ni)) orelse continue;
+        for (m.classes, 0..) |_, ci| {
+            if (classInNamespace(m, @intCast(ni), ci)) continue;
+            const p = placements[ci];
+            const node: Rect = .{ .x = p.x, .y = p.y, .w = p.w, .h = p.h };
+            if (!rectsOverlap(box, node)) continue;
+            const node_min = rectRankMin(node, cross_x);
+            const node_max = rectRankMax(node, cross_x);
+            var overlap: f32 = 0;
+            if (node_max <= rectRankMin(content, cross_x) + 0.01) {
+                overlap = node_max - rectRankMin(box, cross_x);
+            } else if (node_min >= rectRankMax(content, cross_x) - 0.01) {
+                overlap = rectRankMax(box, cross_x) - node_min;
+            }
+            if (overlap > extra) extra = overlap;
+        }
+    }
+    return extra;
+}
+
+/// Push unrelated namespace boxes apart along the cross axis until boxes have
+/// a gap. Returns true when a pair was moved.
+fn separateClusterBoxes(
+    m: *const Model,
+    placements: []graph.NodePlacement,
+    rects: []const ?Rect,
+    cross_x: bool,
+    gap: f32,
+) bool {
+    var ai: usize = 0;
+    while (ai < m.namespaces.len) : (ai += 1) {
+        const a = rects[ai] orelse continue;
+        var bi = ai + 1;
+        while (bi < m.namespaces.len) : (bi += 1) {
+            if (namespaceRelated(m, @intCast(ai), @intCast(bi))) continue;
+            const b = rects[bi] orelse continue;
+            if (!rankRangesOverlap(a, b, cross_x)) continue;
+            const a_min = rectCrossMin(a, cross_x);
+            const a_max = rectCrossMax(a, cross_x);
+            const b_min = rectCrossMin(b, cross_x);
+            const b_max = rectCrossMax(b, cross_x);
+            if (!(b_min < a_max + gap and a_min < b_max + gap)) continue;
+            const a_center = (a_min + a_max) * 0.5;
+            const b_center = (b_min + b_max) * 0.5;
+            const delta: f32 = if (b_center >= a_center)
+                a_max + gap - b_min
+            else
+                a_min - gap - b_max;
+            if (@abs(delta) < 0.01) continue;
+            shiftNamespace(placements, m, @intCast(bi), delta, cross_x);
+            return true;
+        }
+    }
+    return false;
+}
+
+fn separateClusterNodes(
+    m: *const Model,
+    placements: []graph.NodePlacement,
+    rects: []const ?Rect,
+    cross_x: bool,
+    gap: f32,
+) bool {
+    for (m.namespaces, 0..) |_, ni| {
+        const box = rects[ni] orelse continue;
+        for (placements, 0..) |p, ci| {
+            if (classInNamespace(m, @intCast(ni), ci)) continue;
+            const node: Rect = .{ .x = p.x, .y = p.y, .w = p.w, .h = p.h };
+            if (!rectsOverlap(box, node)) continue;
+            const delta = escapeClusterDelta(node, box, rects, cross_x, gap);
+            shiftPlacement(&placements[ci], delta, cross_x);
+            return true;
+        }
+    }
+    return false;
+}
+
+fn separateNodeBoxes(
+    placements: []graph.NodePlacement,
+    cross_x: bool,
+    node_gap: f32,
+) bool {
+    var ci: usize = 0;
+    while (ci < placements.len) : (ci += 1) {
+        const pi = placements[ci];
+        const a: Rect = .{ .x = pi.x, .y = pi.y, .w = pi.w, .h = pi.h };
+        var cj = ci + 1;
+        while (cj < placements.len) : (cj += 1) {
+            const pj = placements[cj];
+            const b: Rect = .{ .x = pj.x, .y = pj.y, .w = pj.w, .h = pj.h };
+            if (!rectsOverlap(a, b)) continue;
+            const a_center = (rectCrossMin(a, cross_x) + rectCrossMax(a, cross_x)) * 0.5;
+            const b_center = (rectCrossMin(b, cross_x) + rectCrossMax(b, cross_x)) * 0.5;
+            const delta: f32 = if (b_center >= a_center)
+                rectCrossMax(a, cross_x) + node_gap - rectCrossMin(b, cross_x)
+            else
+                rectCrossMin(a, cross_x) - node_gap - rectCrossMax(b, cross_x);
+            shiftPlacement(&placements[cj], delta, cross_x);
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Push unrelated namespace boxes and stray nodes apart along the cross axis
+/// until boxes have a gap and no non-member node sits inside a cluster box.
+fn separateClusters(
+    arena: Allocator,
+    m: *const Model,
+    placements: []graph.NodePlacement,
+    measurer: text_mod.TextMeasurer,
+    th: Theme,
+) !void {
+    if (m.namespaces.len == 0) return;
+    const cross_x = directionUsesCrossX(m.direction);
+    const gap = clusterGap(th);
+    const node_gap: f32 = 8;
+    const rects = try arena.alloc(?Rect, m.namespaces.len);
+    const max_rounds: u32 = @intCast(@min(256, 16 + 4 * (m.namespaces.len + m.classes.len)));
+    var round: u32 = 0;
+    while (round < max_rounds) : (round += 1) {
+        fillClusterRects(rects, m, placements, measurer);
+        if (separateClusterBoxes(m, placements, rects, cross_x, gap)) continue;
+        if (separateClusterNodes(m, placements, rects, cross_x, gap)) continue;
+        if (separateNodeBoxes(placements, cross_x, node_gap)) continue;
+        break;
     }
 }
 
@@ -1660,32 +1996,123 @@ fn drawMarker(
     }
 }
 
-fn polylineMidpoint(points: []const Point) Point {
-    if (points.len == 0) return .{ .x = 0, .y = 0 };
-    if (points.len == 1) return points[0];
+fn segmentLen(a: anytype, b: anytype) f32 {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    return @sqrt(dx * dx + dy * dy);
+}
+
+const PolySample = struct {
+    point: Point,
+    dir: Point,
+};
+
+fn polylineSample(points: []const Point, fraction: f32) PolySample {
+    if (points.len == 0) return .{ .point = .{ .x = 0, .y = 0 }, .dir = .{ .x = 1, .y = 0 } };
+    if (points.len == 1) return .{ .point = points[0], .dir = .{ .x = 1, .y = 0 } };
+    const t = math.clamp(fraction, 0.0, 1.0);
     var total: f32 = 0;
+    for (0..points.len - 1) |i| total += segmentLen(points[i], points[i + 1]);
+    if (total <= 1e-6) return .{ .point = points[0], .dir = .{ .x = 1, .y = 0 } };
+    var remaining = total * t;
     for (0..points.len - 1) |i| {
-        const dx = points[i + 1].x - points[i].x;
-        const dy = points[i + 1].y - points[i].y;
-        total += @sqrt(dx * dx + dy * dy);
-    }
-    if (total <= 1e-6) return points[0];
-    var remaining = total * 0.5;
-    for (0..points.len - 1) |i| {
-        const dx = points[i + 1].x - points[i].x;
-        const dy = points[i + 1].y - points[i].y;
-        const seg = @sqrt(dx * dx + dy * dy);
+        const seg = segmentLen(points[i], points[i + 1]);
         if (seg <= 1e-6) continue;
-        if (remaining <= seg) {
-            const t = remaining / seg;
+        if (remaining <= seg or i + 1 == points.len - 1) {
+            const ratio = math.clamp(remaining / seg, 0.0, 1.0);
             return .{
-                .x = points[i].x + dx * t,
-                .y = points[i].y + dy * t,
+                .point = .{
+                    .x = points[i].x + (points[i + 1].x - points[i].x) * ratio,
+                    .y = points[i].y + (points[i + 1].y - points[i].y) * ratio,
+                },
+                .dir = unitVec(points[i], points[i + 1]),
             };
         }
         remaining -= seg;
     }
-    return points[points.len - 1];
+    const last = points.len - 1;
+    return .{ .point = points[last], .dir = unitVec(points[last - 1], points[last]) };
+}
+
+fn rectAt(center: Point, w: f32, h: f32) Rect {
+    return .{ .x = center.x - w * 0.5, .y = center.y - h * 0.5, .w = w, .h = h };
+}
+
+fn labelBlocked(rect: Rect, blockers: []const Rect) bool {
+    for (blockers) |blocker| {
+        if (rectsOverlapGap(rect, blocker, label_gap)) return true;
+    }
+    return false;
+}
+
+fn chooseLabelRect(
+    points: []const Point,
+    w: f32,
+    h: f32,
+    blockers: []const Rect,
+) Rect {
+    const fractions = [_]f32{ 0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82, 0.1, 0.9 };
+    for (fractions) |fraction| {
+        const sample = polylineSample(points, fraction);
+        const rect = rectAt(sample.point, w, h);
+        if (!labelBlocked(rect, blockers)) return rect;
+    }
+    const offsets = [_]f32{
+        -(h * 0.5 + 10), h * 0.5 + 10,
+        -(w * 0.5 + 10), w * 0.5 + 10,
+        -(h * 0.5 + 24), h * 0.5 + 24,
+        -(w * 0.5 + 24), w * 0.5 + 24,
+        -(w * 0.5 + 28), w * 0.5 + 28,
+        -(h * 0.5 + 38), h * 0.5 + 38,
+    };
+    for (fractions) |fraction| {
+        const sample = polylineSample(points, fraction);
+        const normal: Point = .{ .x = -sample.dir.y, .y = sample.dir.x };
+        for (offsets) |offset| {
+            const center = addVec(sample.point, normal, offset);
+            const rect = rectAt(center, w, h);
+            if (!labelBlocked(rect, blockers)) return rect;
+        }
+    }
+    const fallback = polylineSample(points, 0.5);
+    return rectAt(fallback.point, w, h);
+}
+
+/// Bounding box of one arrowhead, padded so a label pill stays clear of it.
+fn markerRect(raw_tip: Point, trimmed_tip: Point) Rect {
+    var min_x = @min(raw_tip.x, trimmed_tip.x);
+    var max_x = @max(raw_tip.x, trimmed_tip.x);
+    var min_y = @min(raw_tip.y, trimmed_tip.y);
+    var max_y = @max(raw_tip.y, trimmed_tip.y);
+    if (@abs(raw_tip.x - trimmed_tip.x) <= @abs(raw_tip.y - trimmed_tip.y)) {
+        min_x -= 7;
+        max_x += 7;
+        min_y -= 3;
+        max_y += 3;
+    } else {
+        min_x -= 3;
+        max_x += 3;
+        min_y -= 7;
+        max_y += 7;
+    }
+    return .{ .x = min_x, .y = min_y, .w = max_x - min_x, .h = max_y - min_y };
+}
+
+fn appendMarkerBlockers(
+    blockers: *std.ArrayList(Rect),
+    arena: Allocator,
+    raw: []const Point,
+    trimmed: []const Point,
+    trim_start: f32,
+    trim_end: f32,
+) !void {
+    if (raw.len < 2 or trimmed.len < 2) return;
+    if (trim_start > 0) {
+        try blockers.append(arena, markerRect(raw[0], trimmed[0]));
+    }
+    if (trim_end > 0) {
+        try blockers.append(arena, markerRect(raw[raw.len - 1], trimmed[trimmed.len - 1]));
+    }
 }
 
 fn trimPoints(
@@ -1746,10 +2173,11 @@ fn drawRelation(
     canvas: *Canvas,
     th: Theme,
     rel: Relation,
-    route: graph.Route,
+    source_points: []const graph.Point,
     placements: []const graph.NodePlacement,
+    blockers: *std.ArrayList(Rect),
 ) !void {
-    const raw = try routePoints(canvas.arena, rel, route.points, placements);
+    const raw = try routePoints(canvas.arena, rel, source_points, placements);
     if (raw.len == 0) return;
     const color = th.line_color;
     const background = th.background;
@@ -1775,8 +2203,8 @@ fn drawRelation(
     }
     if (rel.label) |label| {
         if (label.len > 0) {
-            const mid = polylineMidpoint(raw);
-            try drawLabelWithBackground(canvas, th, label, mid, 14);
+            try appendMarkerBlockers(blockers, canvas.arena, raw, trimmed, trim1, trim2);
+            try drawLabelWithBackground(canvas, th, label, trimmed, blockers);
         }
     }
 }
@@ -1808,35 +2236,33 @@ fn drawLabelWithBackground(
     canvas: *Canvas,
     th: Theme,
     label: []const u8,
-    center: Point,
-    size: f32,
+    points: []const Point,
+    blockers: *std.ArrayList(Rect),
 ) !void {
     const lines = try splitLabelLines(canvas.arena, label);
+    if (lines.len == 0) return;
     var max_w: f32 = 0;
     for (lines) |line| {
-        max_w = @max(max_w, canvas.measurer.width(line, size, .{}));
+        max_w = @max(max_w, canvas.measurer.width(line, label_size, .{}) * text_slack);
     }
-    const line_h = size * 1.45;
-    const total_h = @as(f32, @floatFromInt(lines.len)) * line_h;
-    const bg: Rect = .{
-        .x = center.x - max_w * 0.5 - 6,
-        .y = center.y - total_h * 0.5 - 2,
-        .w = max_w + 12,
-        .h = total_h + 4,
-    };
+    const line_h = label_size * label_line_ratio;
+    const w = max_w + 2 * label_pad_x;
+    const h = @as(f32, @floatFromInt(lines.len)) * line_h + 2 * label_pad_y;
+    const bg = chooseLabelRect(points, w, h, blockers.items);
     try canvas.addRect(bg, 2, .{ .fill = th.primary_color });
     for (lines, 0..) |line, i| {
         const index: f32 = @floatFromInt(i);
-        const y = bg.y + 2 + (index + 0.5) * line_h;
+        const y = bg.y + label_pad_y + (index + 0.5) * line_h;
         try canvas.addText(.{
-            .pos = .{ .x = center.x, .y = y },
+            .pos = .{ .x = bg.x + bg.w * 0.5, .y = y },
             .text = line,
-            .size = size,
+            .size = label_size,
             .anchor = .middle,
             .baseline = .middle,
             .color = th.text_color,
         });
     }
+    try blockers.append(canvas.arena, bg);
 }
 
 fn splitLabelLines(arena: Allocator, text: []const u8) ![]const []const u8 {
@@ -1897,7 +2323,7 @@ fn noteBox(
 ) !struct { w: f32, h: f32, lines: []const []const u8 } {
     const lines = try splitLabelLines(arena, text);
     var max_w: f32 = 0;
-    for (lines) |line| max_w = @max(max_w, measurer.width(line, 14, .{}));
+    for (lines) |line| max_w = @max(max_w, measurer.width(line, 14, .{}) * text_slack);
     const w = @max(max_w + 16, 60);
     const h = @as(f32, @floatFromInt(@max(lines.len, 1))) * 20 + 12;
     return .{ .w = w, .h = h, .lines = lines };
@@ -2010,7 +2436,108 @@ fn drawNoteConnectors(
     }
 }
 
+fn crossCenter(p: graph.NodePlacement, cross_x: bool) f32 {
+    return if (cross_x) p.x + p.w * 0.5 else p.y + p.h * 0.5;
+}
+
+fn shiftRoute(
+    arena: Allocator,
+    points: []const graph.Point,
+    shift_from: f32,
+    shift_to: f32,
+    cross_x: bool,
+) ![]const graph.Point {
+    if (points.len < 2) return points;
+    if (@abs(shift_from) < 1e-4 and @abs(shift_to) < 1e-4) return points;
+    var total: f32 = 0;
+    for (0..points.len - 1) |i| total += segmentLen(points[i], points[i + 1]);
+    const out = try arena.alloc(graph.Point, points.len);
+    var cumulative: f32 = 0;
+    for (points, 0..) |p, index| {
+        if (index > 0) cumulative += segmentLen(points[index - 1], p);
+        const t: f32 = if (total > 1e-6)
+            cumulative / total
+        else
+            @as(f32, @floatFromInt(index)) / @as(f32, @floatFromInt(points.len - 1));
+        const delta = shift_from * (1 - t) + shift_to * t;
+        out[index] = if (cross_x)
+            .{ .x = p.x + delta, .y = p.y }
+        else
+            .{ .x = p.x, .y = p.y + delta };
+    }
+    return out;
+}
+
 /// Lay out a parsed class model into a scene owned by `arena`.
+fn runLayout(
+    arena: Allocator,
+    m: *const Model,
+    nodes: []const graph.NodeInput,
+    edges: []const graph.EdgeInput,
+    th: Theme,
+    measurer: text_mod.TextMeasurer,
+    cross_x: bool,
+) !graph.Result {
+    var rank_spacing = th.rank_spacing;
+    var result: graph.Result = undefined;
+    var attempt: u32 = 0;
+    while (true) {
+        result = try graph.layout(arena, nodes, edges, .{
+            .direction = m.direction,
+            .node_spacing = th.node_spacing,
+            .rank_spacing = rank_spacing,
+        });
+        if (m.namespaces.len == 0 or attempt >= 3) break;
+        const extra = try verticalClusterExtra(arena, m, result.nodes, measurer, cross_x);
+        if (extra <= 0.01) break;
+        rank_spacing += extra + clusterGap(th);
+        attempt += 1;
+    }
+    return result;
+}
+
+fn buildBlockers(
+    arena: Allocator,
+    m: *const Model,
+    placements: []const graph.NodePlacement,
+    cluster_rects: []const ?Rect,
+    measurer: text_mod.TextMeasurer,
+) !std.ArrayList(Rect) {
+    var blockers: std.ArrayList(Rect) = .empty;
+    for (placements) |p| {
+        try blockers.append(arena, .{ .x = p.x, .y = p.y, .w = p.w, .h = p.h });
+    }
+    for (m.namespaces, 0..) |ns, i| {
+        const r = cluster_rects[i] orelse continue;
+        try blockers.append(arena, clusterTitleRect(measurer, r, ns.label));
+    }
+    return blockers;
+}
+
+fn drawRelations(
+    arena: Allocator,
+    canvas: *Canvas,
+    th: Theme,
+    m: *const Model,
+    placements: []const graph.NodePlacement,
+    routes: []const graph.Route,
+    shifts: []const f32,
+    cross_x: bool,
+    blockers: *std.ArrayList(Rect),
+) !void {
+    for (m.relations, 0..) |rel, i| {
+        if (i >= routes.len) continue;
+        const route_points = try shiftRoute(
+            arena,
+            routes[i].points,
+            shifts[rel.from],
+            shifts[rel.to],
+            cross_x,
+        );
+        try drawRelation(canvas, th, rel, route_points, placements, blockers);
+    }
+}
+
 pub fn layout(arena: Allocator, m: *const Model, opts: Options) !scene.Scene {
     const th = opts.theme;
     const measurer = opts.measurer;
@@ -2028,25 +2555,46 @@ pub fn layout(arena: Allocator, m: *const Model, opts: Options) !scene.Scene {
     for (m.relations, 0..) |rel, i| {
         edges[i] = .{ .from = rel.from, .to = rel.to };
     }
-    const result = try graph.layout(arena, nodes, edges, .{
-        .direction = m.direction,
-        .node_spacing = th.node_spacing,
-        .rank_spacing = th.rank_spacing,
-    });
-    const cluster_rects = try computeClusterRects(arena, m, result.nodes);
+    const cross_x = directionUsesCrossX(m.direction);
+    const result = try runLayout(arena, m, nodes, edges, th, measurer, cross_x);
+    const placements = try arena.dupe(graph.NodePlacement, result.nodes);
+    try separateClusters(arena, m, placements, measurer, th);
+    const cluster_rects = try computeClusterRects(arena, m, placements, measurer);
+    const shifts = try arena.alloc(f32, placements.len);
+    for (placements, 0..) |p, i| {
+        shifts[i] = crossCenter(p, cross_x) - crossCenter(result.nodes[i], cross_x);
+    }
     var canvas: Canvas = .{ .arena = arena, .measurer = measurer };
-    try drawClusters(&canvas, th, m, cluster_rects);
+    try drawClusterBoxes(&canvas, th, m, cluster_rects);
     for (m.classes, 0..) |c, i| {
-        const place = result.nodes[i];
-        try drawClassBox(&canvas, th, c, styles[i], place);
+        try drawClassBox(&canvas, th, c, styles[i], placements[i]);
     }
-    for (m.relations, 0..) |rel, i| {
-        if (i >= result.routes.len) continue;
-        try drawRelation(&canvas, th, rel, result.routes[i], result.nodes);
-    }
-    const notes = try layoutNotes(arena, measurer, m, result.nodes, cluster_rects);
-    try drawNoteConnectors(&canvas, th, notes, result.nodes);
+    var blockers = try buildBlockers(arena, m, placements, cluster_rects, measurer);
+    try drawRelations(
+        arena,
+        &canvas,
+        th,
+        m,
+        placements,
+        result.routes,
+        shifts,
+        cross_x,
+        &blockers,
+    );
+    try drawClusterTitles(&canvas, th, m, cluster_rects);
+    const notes = try layoutNotes(arena, measurer, m, placements, cluster_rects);
+    try drawNoteConnectors(&canvas, th, notes, placements);
     for (notes) |note| try drawNoteBox(&canvas, th, note);
+    return finishScene(arena, &canvas, th, m.title, m.desc);
+}
+
+fn finishScene(
+    arena: Allocator,
+    canvas: *Canvas,
+    th: Theme,
+    title: ?[]const u8,
+    desc: ?[]const u8,
+) !scene.Scene {
     const content = try canvas.normalize();
     const pad = @max(th.diagram_padding, 8) + 4;
     const final_items = try arena.alloc(scene.Item, content.items.len);
@@ -2060,8 +2608,8 @@ pub fn layout(arena: Allocator, m: *const Model, opts: Options) !scene.Scene {
         .items = final_items,
         .background = th.background,
         .font_family = th.font_family,
-        .title = m.title,
-        .desc = m.desc,
+        .title = title,
+        .desc = desc,
     };
 }
 
@@ -2525,6 +3073,171 @@ test "class: malformed input returns clean errors" {
         error.SyntaxError,
         renderScene(arena, "classDiagram\nnamespace X {\nclass A\n", .{}),
     );
+}
+
+fn sceneRects(
+    arena: Allocator,
+    sc: *const scene.Scene,
+    fill: Color,
+    stroked: bool,
+) ![]Rect {
+    var list: std.ArrayList(Rect) = .empty;
+    for (sc.items) |item| {
+        switch (item) {
+            .rect => |r| {
+                const f = r.paint.fill orelse continue;
+                if (f.r != fill.r or f.g != fill.g or f.b != fill.b) continue;
+                if ((r.paint.stroke != null) != stroked) continue;
+                try list.append(arena, r.rect);
+            },
+            else => {},
+        }
+    }
+    return list.toOwnedSlice(arena);
+}
+
+fn textItemIndex(sc: *const scene.Scene, needle: []const u8, size: f32) ?usize {
+    for (sc.items, 0..) |item, index| {
+        switch (item) {
+            .text => |t| {
+                if (t.size == size and mem.eql(u8, t.text, needle)) return index;
+            },
+            else => {},
+        }
+    }
+    return null;
+}
+
+const class_cluster_20 =
+    \\classDiagram
+    \\    namespace Platform {
+    \\        namespace Auth {
+    \\            class UserService {
+    \\                +login()
+    \\                +logout()
+    \\            }
+    \\        }
+    \\        namespace Data {
+    \\            class Repository {
+    \\                +find()
+    \\                +save()
+    \\            }
+    \\        }
+    \\        class Gateway {
+    \\            +route()
+    \\        }
+    \\    }
+    \\    Gateway --> UserService : delegates
+    \\    Gateway --> Repository : delegates
+;
+
+const class_cluster_21 =
+    \\classDiagram
+    \\    namespace Company.Engineering.Backend {
+    \\        class Developer {
+    \\            +writeCode()
+    \\        }
+    \\    }
+    \\    namespace Company.Engineering.Frontend {
+    \\        class Designer {
+    \\            +createMockup()
+    \\        }
+    \\    }
+    \\    namespace Company {
+    \\        class CEO {
+    \\            +makeDecisions()
+    \\        }
+    \\    }
+    \\    CEO --> Developer : oversees
+    \\    CEO --> Designer : oversees
+;
+
+test "class: namespace clusters enclose members, keep gaps, and clear labels" {
+    var state = testArena();
+    defer state.deinit();
+    const arena = state.allocator();
+    const th = theme_mod.default;
+    const sources = [_][]const u8{ class_cluster_20, class_cluster_21 };
+    for (sources) |source| {
+        const m = try parse(arena, source);
+        const sc = try renderScene(arena, source, .{});
+        try expectFiniteScene(&sc);
+        const clusters = try sceneRects(arena, &sc, th.secondary_color, true);
+        const classes = try sceneRects(arena, &sc, th.primary_color, true);
+        const pills = try sceneRects(arena, &sc, th.primary_color, false);
+        try testing.expectEqual(m.namespaces.len, clusters.len);
+        try testing.expectEqual(m.classes.len, classes.len);
+        try testing.expect(pills.len >= 2);
+        for (m.namespaces, 0..) |ns, ni| {
+            const box = clusters[ni];
+            for (m.classes, 0..) |_, ci| {
+                if (!classInNamespace(&m, @intCast(ni), ci)) continue;
+                const node = classes[ci];
+                try testing.expect(box.x <= node.x - 10);
+                try testing.expect(box.y <= node.y - 20);
+                try testing.expect(box.x + box.w >= node.x + node.w + 10);
+                try testing.expect(box.y + box.h >= node.y + node.h + 8);
+            }
+            const title = clusterTitleRect(text_mod.TextMeasurer.default, box, ns.label);
+            for (pills) |pill| try testing.expect(!rectsOverlapGap(pill, title, 0));
+            const title_index = textItemIndex(&sc, ns.label, label_size) orelse
+                return error.TestUnexpectedResult;
+            var last_pill: ?usize = null;
+            for (sc.items, 0..) |item, index| {
+                switch (item) {
+                    .rect => |r| {
+                        const f = r.paint.fill orelse continue;
+                        const is_label = f.r == th.primary_color.r and
+                            f.g == th.primary_color.g and
+                            f.b == th.primary_color.b and r.paint.stroke == null;
+                        if (is_label) last_pill = index;
+                    },
+                    else => {},
+                }
+            }
+            if (last_pill) |pill_index| try testing.expect(title_index > pill_index);
+        }
+        for (m.namespaces, 0..) |_, ai| {
+            for (m.namespaces, 0..) |_, bi| {
+                if (ai >= bi) continue;
+                if (namespaceRelated(&m, @intCast(ai), @intCast(bi))) continue;
+                try testing.expect(!rectsOverlapGap(clusters[ai], clusters[bi], 20));
+            }
+        }
+        for (m.namespaces, 0..) |_, ni| {
+            for (m.classes, 0..) |_, ci| {
+                if (classInNamespace(&m, @intCast(ni), ci)) continue;
+                try testing.expect(!rectsOverlap(clusters[ni], classes[ci]));
+            }
+        }
+    }
+}
+
+test "class: member text keeps fallback-font headroom inside its box" {
+    var state = testArena();
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\classDiagram
+        \\class Duck{
+        \\    +String beakColor
+        \\    +swim()
+        \\    +quack()
+        \\}
+    ;
+    const sc = try renderScene(arena, source, .{});
+    try expectFiniteScene(&sc);
+    const boxes = try sceneRects(arena, &sc, theme_mod.default.primary_color, true);
+    try testing.expectEqual(@as(usize, 1), boxes.len);
+    const box = boxes[0];
+    const text_index = textItemIndex(&sc, "+String beakColor", member_size) orelse
+        return error.TestUnexpectedResult;
+    const text = switch (sc.items[text_index]) {
+        .text => |value| value,
+        else => return error.TestUnexpectedResult,
+    };
+    const fallback_w = text_mod.TextMeasurer.default.width(text.text, text.size, .{}) * 1.10;
+    try testing.expect(text.pos.x + fallback_w <= box.x + box.w - 6);
 }
 
 test "class: empty diagram renders positive viewBox" {

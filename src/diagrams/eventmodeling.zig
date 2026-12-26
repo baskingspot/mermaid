@@ -38,6 +38,7 @@ const Allocator = mem.Allocator;
 const Options = @import("../options.zig").Options;
 const scene = @import("../scene.zig");
 const svg = @import("../svg.zig");
+const TextStyle = @import("../text.zig").Style;
 const theme_mod = @import("../theme.zig");
 
 pub const Kind = enum { ui, processor, command, readmodel, event };
@@ -554,6 +555,11 @@ const data_gap: f32 = 4;
 const arrow_len: f32 = 8;
 const arrow_half: f32 = 4;
 const title_gap: f32 = 12;
+/// Arial tables under-measure the wider fallback fonts viewers pick for the
+/// theme font stack; DejaVu Sans runs up to 16% wider. Scale measured widths
+/// when sizing columns and cards so rendered descriptions keep their card
+/// padding instead of touching or crossing the border.
+const fallback_width_scale: f32 = 1.2;
 
 const KindPaint = struct {
     fill: scene.Color,
@@ -666,6 +672,10 @@ const Grid = struct {
     height: f32,
 };
 
+fn layoutWidth(opts: Options, label: []const u8, size: f32, style: TextStyle) f32 {
+    return opts.measurer.width(label, size, style) * fallback_width_scale;
+}
+
 fn measureGrid(arena: Allocator, model: Model, opts: Options) !Grid {
     const th = opts.theme;
     const frames = model.frames;
@@ -684,9 +694,9 @@ fn measureGrid(arena: Allocator, model: Model, opts: Options) !Grid {
         else
             &.{};
         data_lines[index] = lines;
-        var text_w = opts.measurer.width(frame.entity, th.font_size, .{ .bold = true });
-        text_w = @max(text_w, opts.measurer.width(frame.id, id_size, .{}));
-        for (lines) |line| text_w = @max(text_w, opts.measurer.width(line, data_size, .{}));
+        var text_w = layoutWidth(opts, frame.entity, th.font_size, .{ .bold = true });
+        text_w = @max(text_w, layoutWidth(opts, frame.id, id_size, .{}));
+        for (lines) |line| text_w = @max(text_w, layoutWidth(opts, line, data_size, .{}));
         natural_w[index] = @max(card_min_w, text_w + 2 * card_pad_x);
         const data_h: f32 = if (lines.len > 0)
             data_gap + @as(f32, @floatFromInt(lines.len)) * data_step
@@ -709,7 +719,7 @@ fn measureGrid(arena: Allocator, model: Model, opts: Options) !Grid {
     var label_w: f32 = 0;
     for (kind_order, 0..) |_, k| {
         if (!row_has[k]) continue;
-        const width = opts.measurer.width(kind_names[k], th.font_size, .{ .bold = true });
+        const width = layoutWidth(opts, kind_names[k], th.font_size, .{ .bold = true });
         label_w = @max(label_w, width);
     }
     const label_col_w = label_w + 2 * label_pad;
@@ -758,7 +768,7 @@ pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
 
     const grid = try measureGrid(arena, model, opts);
     const title_width: f32 = if (model.title) |title|
-        opts.measurer.width(title, title_size, .{ .bold = true })
+        layoutWidth(opts, title, title_size, .{ .bold = true })
     else
         0;
     const content_w = @max(grid.width, title_width);
@@ -1013,6 +1023,88 @@ fn expectContains(haystack: []const u8, needle: []const u8) !void {
     if (mem.find(u8, haystack, needle) == null) {
         std.debug.print("missing '{s}' in:\n{s}\n", .{ needle, haystack });
         return error.TestExpectedContains;
+    }
+}
+
+const test_fallback_scale: f32 = 1.18;
+
+/// Re-measures text at DejaVu Sans's wider advance ratio with headroom above
+/// the widest measured run, to check the layout's fallback allowance.
+fn wideMeasure(_: ?*anyopaque, label: []const u8, size: f32, style: TextStyle) f32 {
+    const base: Options = .{};
+    return base.measurer.width(label, size, style) * test_fallback_scale;
+}
+
+fn wideTextBox(t: scene.Text, wide: Options) scene.Rect {
+    const w = wide.measurer.width(t.text, t.size, .{ .bold = t.weight == .bold });
+    const x = switch (t.anchor) {
+        .start => t.pos.x,
+        .middle => t.pos.x - w / 2,
+        .end => t.pos.x - w,
+    };
+    return .{ .x = x, .y = t.pos.y - t.size / 2, .w = w, .h = t.size };
+}
+
+fn pointInsideRect(point: scene.Point, rect: scene.Rect) bool {
+    return point.x >= rect.x and point.x <= rect.x + rect.w and
+        point.y >= rect.y and point.y <= rect.y + rect.h;
+}
+
+test "eventmodeling fallback font text fits cards and stays inside the view box" {
+    var parse_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer parse_state.deinit();
+    const docs = try loadEventmodelingDocs(parse_state.allocator());
+    const wide: Options = .{ .measurer = .{ .measureFn = wideMeasure } };
+    for (docs) |raw| {
+        var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+        defer state.deinit();
+        const arena = state.allocator();
+        const source = testStripFrontmatter(raw);
+        const model = try parse(arena, source);
+        const sc = try renderScene(arena, source, .{});
+        const box = sc.view_box;
+        var row_width: f32 = 0;
+        for (sc.items) |item| {
+            switch (item) {
+                .rect => |r| row_width = @max(row_width, r.rect.w),
+                else => {},
+            }
+        }
+        try std.testing.expect(model.frames.len <= 16);
+        var cards: [16]scene.Rect = undefined;
+        var card_count: usize = 0;
+        for (sc.items) |item| {
+            switch (item) {
+                .rect => |r| if (r.rect.w < row_width) {
+                    cards[card_count] = r.rect;
+                    card_count += 1;
+                },
+                else => {},
+            }
+        }
+        try std.testing.expectEqual(model.frames.len, card_count);
+        var card_texts: usize = 0;
+        for (sc.items) |item| {
+            switch (item) {
+                .text => |t| {
+                    const text_box = wideTextBox(t, wide);
+                    try std.testing.expect(text_box.x >= box.x + 4);
+                    try std.testing.expect(text_box.y >= box.y + 4);
+                    try std.testing.expect(text_box.x + text_box.w <= box.x + box.w - 4);
+                    try std.testing.expect(text_box.y + text_box.h <= box.y + box.h - 4);
+                    for (cards[0..card_count]) |card| {
+                        if (!pointInsideRect(t.pos, card)) continue;
+                        try std.testing.expect(text_box.x >= card.x + 8);
+                        try std.testing.expect(text_box.y >= card.y + 8);
+                        try std.testing.expect(text_box.x + text_box.w <= card.x + card.w - 8);
+                        try std.testing.expect(text_box.y + text_box.h <= card.y + card.h - 8);
+                        card_texts += 1;
+                    }
+                },
+                else => {},
+            }
+        }
+        try std.testing.expect(card_texts >= model.frames.len);
     }
 }
 

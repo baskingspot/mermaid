@@ -23,6 +23,7 @@ const options = @import("../options.zig");
 const Options = options.Options;
 const scene = @import("../scene.zig");
 const svg_mod = @import("../svg.zig");
+const TextStyle = @import("../text.zig").Style;
 const TextMeasurer = @import("../text.zig").TextMeasurer;
 const Theme = @import("../theme.zig").Theme;
 
@@ -68,6 +69,11 @@ const arrow_len: f32 = 9.0;
 const arrow_half: f32 = 4.0;
 const spine_width: f32 = 2.0;
 const bone_width: f32 = 1.4;
+/// Arial tables under-measure the wider fallback fonts viewers pick for the
+/// theme font stack; DejaVu Sans runs up to 16% wider. Scale measured label
+/// widths when extending extents so rendered labels keep their margin
+/// instead of clipping at the left edge.
+const fallback_width_scale: f32 = 1.2;
 
 const LineIterator = struct {
     rest: []const u8,
@@ -264,8 +270,12 @@ fn validateModel(nodes: []const Node) !void {
     }
 }
 
+fn layoutWidth(meas: TextMeasurer, label: []const u8, size: f32, style: TextStyle) f32 {
+    return meas.width(label, size, style) * fallback_width_scale;
+}
+
 fn computeMetrics(meas: TextMeasurer, font_size: f32, effect: []const u8) !Metrics {
-    const effect_w = meas.width(effect, font_size, .{ .bold = true });
+    const effect_w = layoutWidth(meas, effect, font_size, .{ .bold = true });
     if (!math.isFinite(effect_w) or effect_w < 0) return error.InvalidGeometry;
     const small = @max(@round(font_size * 0.875), 1.0);
     const head_w = effect_w + 2 * head_pad_x;
@@ -326,7 +336,12 @@ fn solveCategory(
     sign: f32,
 ) !CatInfo {
     const count = end - start;
-    const bold_w = meas.width(nodes[node_index].text, metrics.font_size, .{ .bold = true });
+    const bold_w = layoutWidth(
+        meas,
+        nodes[node_index].text,
+        metrics.font_size,
+        .{ .bold = true },
+    );
     if (!math.isFinite(bold_w) or bold_w < 0) return error.InvalidGeometry;
     var rel_left: f32 = 0;
     var rel_right: f32 = 0;
@@ -335,7 +350,7 @@ fn solveCategory(
         for (0..count) |r| {
             const local: usize = tables.by_row[r];
             const gi = start + local;
-            const width = meas.width(nodes[gi].text, metrics.small, .{});
+            const width = layoutWidth(meas, nodes[gi].text, metrics.small, .{});
             if (!math.isFinite(width) or width < 0) return error.InvalidGeometry;
             const g = placeDesc(&tables, geom, start, local, @intCast(r), metrics, width);
             geom[gi] = g;
@@ -1066,6 +1081,55 @@ const LabelBox = struct {
     top: f32,
     bottom: f32,
 };
+
+const test_fallback_scale: f32 = 1.18;
+
+/// Re-measures text at DejaVu Sans's wider advance ratio with headroom above
+/// the widest measured run, to check the layout's fallback allowance.
+fn wideMeasure(_: ?*anyopaque, label: []const u8, size: f32, style: TextStyle) f32 {
+    const base: TextMeasurer = .{};
+    return base.width(label, size, style) * test_fallback_scale;
+}
+
+fn wideLabelBox(t: scene.Text, wide: TextMeasurer) LabelBox {
+    const width = wide.width(t.text, t.size, .{ .bold = t.weight == .bold });
+    const half_h = t.size / 2;
+    const left = switch (t.anchor) {
+        .start => t.pos.x,
+        .middle => t.pos.x - width / 2,
+        .end => t.pos.x - width,
+    };
+    return .{
+        .left = left,
+        .right = left + width,
+        .top = t.pos.y - half_h,
+        .bottom = t.pos.y + half_h,
+    };
+}
+
+test "ishikawa: fallback font labels stay inside the view box with margin" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const sc = try renderScene(arena, docs_ishikawa, .{});
+    const box = sc.view_box;
+    const wide: TextMeasurer = .{ .measureFn = wideMeasure };
+    var texts: usize = 0;
+    for (sc.items) |item| {
+        switch (item) {
+            .text => |t| {
+                const label = wideLabelBox(t, wide);
+                try std.testing.expect(label.left >= box.x + 4);
+                try std.testing.expect(label.right <= box.x + box.w - 4);
+                try std.testing.expect(label.top >= box.y + 4);
+                try std.testing.expect(label.bottom <= box.y + box.h - 4);
+                texts += 1;
+            },
+            else => {},
+        }
+    }
+    try std.testing.expectEqual(@as(usize, 19), texts);
+}
 
 fn countTexts(sc: *const scene.Scene) usize {
     var n: usize = 0;

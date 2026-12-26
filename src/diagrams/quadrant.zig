@@ -23,6 +23,7 @@ const options = @import("../options.zig");
 const Options = options.Options;
 const scene = @import("../scene.zig");
 const svg_mod = @import("../svg.zig");
+const TextStyle = @import("../text.zig").Style;
 const Theme = @import("../theme.zig").Theme;
 
 const default_side: f32 = 360;
@@ -37,6 +38,16 @@ const max_radius: f32 = 2000;
 const max_label_height_ratio: f32 = 1.2;
 const axis_op_count: usize = 24;
 const title_arrow = " \u{27F6} ";
+/// Arial tables under-measure the wider fallback fonts viewers pick for the
+/// theme font stack; DejaVu Sans runs up to 16% wider. Scale measured widths
+/// for margins, plot sizing, and collision boxes so rendered labels keep
+/// their gap instead of clipping or colliding.
+const fallback_width_scale: f32 = 1.2;
+/// Point labels try a small deterministic ring of offsets around the dot so
+/// corners and near neighbours find an empty spot before accepting overlap.
+const candidate_rings: usize = 3;
+const candidate_ring_step: f32 = 18;
+const candidate_count: usize = candidate_rings * 8;
 
 pub const PointStyle = struct {
     radius: ?f32 = null,
@@ -413,7 +424,7 @@ fn computeFrame(model: Model, opts: Options) Frame {
     const y_low_w = measureOptional(opts, model.y_low, axis_size);
     const y_high_w = measureOptional(opts, model.y_high, axis_size);
     const title_w: f32 = if (model.title) |title|
-        opts.measurer.width(title, title_size, .{ .bold = true })
+        layoutWidth(opts, title, title_size, .{ .bold = true })
     else
         0;
     const axis_h = axis_size * line_h;
@@ -445,9 +456,13 @@ fn computeFrame(model: Model, opts: Options) Frame {
     };
 }
 
+fn layoutWidth(opts: Options, label: []const u8, size: f32, style: TextStyle) f32 {
+    return opts.measurer.width(label, size, style) * fallback_width_scale;
+}
+
 fn measureOptional(opts: Options, maybe: ?[]const u8, size: f32) f32 {
     const value = maybe orelse return 0;
-    return opts.measurer.width(value, size, .{});
+    return layoutWidth(opts, value, size, .{});
 }
 
 fn quadrantFills(th: Theme) [4]scene.Color {
@@ -541,7 +556,7 @@ fn emitQuadrantLabels(
     for (model.quadrants, 0..) |maybe_label, index| {
         const label = maybe_label orelse continue;
         if (label.len == 0) continue;
-        const w = opts.measurer.width(label, frame.quad_size, .{});
+        const w = layoutWidth(opts, label, frame.quad_size, .{});
         const spot = quadrantSpot(index, frame, w, q_h);
         items.appendAssumeCapacity(.{ .text = .{
             .pos = spot.pos,
@@ -709,7 +724,7 @@ fn addQuadrantBoxes(
     for (model.quadrants, 0..) |maybe_label, index| {
         const label = maybe_label orelse continue;
         if (label.len == 0) continue;
-        const w = opts.measurer.width(label, frame.quad_size, .{});
+        const w = layoutWidth(opts, label, frame.quad_size, .{});
         taken[taken_len.*] = quadrantSpot(index, frame, w, q_h).box;
         taken_len.* += 1;
     }
@@ -734,7 +749,7 @@ fn emitPointLabels(
     };
     for (model.points, 0..) |point, index| {
         if (point.label.len == 0) continue;
-        const w = opts.measurer.width(point.label, frame.point_size, .{});
+        const w = layoutWidth(opts, point.label, frame.point_size, .{});
         const dot = dots[index];
         const cands = pointCandidates(dot.cx, dot.cy, dot.radius, w, label_h);
         const chosen = chooseLabel(cands, taken[0..taken_len.*], bounds);
@@ -751,51 +766,114 @@ fn emitPointLabels(
     }
 }
 
-fn pointCandidates(cx: f32, cy: f32, reach: f32, w: f32, h: f32) [4]Candidate {
+fn pointCandidates(cx: f32, cy: f32, reach: f32, w: f32, h: f32) [candidate_count]Candidate {
     const gap = point_padding;
-    const right_x = cx + reach + gap;
-    const left_x = cx - reach - gap;
-    const above_y = cy - reach - gap - h / 2;
-    const below_y = cy + reach + gap + h / 2;
+    const half_h = h / 2;
+    var out: [candidate_count]Candidate = undefined;
+    var index: usize = 0;
+    for (0..candidate_rings) |ring| {
+        const step = reach + gap + @as(f32, @floatFromInt(ring)) * candidate_ring_step;
+        out[index] = boxCandidate(.{
+            .x = cx + step,
+            .y = cy - half_h,
+            .w = w,
+            .h = h,
+        }, .start);
+        index += 1;
+        out[index] = boxCandidate(.{
+            .x = cx - step - w,
+            .y = cy - half_h,
+            .w = w,
+            .h = h,
+        }, .end);
+        index += 1;
+        out[index] = boxCandidate(.{
+            .x = cx - w / 2,
+            .y = cy - step - h,
+            .w = w,
+            .h = h,
+        }, .middle);
+        index += 1;
+        out[index] = boxCandidate(.{
+            .x = cx - w / 2,
+            .y = cy + step,
+            .w = w,
+            .h = h,
+        }, .middle);
+        index += 1;
+        out[index] = boxCandidate(.{
+            .x = cx + step,
+            .y = cy - step - h,
+            .w = w,
+            .h = h,
+        }, .start);
+        index += 1;
+        out[index] = boxCandidate(.{
+            .x = cx - step - w,
+            .y = cy - step - h,
+            .w = w,
+            .h = h,
+        }, .end);
+        index += 1;
+        out[index] = boxCandidate(.{
+            .x = cx + step,
+            .y = cy + step,
+            .w = w,
+            .h = h,
+        }, .start);
+        index += 1;
+        out[index] = boxCandidate(.{
+            .x = cx - step - w,
+            .y = cy + step,
+            .w = w,
+            .h = h,
+        }, .end);
+        index += 1;
+    }
+    std.debug.assert(index == candidate_count);
+    return out;
+}
+
+fn boxCandidate(box: scene.Rect, anchor: scene.TextAnchor) Candidate {
+    const x = switch (anchor) {
+        .start => box.x,
+        .middle => box.x + box.w / 2,
+        .end => box.x + box.w,
+    };
     return .{
-        .{
-            .pos = .{ .x = right_x, .y = cy },
-            .anchor = .start,
-            .box = .{ .x = right_x, .y = cy - h / 2, .w = w, .h = h },
-        },
-        .{
-            .pos = .{ .x = left_x, .y = cy },
-            .anchor = .end,
-            .box = .{ .x = left_x - w, .y = cy - h / 2, .w = w, .h = h },
-        },
-        .{
-            .pos = .{ .x = cx, .y = above_y },
-            .anchor = .middle,
-            .box = .{ .x = cx - w / 2, .y = above_y - h / 2, .w = w, .h = h },
-        },
-        .{
-            .pos = .{ .x = cx, .y = below_y },
-            .anchor = .middle,
-            .box = .{ .x = cx - w / 2, .y = below_y - h / 2, .w = w, .h = h },
-        },
+        .pos = .{ .x = x, .y = box.y + box.h / 2 },
+        .anchor = anchor,
+        .box = box,
     };
 }
 
-fn chooseLabel(cands: [4]Candidate, taken: []const scene.Rect, bounds: scene.Rect) Candidate {
+fn chooseLabel(
+    cands: [candidate_count]Candidate,
+    taken: []const scene.Rect,
+    bounds: scene.Rect,
+) Candidate {
     var best: ?Candidate = null;
     var best_overlap: f32 = math.inf(f32);
     for (cands) |cand| {
-        if (!boxInside(cand.box, bounds)) continue;
+        const placed = clampCandidate(cand, bounds) orelse continue;
         var overlap: f32 = 0;
-        for (taken) |box| overlap += overlapArea(cand.box, box);
-        if (overlap == 0) return cand;
+        for (taken) |box| overlap += overlapArea(placed.box, box);
+        if (overlap == 0) return placed;
         if (overlap < best_overlap) {
             best_overlap = overlap;
-            best = cand;
+            best = placed;
         }
     }
     if (best) |chosen| return chosen;
     return centeredFallback(cands[2], bounds);
+}
+
+fn clampCandidate(cand: Candidate, bounds: scene.Rect) ?Candidate {
+    if (cand.box.w > bounds.w or cand.box.h > bounds.h) return null;
+    var box = cand.box;
+    box.x = clamp(box.x, bounds.x, bounds.x + bounds.w - box.w);
+    box.y = clamp(box.y, bounds.y, bounds.y + bounds.h - box.h);
+    return boxCandidate(box, cand.anchor);
 }
 
 fn centeredFallback(cand: Candidate, bounds: scene.Rect) Candidate {
@@ -816,12 +894,6 @@ fn centeredFallback(cand: Candidate, bounds: scene.Rect) Candidate {
         .anchor = .middle,
         .box = .{ .x = x - half_w, .y = y - half_h, .w = w, .h = h },
     };
-}
-
-fn boxInside(box: scene.Rect, bounds: scene.Rect) bool {
-    return box.x >= bounds.x and box.y >= bounds.y and
-        box.x + box.w <= bounds.x + bounds.w and
-        box.y + box.h <= bounds.y + bounds.h;
 }
 
 fn overlapArea(a: scene.Rect, b: scene.Rect) f32 {
@@ -1064,7 +1136,8 @@ const docs_quadrant_3 =
     "  Campaign A: [0.9, 0.0] radius: 12\n" ++
     "  Campaign B:::class1: [0.8, 0.1] color: #ff3300, radius: 10\n" ++
     "  Campaign C: [0.7, 0.2] radius: 25, color: #00ff33, stroke-color: #10f0f0\n" ++
-    "  Campaign D: [0.6, 0.3] stroke-color: #00ff0f, stroke-width: 5px ,color: #ff33f0\n" ++
+    "  Campaign D: [0.6, 0.3] radius: 15, stroke-color: #00ff0f, " ++
+    "stroke-width: 5px ,color: #ff33f0\n" ++
     "  Campaign E:::class2: [0.5, 0.4]\n" ++
     "  Campaign F:::class3: [0.4, 0.5] color: #0000ff\n" ++
     "  classDef class1 color: #109060\n" ++
@@ -1463,4 +1536,101 @@ test "generated 100-point chart renders deterministically inside its viewbox" {
     const svg = try expectRenderOk(arena, source.items, .{});
     try testing.expect(mem.find(u8, svg, ">Point 0</text>") != null);
     try testing.expect(mem.find(u8, svg, ">Point 99</text>") != null);
+}
+
+const test_fallback_scale: f32 = 1.18;
+
+/// Re-measures text at DejaVu Sans's wider advance ratio with headroom above
+/// the widest measured run, to check the layout's fallback allowance.
+fn wideMeasure(_: ?*anyopaque, label: []const u8, size: f32, style: TextStyle) f32 {
+    const base: Options = .{};
+    return base.measurer.width(label, size, style) * test_fallback_scale;
+}
+
+fn sceneTextBox(t: scene.Text, wide: Options) scene.Rect {
+    const w = wide.measurer.width(t.text, t.size, .{ .bold = t.weight == .bold });
+    const x = switch (t.anchor) {
+        .start => t.pos.x,
+        .middle => t.pos.x - w / 2,
+        .end => t.pos.x - w,
+    };
+    return .{ .x = x, .y = t.pos.y - t.size / 2, .w = w, .h = t.size };
+}
+
+fn findTextBox(sc: *const scene.Scene, label: []const u8, wide: Options) ?scene.Rect {
+    for (sc.items) |item| {
+        switch (item) {
+            .text => |t| if (mem.eql(u8, t.text, label)) return sceneTextBox(t, wide),
+            else => {},
+        }
+    }
+    return null;
+}
+
+test "fallback font text extents stay inside the view box with margin" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const docs = [_][]const u8{
+        docs_quadrant_1,
+        stripFrontmatter(docs_quadrant_2),
+        docs_quadrant_3,
+    };
+    const wide: Options = .{ .measurer = .{ .measureFn = wideMeasure } };
+    for (docs) |source| {
+        const sc = try renderScene(arena, source, .{});
+        const box = sc.view_box;
+        var texts: usize = 0;
+        for (sc.items) |item| {
+            switch (item) {
+                .text => |t| {
+                    const rect = sceneTextBox(t, wide);
+                    try testing.expect(rect.x >= box.x + 4);
+                    try testing.expect(rect.y >= box.y + 4);
+                    try testing.expect(rect.x + rect.w <= box.x + box.w - 4);
+                    try testing.expect(rect.y + rect.h <= box.y + box.h - 4);
+                    texts += 1;
+                },
+                else => {},
+            }
+        }
+        try testing.expect(texts > 0);
+    }
+}
+
+test "point labels avoid quadrant labels and each other with wider fallback" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const sources = [_][]const u8{ docs_quadrant_1, docs_quadrant_3 };
+    const wide: Options = .{ .measurer = .{ .measureFn = wideMeasure } };
+    for (sources) |source| {
+        const model = try parse(arena, source);
+        const sc = try renderScene(arena, source, .{});
+        var quadrant_boxes: [4]scene.Rect = undefined;
+        var quadrant_len: usize = 0;
+        for (model.quadrants) |maybe_label| {
+            const label = maybe_label orelse continue;
+            quadrant_boxes[quadrant_len] = findTextBox(&sc, label, wide) orelse
+                return error.TestUnexpectedResult;
+            quadrant_len += 1;
+        }
+        try testing.expect(model.points.len <= 8);
+        var point_boxes: [8]scene.Rect = undefined;
+        for (model.points, 0..) |point, index| {
+            point_boxes[index] = findTextBox(&sc, point.label, wide) orelse
+                return error.TestUnexpectedResult;
+        }
+        for (point_boxes[0..model.points.len], 0..) |box, i| {
+            for (quadrant_boxes[0..quadrant_len]) |quadrant| {
+                try testing.expectEqual(@as(f32, 0), overlapArea(box, quadrant));
+            }
+            for (point_boxes[i + 1 .. model.points.len]) |other| {
+                try testing.expectEqual(@as(f32, 0), overlapArea(box, other));
+            }
+        }
+        const campaign_a = findTextBox(&sc, "Campaign A", wide).?;
+        const may_be = findTextBox(&sc, "May be improved", wide).?;
+        try testing.expectEqual(@as(f32, 0), overlapArea(campaign_a, may_be));
+    }
 }
