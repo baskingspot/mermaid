@@ -10,7 +10,39 @@ const Io = std.Io;
 const mem = std.mem;
 const testing = std.testing;
 
-const pie = @import("diagrams/pie.zig");
+const diagram_agentflow = @import("diagrams/agentflow.zig");
+const diagram_architecture = @import("diagrams/architecture.zig");
+const diagram_block = @import("diagrams/block.zig");
+const diagram_c4 = @import("diagrams/c4.zig");
+const diagram_class = @import("diagrams/class.zig");
+const diagram_cynefin = @import("diagrams/cynefin.zig");
+const diagram_er = @import("diagrams/er.zig");
+const diagram_eventmodeling = @import("diagrams/eventmodeling.zig");
+const diagram_flowchart = @import("diagrams/flowchart.zig");
+const diagram_gantt = @import("diagrams/gantt.zig");
+const diagram_git = @import("diagrams/git.zig");
+const diagram_info = @import("diagrams/info.zig");
+const diagram_ishikawa = @import("diagrams/ishikawa.zig");
+const diagram_journey = @import("diagrams/journey.zig");
+const diagram_kanban = @import("diagrams/kanban.zig");
+const diagram_mindmap = @import("diagrams/mindmap.zig");
+const diagram_packet = @import("diagrams/packet.zig");
+const diagram_pie = @import("diagrams/pie.zig");
+const diagram_quadrant = @import("diagrams/quadrant.zig");
+const diagram_radar = @import("diagrams/radar.zig");
+const diagram_railroad = @import("diagrams/railroad.zig");
+const diagram_requirement = @import("diagrams/requirement.zig");
+const diagram_sankey = @import("diagrams/sankey.zig");
+const diagram_sequence = @import("diagrams/sequence.zig");
+const diagram_state = @import("diagrams/state.zig");
+const diagram_swimlane = @import("diagrams/swimlane.zig");
+const diagram_timeline = @import("diagrams/timeline.zig");
+const diagram_treemap = @import("diagrams/treemap.zig");
+const diagram_treeview = @import("diagrams/treeview.zig");
+const diagram_usecase = @import("diagrams/usecase.zig");
+const diagram_venn = @import("diagrams/venn.zig");
+const diagram_wardley = @import("diagrams/wardley.zig");
+const diagram_xychart = @import("diagrams/xychart.zig");
 
 pub const detect = @import("detect.zig");
 pub const options = @import("options.zig");
@@ -24,6 +56,45 @@ pub const svg = @import("svg.zig");
 pub const text = @import("text.zig");
 pub const theme = @import("theme.zig");
 
+/// Per-diagram modules, exposed for in-repo phase benchmarks and tests.
+/// Consumers should use `render` / `renderTo`; these entry points are not a
+/// stability promise.
+pub const diagrams = struct {
+    pub const agentflow = diagram_agentflow;
+    pub const architecture = diagram_architecture;
+    pub const block = diagram_block;
+    pub const c4 = diagram_c4;
+    pub const class = diagram_class;
+    pub const cynefin = diagram_cynefin;
+    pub const er = diagram_er;
+    pub const eventmodeling = diagram_eventmodeling;
+    pub const flowchart = diagram_flowchart;
+    pub const gantt = diagram_gantt;
+    pub const git = diagram_git;
+    pub const info = diagram_info;
+    pub const ishikawa = diagram_ishikawa;
+    pub const journey = diagram_journey;
+    pub const kanban = diagram_kanban;
+    pub const mindmap = diagram_mindmap;
+    pub const packet = diagram_packet;
+    pub const pie = diagram_pie;
+    pub const quadrant = diagram_quadrant;
+    pub const radar = diagram_radar;
+    pub const railroad = diagram_railroad;
+    pub const requirement = diagram_requirement;
+    pub const sankey = diagram_sankey;
+    pub const sequence = diagram_sequence;
+    pub const state = diagram_state;
+    pub const swimlane = diagram_swimlane;
+    pub const timeline = diagram_timeline;
+    pub const treemap = diagram_treemap;
+    pub const treeview = diagram_treeview;
+    pub const usecase = diagram_usecase;
+    pub const venn = diagram_venn;
+    pub const wardley = diagram_wardley;
+    pub const xychart = diagram_xychart;
+};
+
 test {
     _ = text;
     _ = scene;
@@ -33,13 +104,45 @@ test {
     _ = detect;
     _ = options;
     _ = @import("render.zig");
-    _ = pie;
+    _ = diagram_pie;
     _ = @import("diagrams/flowchart.zig");
     _ = @import("diagrams/flowchart/model.zig");
     _ = @import("diagrams/flowchart/parser.zig");
     _ = @import("diagrams/sequence.zig");
     _ = @import("diagrams/sequence/model.zig");
     _ = @import("diagrams/sequence/parser.zig");
+    _ = @import("diagrams/sequence/colors.zig");
+    _ = @import("diagrams/sequence/config.zig");
+    _ = @import("diagrams/agentflow.zig");
+    _ = @import("diagrams/architecture.zig");
+    _ = @import("diagrams/block.zig");
+    _ = @import("diagrams/c4.zig");
+    _ = @import("diagrams/class.zig");
+    _ = @import("diagrams/cynefin.zig");
+    _ = @import("diagrams/er.zig");
+    _ = @import("diagrams/eventmodeling.zig");
+    _ = @import("diagrams/gantt.zig");
+    _ = @import("diagrams/git.zig");
+    _ = @import("diagrams/info.zig");
+    _ = @import("diagrams/ishikawa.zig");
+    _ = @import("diagrams/journey.zig");
+    _ = @import("diagrams/kanban.zig");
+    _ = @import("diagrams/mindmap.zig");
+    _ = @import("diagrams/packet.zig");
+    _ = @import("diagrams/quadrant.zig");
+    _ = @import("diagrams/radar.zig");
+    _ = @import("diagrams/railroad.zig");
+    _ = @import("diagrams/requirement.zig");
+    _ = @import("diagrams/sankey.zig");
+    _ = @import("diagrams/state.zig");
+    _ = @import("diagrams/swimlane.zig");
+    _ = @import("diagrams/timeline.zig");
+    _ = @import("diagrams/treemap.zig");
+    _ = @import("diagrams/treeview.zig");
+    _ = @import("diagrams/usecase.zig");
+    _ = @import("diagrams/venn.zig");
+    _ = @import("diagrams/wardley.zig");
+    _ = @import("diagrams/xychart.zig");
 }
 
 test "render equals the hand-composed scene written through svg" {
@@ -62,7 +165,7 @@ test "render equals the hand-composed scene written through svg" {
         else => return error.TestUnexpectedResult,
     };
     try testing.expectEqual(detect.Kind.pie, kind);
-    const sc = try pie.renderScene(arena, pre.text, opts);
+    const sc = try diagram_pie.renderScene(arena, pre.text, opts);
     try testing.expect(sc.view_box.isFinite());
     var out: Io.Writer.Allocating = .init(gpa);
     defer out.deinit();

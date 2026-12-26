@@ -34,7 +34,7 @@ render *ARGS:
 [group("lint")]
 lint:
     ziglint
-    ziglint fmt --check src bench build.zig build.zig.zon
+    ziglint fmt --check src bench tests build.zig build.zig.zon
     nix fmt -- --ci
     oxfmt --check README.md AGENTS.md CHANGELOG.md THIRD_PARTY.md corpus/README.md corpus/manifest.json docs/slop .github
     actionlint
@@ -44,7 +44,7 @@ lint:
 [doc("Format everything lint checks")]
 [group("lint")]
 fmt:
-    ziglint fmt src bench build.zig build.zig.zon
+    ziglint fmt src bench tests build.zig build.zig.zon
     nix fmt
     oxfmt README.md AGENTS.md CHANGELOG.md THIRD_PARTY.md corpus/README.md corpus/manifest.json docs/slop .github
     just --fmt

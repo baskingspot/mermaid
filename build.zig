@@ -41,6 +41,22 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Run the unit tests");
     test_step.dependOn(&run_tests.step);
 
+    // The corpus suite imports the public module and renders the docs
+    // examples at runtime from the repository root.
+    const corpus_mod = b.createModule(.{
+        .root_source_file = b.path("tests/corpus.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "mermaid", .module = mod }},
+    });
+    const corpus_tests = b.addTest(.{
+        .root_module = corpus_mod,
+        .test_runner = test_runner,
+    });
+    const run_corpus = b.addRunArtifact(corpus_tests);
+    run_corpus.addPassthruArgs();
+    test_step.dependOn(&run_corpus.step);
+
     // The command-line front end. `cli` builds and installs it; `run` runs it
     // with passthrough arguments: `zig build run -- --help`.
     const exe = b.addExecutable(.{
