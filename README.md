@@ -5,17 +5,14 @@ Mermaid diagrams to SVG in Zig, with no browser and no Node.
 This project is incubating. It is unstable, its API will change, and it is not
 ready to depend on.
 
-The repository is a scaffold. It holds the pinned Mermaid 12.1.0 corpus and
-the design notes. No renderer is implemented.
+The repository is a scaffold. It holds the pinned Mermaid 12.1.0 corpus. No
+renderer is implemented.
 
 ## What is here
 
-- `corpus/` holds the source of truth: the Mermaid 12.1.0 Jison grammars,
-  parser specs, official syntax examples, and mermaid.js reference renders.
-  `corpus/README.md` lists the pins and the refresh procedure.
-- `docs/slop/design.md` describes the proposed pipeline and the open decisions.
-- `docs/slop/references.md` records what was checked in Pele and
-  mermaid-rs-renderer.
+`corpus/` holds the source of truth: the Mermaid 12.1.0 Jison grammars,
+parser specs, official syntax examples, and mermaid.js reference renders.
+`corpus/README.md` lists the pins and the refresh procedure.
 
 ## Install
 

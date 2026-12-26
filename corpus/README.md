@@ -25,8 +25,8 @@ under the MIT license.
 
 ## Rules
 
-- Do not edit files under `corpus/`. A divergence from Mermaid goes in
-  `docs/slop/` with the input and the observed behavior.
+- Do not edit files under `corpus/`. Record a divergence from Mermaid, with
+  the input and the observed behavior, in the design notes.
 - Add a file from a new upstream to `THIRD_PARTY.md` with its commit and
   license.
 - Keep the vendored files out of formatter and linter paths. Only
