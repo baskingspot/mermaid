@@ -37,11 +37,11 @@ const shape_width_min: f32 = 216;
 const shape_height_min: f32 = 64;
 const shape_pad_x: f32 = 14;
 const shape_pad_y: f32 = 12;
-const shape_gap_x: f32 = 64;
-const shape_gap_y: f32 = 64;
-const boundary_gap_x: f32 = 48;
-const boundary_gap_y: f32 = 48;
-const shapes_boundaries_gap: f32 = 44;
+const shape_gap_x: f32 = 200;
+const shape_gap_y: f32 = 96;
+const boundary_gap_x: f32 = 144;
+const boundary_gap_y: f32 = 64;
+const shapes_boundaries_gap: f32 = 88;
 const boundary_pad_x: f32 = 18;
 const boundary_header_top: f32 = 10;
 const boundary_header_gap: f32 = 10;
@@ -58,9 +58,14 @@ const rel_label_pad_y: f32 = 2;
 const rel_label_gap: f32 = 4;
 const rel_label_side_x: f32 = 8;
 const rel_label_side_y: f32 = 6;
-const rel_label_edge_slack: f32 = 8;
-const rel_label_slides = [_]f32{ 0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8, 0.1, 0.9 };
+const rel_label_border_margin: f32 = 2;
+const rel_label_slides = [_]f32{
+    0.5,  0.45, 0.55, 0.4,  0.6,  0.35, 0.65, 0.3,  0.7,  0.25,
+    0.75, 0.2,  0.8,  0.15, 0.85, 0.1,  0.9,  0.05, 0.95,
+};
 const label_search_budget: usize = 2_000_000;
+const route_clearance: f32 = 12;
+const route_port_stub: f32 = 16;
 
 // Fallback fonts (DejaVu Sans) run up to ~16% wider than the Arial tables.
 // Layout with headroom so wrapped lines and pills still fit those glyphs.
@@ -1532,6 +1537,17 @@ fn boundaryRect(l: *const Layouter, index: usize) scene.Rect {
     };
 }
 
+const RouteObstacle = struct {
+    rect: scene.Rect,
+    shape_index: ?usize = null,
+};
+
+const RouteChoice = struct {
+    points: [6]scene.Point = undefined,
+    len: usize = 0,
+    distance: f32 = math.inf(f32),
+};
+
 fn buildRelations(l: *Layouter) !void {
     var lookup: std.StringHashMapUnmanaged(EndpointRef) = .empty;
     for (l.m.boundaries, 0..) |boundary, index| {
@@ -1542,12 +1558,32 @@ fn buildRelations(l: *Layouter) !void {
         if (el.alias.len == 0) continue;
         try lookup.put(l.arena, el.alias, .{ .kind = .shape, .index = @intCast(index) });
     }
+    var obstacles: std.ArrayList(RouteObstacle) = .empty;
+    for (0..l.m.shapes.len) |shape_index| {
+        try obstacles.append(l.arena, .{
+            .rect = shapeRect(l, shape_index),
+            .shape_index = shape_index,
+        });
+    }
+    for (0..l.m.boundaries.len) |boundary_index| {
+        const header = boundaryHeaderRect(l, boundary_index);
+        if (header.w > 0 and header.h > 0) {
+            try obstacles.append(l.arena, .{ .rect = header });
+        }
+    }
     for (l.m.rels, 0..) |rel, index| {
         const from_ref = lookup.get(rel.from) orelse return error.UnknownElement;
         const to_ref = lookup.get(rel.to) orelse return error.UnknownElement;
         const from_rect = endpointRect(l, from_ref);
         const to_rect = endpointRect(l, to_ref);
-        l.rel_points[index] = try routeBetween(l.arena, from_rect, to_rect);
+        l.rel_points[index] = try routeBetween(
+            l,
+            from_rect,
+            to_rect,
+            from_ref,
+            to_ref,
+            obstacles.items,
+        );
         l.rel_labels[index] = try measureRelLabel(
             l,
             rel,
@@ -1565,21 +1601,238 @@ fn endpointRect(l: *const Layouter, ref: EndpointRef) scene.Rect {
     };
 }
 
-fn routeBetween(arena: Allocator, from: scene.Rect, to: scene.Rect) ![]const scene.Point {
+fn routeBetween(
+    l: *const Layouter,
+    from: scene.Rect,
+    to: scene.Rect,
+    from_ref: EndpointRef,
+    to_ref: EndpointRef,
+    obstacles: []const RouteObstacle,
+) ![]const scene.Point {
     if (overlaps(from, to) or sameRectCenter(from, to)) {
-        const result = try clippedStraightRoute(arena, from, to);
-        return result;
+        return clippedStraightRoute(l.arena, from, to);
     }
     const fc = from.center();
     const tc = to.center();
     const dx = tc.x - fc.x;
     const dy = tc.y - fc.y;
-    if (@abs(dx) >= @abs(dy)) {
-        const result = try horizontalRoute(arena, from, to, dx >= 0);
+    const horizontal = @abs(dx) >= @abs(dy);
+    var choice: RouteChoice = .{};
+    if (horizontal) {
+        const rightward = dx >= 0;
+        const start: scene.Point = if (rightward)
+            .{ .x = from.x + from.w, .y = fc.y }
+        else
+            .{ .x = from.x, .y = fc.y };
+        const end: scene.Point = if (rightward)
+            .{ .x = to.x, .y = tc.y }
+        else
+            .{ .x = to.x + to.w, .y = tc.y };
+        const forward = if (rightward) start.x <= end.x else start.x >= end.x;
+        if (!forward) return clippedStraightRoute(l.arena, from, to);
+        const dir: f32 = if (rightward) 1 else -1;
+        considerHorizontalRoutes(
+            &choice,
+            start,
+            end,
+            .{ .x = start.x + dir * route_port_stub, .y = start.y },
+            .{ .x = end.x - dir * route_port_stub, .y = end.y },
+            obstacles,
+            from_ref,
+            to_ref,
+        );
+    } else {
+        const downward = dy >= 0;
+        const start: scene.Point = if (downward)
+            .{ .x = fc.x, .y = from.y + from.h }
+        else
+            .{ .x = fc.x, .y = from.y };
+        const end: scene.Point = if (downward)
+            .{ .x = tc.x, .y = to.y }
+        else
+            .{ .x = tc.x, .y = to.y + to.h };
+        const forward = if (downward) start.y <= end.y else start.y >= end.y;
+        if (!forward) return clippedStraightRoute(l.arena, from, to);
+        const dir: f32 = if (downward) 1 else -1;
+        considerVerticalRoutes(
+            &choice,
+            start,
+            end,
+            .{ .x = start.x, .y = start.y + dir * route_port_stub },
+            .{ .x = end.x, .y = end.y - dir * route_port_stub },
+            obstacles,
+            from_ref,
+            to_ref,
+        );
+    }
+    if (choice.len > 0) {
+        const result = try l.arena.alloc(scene.Point, choice.len);
+        for (choice.points[0..choice.len], 0..) |point, i| result[i] = point;
         return result;
     }
-    const result = try verticalRoute(arena, from, to, dy >= 0);
-    return result;
+    if (horizontal) return horizontalRoute(l.arena, from, to, dx >= 0);
+    return verticalRoute(l.arena, from, to, dy >= 0);
+}
+
+fn considerHorizontalRoutes(
+    choice: *RouteChoice,
+    start: scene.Point,
+    end: scene.Point,
+    start_stub: scene.Point,
+    end_stub: scene.Point,
+    obstacles: []const RouteObstacle,
+    from_ref: EndpointRef,
+    to_ref: EndpointRef,
+) void {
+    var buf: [6]scene.Point = undefined;
+    if (@abs(start.y - end.y) < 0.01) {
+        buf[0] = start;
+        buf[1] = end;
+        considerRoute(choice, buf[0..2], obstacles, from_ref, to_ref);
+    }
+    const mid_x = (start.x + end.x) / 2;
+    buf[0] = start;
+    buf[1] = .{ .x = mid_x, .y = start.y };
+    buf[2] = .{ .x = mid_x, .y = end.y };
+    buf[3] = end;
+    considerRoute(choice, buf[0..4], obstacles, from_ref, to_ref);
+    for (obstacles) |obstacle| {
+        const rect = obstacle.rect;
+        const corridors = [_]f32{
+            rect.y - route_clearance,
+            rect.y + rect.h + route_clearance,
+        };
+        for (corridors) |corridor_y| {
+            buf[0] = start;
+            buf[1] = start_stub;
+            buf[2] = .{ .x = start_stub.x, .y = corridor_y };
+            buf[3] = .{ .x = end_stub.x, .y = corridor_y };
+            buf[4] = end_stub;
+            buf[5] = end;
+            considerRoute(choice, buf[0..6], obstacles, from_ref, to_ref);
+        }
+    }
+}
+
+fn considerVerticalRoutes(
+    choice: *RouteChoice,
+    start: scene.Point,
+    end: scene.Point,
+    start_stub: scene.Point,
+    end_stub: scene.Point,
+    obstacles: []const RouteObstacle,
+    from_ref: EndpointRef,
+    to_ref: EndpointRef,
+) void {
+    var buf: [6]scene.Point = undefined;
+    if (@abs(start.x - end.x) < 0.01) {
+        buf[0] = start;
+        buf[1] = end;
+        considerRoute(choice, buf[0..2], obstacles, from_ref, to_ref);
+    }
+    const mid_y = (start.y + end.y) / 2;
+    buf[0] = start;
+    buf[1] = .{ .x = start.x, .y = mid_y };
+    buf[2] = .{ .x = end.x, .y = mid_y };
+    buf[3] = end;
+    considerRoute(choice, buf[0..4], obstacles, from_ref, to_ref);
+    for (obstacles) |obstacle| {
+        const rect = obstacle.rect;
+        const corridors = [_]f32{
+            rect.x - route_clearance,
+            rect.x + rect.w + route_clearance,
+        };
+        for (corridors) |corridor_x| {
+            buf[0] = start;
+            buf[1] = start_stub;
+            buf[2] = .{ .x = corridor_x, .y = start_stub.y };
+            buf[3] = .{ .x = corridor_x, .y = end_stub.y };
+            buf[4] = end_stub;
+            buf[5] = end;
+            considerRoute(choice, buf[0..6], obstacles, from_ref, to_ref);
+        }
+    }
+}
+
+fn considerRoute(
+    choice: *RouteChoice,
+    raw: []scene.Point,
+    obstacles: []const RouteObstacle,
+    from_ref: EndpointRef,
+    to_ref: EndpointRef,
+) void {
+    const points = compactPoints(raw);
+    if (points.len < 2) return;
+    if (!routeClear(points, obstacles, from_ref, to_ref)) return;
+    const length = polylineLength(points);
+    if (length >= choice.distance) return;
+    choice.len = points.len;
+    choice.distance = length;
+    for (points, 0..) |point, i| choice.points[i] = point;
+}
+
+fn compactPoints(points: []scene.Point) []scene.Point {
+    if (points.len == 0) return points;
+    var count: usize = 1;
+    for (points[1..]) |point| {
+        const last = points[count - 1];
+        if (@abs(point.x - last.x) < 0.001 and @abs(point.y - last.y) < 0.001) continue;
+        points[count] = point;
+        count += 1;
+    }
+    return points[0..count];
+}
+
+fn polylineLength(points: []const scene.Point) f32 {
+    var total: f32 = 0;
+    for (points[1..], 0..) |point, i| total += distance(points[i], point);
+    return total;
+}
+
+fn routeClear(
+    points: []const scene.Point,
+    obstacles: []const RouteObstacle,
+    from_ref: EndpointRef,
+    to_ref: EndpointRef,
+) bool {
+    for (points[1..], 0..) |b, i| {
+        if (!segmentClear(points[i], b, obstacles, from_ref, to_ref)) return false;
+    }
+    return true;
+}
+
+fn segmentClear(
+    a: scene.Point,
+    b: scene.Point,
+    obstacles: []const RouteObstacle,
+    from_ref: EndpointRef,
+    to_ref: EndpointRef,
+) bool {
+    for (obstacles) |obstacle| {
+        if (obstacleIsEndpoint(obstacle, from_ref) or obstacleIsEndpoint(obstacle, to_ref)) {
+            continue;
+        }
+        const r = obstacle.rect;
+        const x0 = r.x - route_clearance;
+        const y0 = r.y - route_clearance;
+        const x1 = r.x + r.w + route_clearance;
+        const y1 = r.y + r.h + route_clearance;
+        if (@abs(a.x - b.x) < 0.001) {
+            const y_min = @min(a.y, b.y);
+            const y_max = @max(a.y, b.y);
+            if (a.x > x0 and a.x < x1 and y_min < y1 and y_max > y0) return false;
+        } else {
+            const x_min = @min(a.x, b.x);
+            const x_max = @max(a.x, b.x);
+            if (a.y > y0 and a.y < y1 and x_min < x1 and x_max > x0) return false;
+        }
+    }
+    return true;
+}
+
+fn obstacleIsEndpoint(obstacle: RouteObstacle, ref: EndpointRef) bool {
+    const shape_index = obstacle.shape_index orelse return false;
+    return ref.kind == .shape and shape_index == @as(usize, ref.index);
 }
 
 fn sameRectCenter(a: scene.Rect, b: scene.Rect) bool {
@@ -1803,10 +2056,11 @@ fn labelRectAt(
 
 fn labelRectClear(l: *const Layouter, rect: scene.Rect, prior: []const RelLabel) bool {
     for (0..l.m.shapes.len) |index| {
-        const shape = insetRect(shapeRect(l, index), rel_label_edge_slack);
+        const shape = expandRect(shapeRect(l, index), rel_label_border_margin);
         if (rectsOverlap(rect, shape)) return false;
     }
     for (0..l.m.boundaries.len) |index| {
+        if (rectCrossesBorder(rect, boundaryRect(l, index))) return false;
         if (rectsOverlap(rect, boundaryHeaderRect(l, index))) return false;
     }
     for (prior) |other| {
@@ -1827,10 +2081,23 @@ fn boundaryHeaderRect(l: *const Layouter, index: usize) scene.Rect {
     };
 }
 
-fn insetRect(rect: scene.Rect, amount: f32) scene.Rect {
-    const dx = @min(amount, rect.w / 2);
-    const dy = @min(amount, rect.h / 2);
-    return .{ .x = rect.x + dx, .y = rect.y + dy, .w = rect.w - 2 * dx, .h = rect.h - 2 * dy };
+fn expandRect(rect: scene.Rect, amount: f32) scene.Rect {
+    return .{
+        .x = rect.x - amount,
+        .y = rect.y - amount,
+        .w = rect.w + 2 * amount,
+        .h = rect.h + 2 * amount,
+    };
+}
+
+fn rectCrossesBorder(inner: scene.Rect, outer: scene.Rect) bool {
+    if (!rectsOverlap(inner, outer)) return false;
+    const margin = rel_label_border_margin;
+    const inside = inner.x >= outer.x + margin and
+        inner.y >= outer.y + margin and
+        inner.x + inner.w <= outer.x + outer.w - margin and
+        inner.y + inner.h <= outer.y + outer.h - margin;
+    return !inside;
 }
 
 fn rectsOverlap(a: scene.Rect, b: scene.Rect) bool {
@@ -2460,6 +2727,91 @@ test "c4 docs examples parse and render deterministically" {
     }
 }
 
+fn pointNearRect(rect: scene.Rect, point: scene.Point) bool {
+    return point.x >= rect.x - 1 and point.x <= rect.x + rect.w + 1 and
+        point.y >= rect.y - 1 and point.y <= rect.y + rect.h + 1;
+}
+
+fn segmentHitsRect(a: scene.Point, b: scene.Point, rect: scene.Rect) bool {
+    if (@abs(a.x - b.x) < 0.01) {
+        const y_min = @min(a.y, b.y);
+        const y_max = @max(a.y, b.y);
+        return a.x > rect.x and a.x < rect.x + rect.w and
+            y_min < rect.y + rect.h and y_max > rect.y;
+    }
+    if (@abs(a.y - b.y) < 0.01) {
+        const x_min = @min(a.x, b.x);
+        const x_max = @max(a.x, b.x);
+        return a.y > rect.y and a.y < rect.y + rect.h and
+            x_min < rect.x + rect.w and x_max > rect.x;
+    }
+    return false;
+}
+
+fn expectPillsAndEdgesClear(
+    arena: Allocator,
+    sc: *const scene.Scene,
+    pills: []const scene.Rect,
+) !void {
+    var shapes: std.ArrayList(scene.Rect) = .empty;
+    var boundaries: std.ArrayList(scene.Rect) = .empty;
+    var edges: std.ArrayList([]const scene.PathOp) = .empty;
+    for (sc.items) |item| switch (item) {
+        .rect => |r| {
+            if (!isNodeRect(item)) continue;
+            const fill = r.paint.fill orelse continue;
+            if (sameColor(fill, theme.default.tertiary)) {
+                try boundaries.append(arena, r.rect);
+            } else {
+                try shapes.append(arena, r.rect);
+            }
+        },
+        .path => |p| if (p.paint.stroke != null and p.paint.fill == null) {
+            try edges.append(arena, p.ops);
+        },
+        else => {},
+    };
+    const margin = rel_label_border_margin;
+    for (pills) |pill| {
+        for (shapes.items) |shape| {
+            try testing.expect(!rectsOverlap(pill, expandRect(shape, margin)));
+        }
+        for (boundaries.items) |boundary| {
+            if (!rectsOverlap(pill, boundary)) continue;
+            const inside = pill.x >= boundary.x + margin and
+                pill.y >= boundary.y + margin and
+                pill.x + pill.w <= boundary.x + boundary.w - margin and
+                pill.y + pill.h <= boundary.y + boundary.h - margin;
+            try testing.expect(inside);
+        }
+    }
+    for (edges.items) |ops| {
+        if (ops.len == 0) continue;
+        const start = switch (ops[0]) {
+            .move_to => |point| point,
+            else => continue,
+        };
+        var end = start;
+        for (ops) |op| switch (op) {
+            .move_to => |point| end = point,
+            .line_to => |point| end = point,
+            else => {},
+        };
+        var current = start;
+        for (ops) |op| switch (op) {
+            .move_to => |point| current = point,
+            .line_to => |point| {
+                for (shapes.items) |shape| {
+                    if (pointNearRect(shape, start) or pointNearRect(shape, end)) continue;
+                    try testing.expect(!segmentHitsRect(current, point, shape));
+                }
+                current = point;
+            },
+            else => {},
+        };
+    }
+}
+
 test "c4 relation labels draw above nodes and clear of each other" {
     var state = testArena();
     defer state.deinit();
@@ -2497,6 +2849,7 @@ test "c4 relation labels draw above nodes and clear of each other" {
         }
         try testing.expectEqual(expected_pills, pills.items.len);
         if (expected_pills == 0) continue;
+        try expectPillsAndEdgesClear(arena, &sc, pills.items);
 
         const pill_start = first_pill.?;
         const title_index = if (model.title != null) sc.items.len - 1 else sc.items.len;
