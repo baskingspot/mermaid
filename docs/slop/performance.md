@@ -25,6 +25,12 @@ kept in the Post-fix note for comparison.
   `--benchtime=150ms --count=2 --filter=docs`. Each table cell uses the
   focused run's median where one exists and the full sweep's median
   otherwise; B/op and allocs/op are constant across counts.
+- Delta re-measurement at `9246b9e` (C4 spacing/routing polish): the four
+  C4 rows plus `Render/all-official` and `Render/docs-all` were re-measured
+  on the quiet HEAD tree with `--benchtime=300ms --count=3 --benchmem
+  --no-env` (`--filter=c4`, `all-official`, `docs-all`); those table cells
+  and the C4 notes reflect HEAD `9246b9e`. All other rows remain from the
+  `846a01f` pass above.
 - Setup is outside the timed window: fixtures are read from the repository
   root, and docs/official rows are probed once in setup. A row whose fixture
   returns `error.UnsupportedDiagram` skips cleanly; any other setup error
@@ -87,7 +93,7 @@ per diagram (`all-official` 10, `docs-all` 521). The byte budgets are the remain
 3.02 MB versus 128 KiB. The worry thresholds from `recon-theme-perf.md`
 (N500 >100 ms, etc.) are not approached.
 
-## Post-fix note (846a01f)
+## Post-fix note (846a01f, 9246b9e)
 
 Commit `846a01f` rewrote the flowchart layout and added slack/label fixes in
 `class`, `er`, `c4`, and `state`. Pre-fix -> post-fix on this host:
@@ -100,13 +106,23 @@ Commit `846a01f` rewrote the flowchart layout and added slack/label fixes in
 - Official flowcharts: `flowchart_basic` 15.36 -> 11.46 µs (-25%),
   `flowchart_labels` 18.47 -> 13.02 µs (-30%), `flowchart_shapes` 37.05 ->
   21.28 µs (-43%), `flowchart_subgraph` 12.56 -> 8.88 µs (-29%);
-  `all-official` 142.3 -> 109.6 µs (-23%).
-- Tradeoff from the slack/label fixes: layout phase grew for `class`
-  (93.2 -> 104.3 µs/sweep, +11.9%), `er` (99.5 -> 115.3 µs, +15.9%), `c4`
-  (48.7 -> 52.5 µs, +7.9%), and `state` (152.6 -> 162.1 µs, +6.2%). Render
-  docs sweeps grew correspondingly by 5.2% (`class`), 7.9% (`er`), 2.3%
-  (`c4`), and 3.5% (`state`); `Render/docs-all` moved 4.83 -> 5.17 ms
-  (+7.1%). All remain well inside the budgets.
+  `all-official` 142.3 -> 109.6 µs (-23%) at `846a01f` (109.0 µs at HEAD).
+- Tradeoff from the slack/label fixes at `846a01f`: layout phase grew for
+  `class` (93.2 -> 104.3 µs/sweep, +11.9%), `er` (99.5 -> 115.3 µs,
+  +15.9%), `c4` (48.7 -> 52.5 µs, +7.9%), and `state` (152.6 -> 162.1 µs,
+  +6.2%). Render docs sweeps grew correspondingly by 5.2% (`class`), 7.9%
+  (`er`), 2.3% (`c4`), and 3.5% (`state`); `Render/docs-all` moved
+  4.83 -> 5.17 ms (+7.1%) in that pass. All remain well inside the budgets.
+- C4 polish (`9246b9e`, wider C4 spacing and relation routing): at HEAD
+  `Render/docs/c4` is 169.4 -> 220.1 µs (+30.0% vs `846a01f`; 165.5 ->
+  220.1 µs, +33.0% vs pre-fix), `Layout/c4` 52.5 -> 101.0 µs (+92.2% vs
+  `846a01f`; 48.7 -> 101.0 µs, +107.5% vs pre-fix), `Parse/c4` 26.7 ->
+  26.8 µs (+0.5%), `Write/c4` 38.7 -> 39.1 µs (+1.1%), and docs `c4` B/op
+  545.7 -> 558.1 KB (layout B/op 399.5 -> 412.0 KB). `Render/all-official`
+  has no C4 source and is unchanged within noise (109.6 -> 109.0 µs);
+  `Render/docs-all` measured 4.79 ms at HEAD (25.63 MB/s, 10.86 MB/op,
+  521 allocs/op; the `846a01f` pass read 5.17 ms). Only C4 is affected by
+  this polish, and the time budgets still pass.
 - Remaining after the fix: the allocation-byte targets still fail (tiny
   official rows 16.6–59.2 KiB vs 16 KiB; N500 3.02 MB vs 128 KiB), and N500
   geometry is still ~45k x 26k px. Latency and allocation-count targets pass.
@@ -147,7 +163,7 @@ official sources in one op (109.6 µs, 1 alloc per diagram).
 | `Render/official/sequence_frames`    |   9272 | 30.74 |  38192 |         1 |
 | `Render/official/class_basic`        |   6110 | 14.24 |  16008 |         1 |
 | `Render/official/state_basic`        |   7898 | 11.77 |  23768 |         1 |
-| `Render/all-official`                | 109580 | 16.99 | 294800 |        10 |
+| `Render/all-official`                | 108956 | 17.09 | 294800 |        10 |
 
 ## Scaling rows
 
@@ -180,15 +196,17 @@ chart/tree/git input each (`pie/N50`, `mindmap/N100`, `treeview/N100`,
 Every example of each `corpus/mermaid-12.1.0/docs/<type>-docs.json` is
 rendered in one sweep; `ns/example` normalizes by the example count. The
 aggregate `Render/docs-all` row renders all 522 examples in one op:
-5.171 ms/op, 23.75 MB/s, 10.84 MB/op, 521 allocs/op (about one arena chunk
-per example on average; see the per-type rows).
+4.790 ms/op, 25.63 MB/s, 10.86 MB/op, 521 allocs/op at HEAD `9246b9e`
+(about one arena chunk per example on average; see the per-type rows). The
+`c4` row and the aggregate are from the `9246b9e` re-measurement; the rest
+are from the `846a01f` pass.
 
 | Type          | Examples | ns/op (sweep) | ns/example |  MB/s | B/op (sweep) | allocs/op |
 | ------------- | -------: | ------------: | ---------: | ----: | -----------: | --------: |
 | agentflow     |       12 |        175232 |    14602.6 | 23.67 |       631752 |        12 |
 | architecture  |        6 |         51856 |     8642.7 | 49.62 |       154384 |         6 |
 | block         |       30 |         86362 |     2878.8 | 31.67 |       326600 |        30 |
-| c4            |        6 |        169358 |    28226.3 | 74.41 |       545664 |         6 |
+| c4            |        6 |        220111 |    36685.2 | 57.25 |       558112 |         6 |
 | class         |       38 |        284330 |     7482.4 | 24.55 |       754768 |        38 |
 | cynefin       |        3 |         16172 |     5390.8 | 46.80 |        42112 |         3 |
 | er            |       25 |        267622 |    10704.9 | 21.79 |       942080 |        25 |
@@ -236,7 +254,7 @@ is 0 allocs/op for all 33 types.
 | agentflow     |       42666 |        84320 |       18508 |     199826 |      427408 |          0 |
 | architecture  |        8189 |        14458 |       14049 |      22532 |      132936 |          0 |
 | block         |       19414 |        15237 |       21289 |     163992 |      124544 |          0 |
-| c4            |       26662 |        52549 |       38717 |     129376 |      399528 |          0 |
+| c4            |       26794 |       100999 |       39138 |     129376 |      411976 |          0 |
 | class         |       62998 |       104300 |       44396 |     136504 |      602168 |          0 |
 | cynefin       |        1894 |         2658 |        5404 |       2640 |       39008 |          0 |
 | er            |       26742 |       115294 |       53288 |     140408 |      792600 |          0 |
@@ -301,17 +319,18 @@ is 0 allocs/op for all 33 types.
    preprocess/detect/arena glue. Layout is still the largest phase, but the
    over-16 KiB B/op is dominated by arena chunk capacity (1.5x growth), not a
    leak; the old 23.9–126 KiB range is down to 16.6–59.2 KiB.
-4. **Docs per-example heavies.** Highest `ns/example`: `c4` 28.2 µs,
+4. **Docs per-example heavies.** Highest `ns/example`: `c4` 36.7 µs
+   (after the `9246b9e` C4 polish; layout 101 µs/sweep, 412 KB B/op),
    `packet` 20.1 µs, `agentflow` 14.6 µs, `venn` 13.8 µs, `state` 12.8 µs,
    `sankey` 12.4 µs, `swimlane` 12.3 µs, `railroad` 12.1 µs. Layout B/op
    per docs sweep is largest for `state` (990 KB / 22), `er` (793 KB / 25),
    `sequence` (756 KB / 38), `railroad` (752 KB / 14), `class` (602 KB /
    38), `git` (557 KB / 35), `wardley` (524 KB / 19), `flowchart` (474 KB /
-   114), and `agentflow` (427 KB / 12) — per-example arena scratch of
-   roughly 4–54 KB. Writer time dominates several smaller docs sweeps: `git`
-   write 82 µs of 293 µs, `sequence` write 72 µs of 254 µs, `railroad` write
-   62 µs of 169 µs, `timeline` write 40 µs of 114 µs, and `packet` write
-   28 µs of 80 µs.
+   114), `agentflow` (427 KB / 12), and `c4` (412 KB / 6) — per-example
+   arena scratch of roughly 4–69 KB. Writer time dominates several smaller
+   docs sweeps: `git` write 82 µs of 293 µs, `sequence` write 72 µs of
+   254 µs, `railroad` write 62 µs of 169 µs, `timeline` write 40 µs of
+   114 µs, and `packet` write 28 µs of 80 µs.
 5. **Micro rows are healthy.** Text measurement is 7 ns short, 35 ns for 60
    ASCII (about 1.6 ns/byte), 24 ns for the 16-byte UTF-8 mix, and 0 allocs;
    `svg.writeNumber` 10 ns and `svg.writeEscaped` 56 ns are 0 allocs,
