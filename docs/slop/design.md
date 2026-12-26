@@ -1,10 +1,13 @@
 # Design
 
-Status: implementation in progress (foundation + flowchart/sequence + more
-types). The foundation (`text`, `theme`, `scene`, `svg`, `preprocess`,
-`detect`, `render`), the `mermaid` CLI, benchmarks, and the first diagram work
-are landing; further diagram types follow. This file records the decisions and
-how the parts fit together.
+Status: implemented. All 33 Mermaid 12.1.0 diagram types in the docs corpus
+have a parser and layout, the pipeline (`text`, `theme`, `scene`, `svg`,
+`preprocess`, `detect`, per-diagram modules, `render`), the `mermaid` CLI, the
+corpus suite, and the benchmark suite are in the tree. This file records the
+decisions and how the parts fit together. [divergences.md](divergences.md)
+lists what differs from Mermaid with the input and observed behavior, and
+[performance.md](performance.md) records the benchmark baseline, budgets, and
+hotspots.
 
 ## Goal
 
@@ -12,36 +15,40 @@ Render Mermaid text to SVG in Zig, with no browser, no Node, no system font
 lookup, and no C. Follow the Mermaid 12.1.0 syntax. Keep output deterministic
 so identical input and options produce identical bytes.
 
-Performance is the point. Measure on this repo's own benchmarks before making
-claims. The reference numbers in `references.md` are targets to beat or
-compare against, not our results.
+Performance is part of the goal. Measure on this repo's own benchmarks with
+`just bench` before making claims; `bench/bench.zig` is the suite and
+[performance.md](performance.md) records the baseline, budgets, and hotspots.
+The reference numbers in `references.md` are targets to compare against, not
+our results.
 
 ## Decisions
 
-- First diagram types: flowchart first, because it is the most common and
-  forces the layered layout engine; sequence next, because its layout is
-  simpler. After those come the engine-sharing types (class, state, er,
-  requirement, c4, architecture, usecase, swimlane) and quick wins (pie and
-  the small one-off layouts). `recon-breadth.md` has the per-type survey,
-  counts, and the full order. Pie serves as the first end-to-end smoke path
-  through the pipeline.
+- Implementation order followed `recon-breadth.md`: flowchart first because it
+  forces the layered layout engine, sequence next, then the engine-sharing
+  types (class, state, er, usecase, requirement, c4, architecture, block) and
+  the smaller one-off layouts (charts, trees, lanes, boards). All 33 types
+  have landed.
 - Text metrics: a `TextMeasurer` seam in `src/text.zig` with Pele's Arial
   advance tables as the built-in default (MIT, `THIRD_PARTY.md`). No font
-  files, no `fontdb`, no C. Callers that have exact metrics can inject their
-  own measurer.
-- Visual target: our own layout with Mermaid's default palette, matching
-  structure and semantics, not pixels. Labels are present, content fits the
-  viewBox, geometry is finite; the official renders in `corpus/official/` are
-  comparison references, not golden bytes. The SVG writer emits `<text>`, not
-  `foreignObject` HTML labels, so glyph widths will differ from mermaid.js.
-- CLI: a small developer `mermaid` CLI, built with `zig build cli` and run
-  with `zig build run -- ...`, reads a file or stdin and writes stdout or
-  `-o PATH`, using `baskingspot/cli` for argv. The release shape comes later.
+  files, no `fontdb`, no C. Callers with exact metrics supply their own
+  measurer through `Options.measurer`.
+- Visual target: our own deterministic layout with Mermaid's default palette,
+  matching structure and semantics, not pixels. Labels are present, content
+  fits the viewBox, geometry is finite; the official renders in
+  `corpus/official/` are comparison references, not golden bytes. The SVG
+  writer emits `<text>`, not `foreignObject` HTML labels, so glyph widths
+  differ from mermaid.js.
+- Theme: `theme.Theme` is a value struct holding Mermaid's default palette and
+  spacing defaults. No allocator, no CSS-variable theming. Frontmatter
+  `themeVariables` are ignored.
+- CLI: a developer `mermaid` CLI, built with `zig build cli` and run with
+  `zig build run -- ...` (or `just render`), reads a file or stdin and writes
+  stdout or `-o PATH` through `baskingspot/cli` for argv. The release shape
+  comes later.
 - Name: repository and package stay `mermaid`; the exported module is
   `mermaid`.
-- Layout and API: `render`/`renderTo` over preprocess, detect,
-  per-diagram modules, and an allocator-free `scene`/`svg`; see the API
-  contract below.
+- API: `render`/`renderTo` over `preprocess`, `detect`, per-diagram modules,
+  and the allocator-free `scene`/`svg`; see the API contract below.
 
 ## Sources of truth and the corpus
 
@@ -54,14 +61,14 @@ compare against, not our results.
   skipped case can be traced back.
 - Input corpus: 522 code blocks from the official syntax docs, 33 diagram
   types, in `corpus/mermaid-12.1.0/docs/`. Flowchart has 114; sequence has 38.
-  Every implemented type should parse all examples of that type or record a
-  named skip in `docs/slop/`.
+  `tests/corpus.zig` preprocesses, detects, renders, and re-renders every one
+  of the 522 examples and asserts the total.
 - Official renders: 10 `.mmd` sources with mermaid.js-rendered SVGs in
-  `corpus/official/`. These show Mermaid's layout and theme for comparison.
-  They are not golden bytes.
+  `corpus/official/`. Module tests render all 10; the SVGs are comparison
+  references, not golden bytes.
 - Licenses: `corpus/LICENSES/`; attribution in `THIRD_PARTY.md`. Vendored
-  files are not edited. A divergence from Mermaid is recorded in `docs/slop/`
-  with the input and actual behavior.
+  files are not edited. Divergences from Mermaid are recorded in
+  `divergences.md` with the input and actual behavior.
 
 ## Reconnaissance
 
@@ -91,17 +98,21 @@ Following the org rule to start at the lowest primitive:
    No allocator.
 3. `scene`: geometry and paint only. `Point`, `Rect`, `Color`, `Paint`,
    `PathOp`, `Text`, `Item`. No SVG knowledge, no allocator.
-4. `svg`: writes a `Scene` to a `std.Io.Writer`. XML escaping, compact number
+4. `svg`: writes a `Scene` to a `std.Io.Writer`. XML escaping, fixed number
    formatting, dash styles, root `viewBox`. No allocator.
 5. `preprocess` and `detect`: normalize line endings, strip frontmatter,
-   directives, and comment lines, extract the few config flags we use; detect
-   maps the cleaned text to a diagram kind plus the `error`,
-   malformed-frontmatter, and unknown cases. No parsing.
+   directives, and comment lines, extract the few config flags; detect maps
+   the cleaned text to a diagram kind plus the `error`,
+   `malformed-frontmatter`, and unknown cases. No parsing.
 6. Per-diagram parser and model: preprocessed text plus a caller-owned arena
    to a model. Syntax follows the pinned grammar. The parser does not place
    anything.
 7. Per-diagram layout: model to `Scene`. Node sizes come from `text`;
    positions, edge routes, arrowheads, labels, and cluster boxes are geometry.
+   `src/layout/graph.zig` is the shared layered engine; `flowchart/` has its
+   own layered layout with `shapes.zig`, `style.zig`, and `labels.zig`;
+   `swimlane` reuses flowchart parse and layout; `c4` and `architecture` use
+   hierarchical grid layouts; the rest have type-specific layouts.
 8. `render` / `renderTo`: preprocess, detect, parse, lay out, write. Thin
    calls over the layers above, with no privileged path. A test asserts
    `render` bytes equal the hand-composed scene written through `svg`.
@@ -115,24 +126,64 @@ Rules:
   every borrowed slice's lifetime.
 - Output geometry is finite and inside the `viewBox`; `render` returns errors
   for bad input, not panics.
-- Theme is a value struct with Mermaid's default palette. CSS-variable
-  theming can come later if a consumer needs it.
 
 ## API contract
 
-- `options.Options { measurer, theme, limits }` is passed through render,
-  layout, and per-diagram entry points.
+- `options.Options { measurer, theme, limits }` is a plain value struct passed
+  by copy through render, layout, and per-diagram entry points.
+- `options.Limits` defaults: `max_source_bytes = 50_000`,
+  `max_output_bytes = 4_000_000`, `max_edges = 5_000`. Callers raise them
+  through `Options.limits`.
 - `preprocess.run(arena, source) !Result` returns cleaned `text`,
-  `with_comments`, `title`, `frontmatter_line_offset`, and extracted flags.
-  Slices borrow `source` or `arena`.
-- `detect.detect(cleaned) Result` returns `.diagram` with a `Kind`, or
-  `.error_diagram`, `.malformed_frontmatter`, `.unknown`.
-- Per-diagram modules expose parse/model and layout (for example
-  `diagrams/pie.zig` has `parse`, `layout`, `renderScene`). `render` maps
-  unknown, malformed-frontmatter, unsupported, syntax, and limit failures to
-  named errors.
-- `render(gpa, source, opts) ![]u8` returns a caller-freed SVG;
-  `renderTo(arena, writer, source, opts) !void` streams to the writer.
+  `with_comments`, `title`, `frontmatter_line_offset`, and the extracted flags
+  `wrap`, `html_labels`, `show_sequence_numbers`, and `mirror_actors`. Slices
+  borrow `source` or `arena`. Clean input takes a zero-allocation path.
+- `detect.detect(cleaned) Result` returns `.diagram` with a `Kind` (33 kinds),
+  or `.error_diagram`, `.malformed_frontmatter`, `.unknown`.
+- Per-diagram modules expose `parse`, `layout`, and
+  `renderScene(arena, text, opts) -> !scene.Scene` (for example
+  `diagrams/pie.zig`, `diagrams.<kind>` from `root.zig`). `root.zig` marks
+  these entry points as not a stability promise; consumers use
+  `render`/`renderTo`.
+- `renderTo(arena, writer, source, opts) !void` streams SVG to the writer,
+  enforces the source and output limits, and maps unknown,
+  malformed-frontmatter, error-diagram, and limit failures to named errors
+  (`UnknownDiagram`, `MalformedFrontMatter`, `ErrorDiagram`, `SourceTooLong`,
+  `OutputTooLong`). `render(gpa, source, opts) ![]u8` owns an arena over `gpa`
+  and returns a gpa-owned slice the caller frees.
+- `renderTo` passes only `pre.text` into the diagram modules, so frontmatter
+  `title` and the extracted flags do not reach layout. That boundary is
+  recorded in `divergences.md`; wiring the flags (sequence wrap, mirroring,
+  numbering) or the title is a possible follow-up.
+
+## Layouts
+
+What was built:
+
+- Flowchart (`flowchart/layout.zig`): measure nodes and shapes, break cycles,
+  rank by longest path with edge lengths and dummy nodes, barycenter ordering
+  with crossing minimization, cross-coordinate assignment, four-direction
+  mapping, shape-aware edge routing with explicit arrowheads, edge labels,
+  cluster bounds and nesting, collapsed-group projection, viewBox.
+- Shared graph engine (`src/layout/graph.zig`): iterative DFS cycle breaking,
+  rank-group contraction, longest-path ranks with `min_len` spans and dummy
+  nodes, Fenwick crossing counts and barycenter sweeps, four directions,
+  clipped routes, same-rank detours, parallel-edge offsets. Used by class,
+  state, er, usecase, requirement, and agentflow.
+- C4 and architecture: deterministic hierarchical grid placement driven by
+  row counts, boundary nesting, edge port sides, and `align` hints.
+- The remaining types have type-specific layouts: sequence lane walk with
+  frames, notes, activations, and create/destroy; gantt UTC civil-date
+  scheduling and lane layout; git lanes; timeline and journey bands; mindmap
+  horizontal tree; treeview rows; quadrant/xychart/radar/wardley/pie/venn
+  coordinate charts; sankey columns and flow bands; treemap squarified
+  rectangles; block grid with spans; packet bit grid; kanban columns; cynefin
+  fixed grid; ishikawa fishbone; railroad chain/choice/loop layout;
+  eventmodeling frame grid; info card; swimlane and agentflow over the
+  flowchart/graph machinery.
+- Original proposals that were not implemented (per-subgraph direction in
+  flowchart clusters, radial mindmap, c4 directional relation hints, and
+  others) are listed in `divergences.md` rather than silently approximated.
 
 ## Text measurement
 
@@ -140,50 +191,47 @@ Default: Pele's `metricsMeasurer` behavior behind `TextMeasurer` in
 `src/text.zig`. It uses 95-entry Arial regular and bold advance tables for
 printable ASCII, mono mode, sub/sup scaling, a zero-width list, wide ranges,
 and 580 units for other code points. It is deterministic, dependency-free,
-and fast, and it matches the design's no-font goal. Mermaid's default theme
-font is Trebuchet MS, so the table approximates widths rather than
-reproducing glyphs.
+and fast. Mermaid's default theme font is Trebuchet MS, so the table
+approximates widths rather than reproducing glyphs.
 
-Callers with an exact measure (for example a UI with loaded fonts) can supply
-their own `TextMeasurer`; output bytes then depend on that measurer. Real font
-loading (`fontdb`/`ttf-parser`, as in mermaid-rs-renderer) and calibrated
-Trebuchet tables were read for comparison only; a font-file backend can be a
-later optional module.
-
-## Layout shape (flowchart)
-
-Start with one logical layout in rank/cross coordinates, then map to the four
-directions:
-
-1. Measure node labels and shapes.
-2. Break cycles, assign ranks (longest path; edge length sets the minimum
-   span), insert dummy nodes for long edges.
-3. Order within ranks by barycenter sweeps, keeping the best crossing count.
-4. Assign cross coordinates with minimum node spacing.
-5. Route edges through segment points with shape-aware boundary points, curved
-   paths, explicit arrowhead paths (no `<marker>` IDs), and edge labels with
-   background boxes.
-6. Draw cluster boxes behind nodes from subgraph member bounds.
-7. Shift to a margin, compute the total bounds, emit the `Scene`.
-
-The parser records subgraph endpoints, collapsed subgraphs, per-subgraph
-direction, and `@{...}` metadata because the corpus exercises them. The first
-layout may skip or approximate those cases; each becomes a named skip in
-`docs/slop/` until implemented rather than silently wrong output.
+Callers with an exact measure (for example a UI with loaded fonts) supply
+their own `TextMeasurer` through `Options.measurer`; output bytes then depend
+on that measurer. Real font loading (`fontdb`/`ttf-parser`, as in
+mermaid-rs-renderer) and calibrated Trebuchet tables were read for comparison
+only; a font-file backend can be a later optional module.
 
 ## Limits and divergences
 
-- Default limits in `options.zig`: `max_source_bytes = 50_000`,
-  `max_output_bytes = 4_000_000`, `max_edges = 5_000`. The source limit
-  follows Mermaid's default `maxTextSize` and Pele's safety limits; callers
-  can raise them through `Options.limits`.
-- Divergences from Mermaid are recorded in `docs/slop/` with the input and
-  actual behavior. The pinned corpus in `corpus/` is the reference and is
-  never edited; a spec that cannot be matched gets a reason in the type's
-  `SKIPPED.md` or a note in `docs/slop/`.
-- Known deliberate differences: text is stored as written and XML-escaped at
-  write time (no DOMPurify), labels are plain `<text>` instead of HTML labels,
-  and output is deterministic but not byte-equal to mermaid.js.
+- Limits and named errors are documented in `divergences.md` under the shared
+  pipeline: source 50,000 bytes, output 4,000,000 bytes, edges 5,000, plus
+  per-type errors such as `NegativeValue`, `InvalidSyntax`, `MissingAxis`,
+  `TooManyBits`, and `EdgeLimitExceeded`.
+- `divergences.md` is the single ledger: frontmatter config and theme
+  ignoring, `<text>` labels instead of HTML, no links/tooltips/interactivity,
+  own layouts instead of pixel parity, and each type's fallbacks and named
+  skips.
+- The pinned corpus in `corpus/` is the reference and is never edited; parser
+  spec skips live in the type's `SKIPPED.md`, and behavior divergences live in
+  `divergences.md`.
+
+## Working on it
+
+- `just test` runs the unit tests and the corpus suite (`tests/corpus.zig`,
+  all 522 docs examples, deterministic bytes, valid SVG, no NaN/Inf or `-0`).
+- `just bench` runs the testingx suite in ReleaseFast; `just bench-smoke`
+  runs every row once; `zig build bench-bin` installs
+  `zig-out/bin/bench-mermaid` for profiling. Rows cover text measurement, the
+  SVG writer, per-diagram parse/layout/write phases, corpus inputs, and
+  generated scaling cases. The baseline numbers, budgets, known hotspots, and
+  profiling commands are in [performance.md](performance.md).
+- `just lint` runs `ziglint`, `ziglint fmt --check`, `nix fmt -- --ci`,
+  `oxfmt --check`, `actionlint`, `zizmor .`, and `just --fmt --check`;
+  `just fmt` formats what lint checks.
+- Visual checks: build the CLI with `just cli` or render through
+  `just render`, then rasterize the SVG with `resvg` (in the dev shell) and
+  compare against `corpus/official/*_official.svg` and the docs corpus. The
+  official files show Mermaid's layout and theme; they are references, not
+  byte targets.
 
 ## What was checked in the references
 
@@ -194,8 +242,10 @@ the syntax spec. Mermaid's 12.1.0 grammars and specs are.
 
 ## Not in place yet
 
-- No layout for most diagram types yet; flowchart, sequence, and pie are the
-  first in progress.
 - No logos or docs site; the repo is incubating and the audit skips it.
 - No corpus sync script; `corpus/README.md` lists the steps. Add one if
   refreshes become routine.
+- No font-file backend and no CSS-variable theme; `Options.measurer` and
+  `Options.theme` are the supported seams.
+- No SVG links, tooltips, or animation output; `click` and interaction
+  metadata stay in models without geometry.

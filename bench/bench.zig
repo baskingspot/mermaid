@@ -1,11 +1,18 @@
-//! The mermaid bench suite: text measurement, SVG writing, and end-to-end
-//! pie rendering. Run with `zig build bench -- --benchtime=50ms --benchmem`.
+//! The mermaid bench suite: text measurement and SVG writer micro rows,
+//! per-diagram parse/layout/write phase rows, the official and docs corpus
+//! rows, and generated scaling inputs. Run with `just bench-smoke` for a
+//! one-shot check or `just bench -- --benchtime=500ms --count=3 --benchmem`
+//! for a baseline.
 
 const std = @import("std");
 const Io = std.Io;
 
 const mermaid = @import("mermaid");
 const testingx = @import("testingx");
+
+const phase_bench = @import("phase_bench.zig");
+const render_bench = @import("render_bench.zig");
+const scaling_bench = @import("scaling_bench.zig");
 
 const pie_docs_1 = "pie title Pets adopted by volunteers\n" ++
     "    \"Dogs\" : 386\n" ++
@@ -68,6 +75,8 @@ const svg_scene: mermaid.scene.Scene = .{
     .title = "bench",
 };
 
+const escaped_sample = "Alpha & Beta <Gamma> \"Delta\" 'x'";
+
 pub fn benchmarkMain(b: *testingx.B) !void {
     try b.add("Text/width/short", benchTextShort);
     try b.add("Text/width/60ascii", benchText60Ascii);
@@ -75,8 +84,13 @@ pub fn benchmarkMain(b: *testingx.B) !void {
     try b.add("Text/width/bold", benchTextBold);
     try b.add("Text/width/mono", benchTextMono);
     try b.add("Svg/write", benchSvgWrite);
+    try b.add("Svg/writeNumber", benchSvgWriteNumber);
+    try b.add("Svg/writeEscaped", benchSvgWriteEscaped);
     try b.add("Render/pie/docs1", benchRenderPieDocs1);
     try b.add("Render/pie/docs2", benchRenderPieDocs2);
+    try render_bench.register(b);
+    try scaling_bench.register(b);
+    try phase_bench.register(b);
 }
 
 fn benchTextShort(b: *testingx.B) !void {
@@ -134,6 +148,30 @@ fn benchSvgWrite(b: *testingx.B) !void {
     while (try b.loop()) {
         var writer: Io.Writer = .fixed(&buffer);
         try mermaid.svg.write(sc, &writer);
+        sink +%= writer.end;
+    }
+}
+
+fn benchSvgWriteNumber(b: *testingx.B) !void {
+    var buffer: [64]u8 = undefined;
+    var sink: usize = 0;
+    defer b.keepAlive(sink);
+    const value = b.blackBox(@as(f32, 123.456));
+    while (try b.loop()) {
+        var writer: Io.Writer = .fixed(&buffer);
+        try mermaid.svg.writeNumber(&writer, value);
+        sink +%= writer.end;
+    }
+}
+
+fn benchSvgWriteEscaped(b: *testingx.B) !void {
+    var buffer: [256]u8 = undefined;
+    var sink: usize = 0;
+    defer b.keepAlive(sink);
+    const text = b.blackBox(escaped_sample);
+    while (try b.loop()) {
+        var writer: Io.Writer = .fixed(&buffer);
+        try mermaid.svg.writeEscaped(&writer, text);
         sink +%= writer.end;
     }
 }

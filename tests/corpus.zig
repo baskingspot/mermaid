@@ -1,8 +1,5 @@
 //! Corpus test: every docs example preprocesses, detects as its file's kind,
-//! and renders deterministically once its diagram module is implemented.
-//!
-//! Examples whose module is still a stub return `error.UnsupportedDiagram` and
-//! count as skipped so the suite stays useful while layouts land.
+//! and renders deterministically.
 
 const std = @import("std");
 const mem = std.mem;
@@ -14,42 +11,43 @@ const Kind = mermaid.detect.Kind;
 const DocFile = struct {
     file: []const u8,
     kind: Kind,
+    count: usize,
 };
 
 const doc_files = [_]DocFile{
-    .{ .file = "agentflow-docs.json", .kind = .agentflow },
-    .{ .file = "architecture-docs.json", .kind = .architecture },
-    .{ .file = "block-docs.json", .kind = .block },
-    .{ .file = "c4-docs.json", .kind = .c4 },
-    .{ .file = "class-docs.json", .kind = .class },
-    .{ .file = "cynefin-docs.json", .kind = .cynefin },
-    .{ .file = "er-docs.json", .kind = .er },
-    .{ .file = "eventmodeling-docs.json", .kind = .eventmodeling },
-    .{ .file = "flowchart-docs.json", .kind = .flowchart },
-    .{ .file = "gantt-docs.json", .kind = .gantt },
-    .{ .file = "git-docs.json", .kind = .git },
-    .{ .file = "info-docs.json", .kind = .info },
-    .{ .file = "ishikawa-docs.json", .kind = .ishikawa },
-    .{ .file = "journey-docs.json", .kind = .journey },
-    .{ .file = "kanban-docs.json", .kind = .kanban },
-    .{ .file = "mindmap-docs.json", .kind = .mindmap },
-    .{ .file = "packet-docs.json", .kind = .packet },
-    .{ .file = "pie-docs.json", .kind = .pie },
-    .{ .file = "quadrant-docs.json", .kind = .quadrant },
-    .{ .file = "radar-docs.json", .kind = .radar },
-    .{ .file = "railroad-docs.json", .kind = .railroad },
-    .{ .file = "requirement-docs.json", .kind = .requirement },
-    .{ .file = "sankey-docs.json", .kind = .sankey },
-    .{ .file = "sequence-docs.json", .kind = .sequence },
-    .{ .file = "state-docs.json", .kind = .state },
-    .{ .file = "swimlane-docs.json", .kind = .swimlane },
-    .{ .file = "timeline-docs.json", .kind = .timeline },
-    .{ .file = "treemap-docs.json", .kind = .treemap },
-    .{ .file = "treeview-docs.json", .kind = .treeview },
-    .{ .file = "usecase-docs.json", .kind = .usecase },
-    .{ .file = "venn-docs.json", .kind = .venn },
-    .{ .file = "wardley-docs.json", .kind = .wardley },
-    .{ .file = "xychart-docs.json", .kind = .xychart },
+    .{ .file = "agentflow-docs.json", .kind = .agentflow, .count = 12 },
+    .{ .file = "architecture-docs.json", .kind = .architecture, .count = 6 },
+    .{ .file = "block-docs.json", .kind = .block, .count = 30 },
+    .{ .file = "c4-docs.json", .kind = .c4, .count = 6 },
+    .{ .file = "class-docs.json", .kind = .class, .count = 38 },
+    .{ .file = "cynefin-docs.json", .kind = .cynefin, .count = 3 },
+    .{ .file = "er-docs.json", .kind = .er, .count = 25 },
+    .{ .file = "eventmodeling-docs.json", .kind = .eventmodeling, .count = 12 },
+    .{ .file = "flowchart-docs.json", .kind = .flowchart, .count = 114 },
+    .{ .file = "gantt-docs.json", .kind = .gantt, .count = 11 },
+    .{ .file = "git-docs.json", .kind = .git, .count = 35 },
+    .{ .file = "info-docs.json", .kind = .info, .count = 2 },
+    .{ .file = "ishikawa-docs.json", .kind = .ishikawa, .count = 1 },
+    .{ .file = "journey-docs.json", .kind = .journey, .count = 1 },
+    .{ .file = "kanban-docs.json", .kind = .kanban, .count = 3 },
+    .{ .file = "mindmap-docs.json", .kind = .mindmap, .count = 13 },
+    .{ .file = "packet-docs.json", .kind = .packet, .count = 4 },
+    .{ .file = "pie-docs.json", .kind = .pie, .count = 2 },
+    .{ .file = "quadrant-docs.json", .kind = .quadrant, .count = 3 },
+    .{ .file = "radar-docs.json", .kind = .radar, .count = 3 },
+    .{ .file = "railroad-docs.json", .kind = .railroad, .count = 14 },
+    .{ .file = "requirement-docs.json", .kind = .requirement, .count = 9 },
+    .{ .file = "sankey-docs.json", .kind = .sankey, .count = 8 },
+    .{ .file = "sequence-docs.json", .kind = .sequence, .count = 38 },
+    .{ .file = "state-docs.json", .kind = .state, .count = 22 },
+    .{ .file = "swimlane-docs.json", .kind = .swimlane, .count = 13 },
+    .{ .file = "timeline-docs.json", .kind = .timeline, .count = 14 },
+    .{ .file = "treemap-docs.json", .kind = .treemap, .count = 8 },
+    .{ .file = "treeview-docs.json", .kind = .treeview, .count = 13 },
+    .{ .file = "usecase-docs.json", .kind = .usecase, .count = 24 },
+    .{ .file = "venn-docs.json", .kind = .venn, .count = 8 },
+    .{ .file = "wardley-docs.json", .kind = .wardley, .count = 19 },
+    .{ .file = "xychart-docs.json", .kind = .xychart, .count = 8 },
 };
 
 const example_total: usize = 522;
@@ -122,8 +120,6 @@ fn expectValidSvg(bytes: []const u8) !void {
     try testing.expect(!hasNonFiniteOrNegativeZero(bytes));
 }
 
-const Outcome = enum { rendered, skipped };
-
 /// Preprocesses, detects, and renders one example. The example arena lives
 /// for this call only so memory stays bounded across the corpus.
 fn checkExample(
@@ -131,7 +127,7 @@ fn checkExample(
     entry: DocFile,
     index: usize,
     source: []const u8,
-) !Outcome {
+) !void {
     var example_arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer example_arena_state.deinit();
     const pre = mermaid.preprocess.run(example_arena_state.allocator(), source) catch |err| {
@@ -160,15 +156,12 @@ fn checkExample(
         },
     }
 
-    const rendered = mermaid.render(gpa, source, .{}) catch |err| switch (err) {
-        error.UnsupportedDiagram => return .skipped,
-        else => {
-            std.debug.print(
-                "corpus render failed: {s}[{d}] kind={s} error={s}\n",
-                .{ entry.file, index, @tagName(entry.kind), @errorName(err) },
-            );
-            return err;
-        },
+    const rendered = mermaid.render(gpa, source, .{}) catch |err| {
+        std.debug.print(
+            "corpus render failed: {s}[{d}] kind={s} error={s}\n",
+            .{ entry.file, index, @tagName(entry.kind), @errorName(err) },
+        );
+        return err;
     };
     defer gpa.free(rendered);
     expectValidSvg(rendered) catch |err| {
@@ -188,53 +181,39 @@ fn checkExample(
         );
         return error.TestUnexpectedResult;
     }
-    return .rendered;
 }
 
 test "corpus: every docs example preprocesses, detects, and renders" {
     const gpa = testing.allocator;
     var rendered_counts: [doc_files.len]usize = @splat(0);
-    var skipped_counts: [doc_files.len]usize = @splat(0);
-    var pie_rendered: usize = 0;
 
     for (doc_files, 0..) |entry, file_index| {
         var file_arena_state: std.heap.ArenaAllocator = .init(gpa);
         defer file_arena_state.deinit();
         const items = try readDocs(file_arena_state.allocator(), entry.file);
-        try testing.expect(items.len > 0);
+        try testing.expectEqual(entry.count, items.len);
         for (items, 0..) |item, index| {
-            switch (try checkExample(gpa, entry, index, item.string)) {
-                .rendered => {
-                    rendered_counts[file_index] += 1;
-                    if (entry.kind == .pie) pie_rendered += 1;
-                },
-                .skipped => skipped_counts[file_index] += 1,
-            }
+            try checkExample(gpa, entry, index, item.string);
+            rendered_counts[file_index] += 1;
         }
     }
 
     var total_rendered: usize = 0;
-    var total_skipped: usize = 0;
     var summary: std.Io.Writer.Allocating = .init(gpa);
     defer summary.deinit();
     for (doc_files, 0..) |entry, i| {
         const rendered_count = rendered_counts[i];
-        const skipped_count = skipped_counts[i];
+        try testing.expectEqual(entry.count, rendered_count);
         total_rendered += rendered_count;
-        total_skipped += skipped_count;
         try summary.writer.print("{s}={d}/{d} ", .{
             @tagName(entry.kind),
             rendered_count,
-            rendered_count + skipped_count,
+            entry.count,
         });
     }
-    std.debug.print("corpus: {d} rendered, {d} skipped; {s}\n", .{
+    std.debug.print("corpus: {d} rendered; {s}\n", .{
         total_rendered,
-        total_skipped,
         summary.written(),
     });
-
-    // The test is live only if the implemented pie module rendered its examples.
-    try testing.expect(pie_rendered >= 2);
-    try testing.expectEqual(example_total, total_rendered + total_skipped);
+    try testing.expectEqual(example_total, total_rendered);
 }
