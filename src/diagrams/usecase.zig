@@ -494,12 +494,9 @@ const Parser = struct {
         }
         skipWs(rest, &pos);
         if (pos != rest.len) return error.InvalidSyntax;
-        var boundary: Boundary = .{
-            .id = id,
-            .label = label,
-            .label_type = label_type,
-            .classes = classes,
-        };
+        var boundary: Boundary = .init(id, label);
+        boundary.label_type = label_type;
+        boundary.classes = classes;
         try applyBoundaryMetadata(&boundary, props);
         const index = self.boundaries.items.len;
         try self.boundaries.append(self.arena, boundary);
@@ -644,18 +641,15 @@ const Parser = struct {
             self.edge_counter += 1;
             break :blk generated;
         };
-        try self.rels.append(self.arena, .{
-            .id = id,
-            .explicit_id = parsed_tail.tail.explicit_id != null,
-            .source = source.id,
-            .target = parsed_tail.target.id,
-            .rel_type = parsed_tail.tail.rel_type,
-            .arrow_start = parsed_tail.tail.arrow_start,
-            .arrow_end = parsed_tail.tail.arrow_end,
-            .label = parsed_tail.tail.label,
-            .label_type = parsed_tail.tail.label_type,
-            .min_len = parsed_tail.tail.min_len,
-        });
+        var rel: Relationship = .init(id, source.id, parsed_tail.target.id);
+        rel.explicit_id = parsed_tail.tail.explicit_id != null;
+        rel.rel_type = parsed_tail.tail.rel_type;
+        rel.arrow_start = parsed_tail.tail.arrow_start;
+        rel.arrow_end = parsed_tail.tail.arrow_end;
+        rel.label = parsed_tail.tail.label;
+        rel.label_type = parsed_tail.tail.label_type;
+        rel.min_len = parsed_tail.tail.min_len;
+        try self.rels.append(self.arena, rel);
     }
 
     fn metadataAssignment(self: *Parser, line: []const u8) !bool {
@@ -2008,9 +2002,9 @@ const NodeView = struct {
     entity_index: usize,
     w: f32 = 0.0,
     h: f32 = 0.0,
-    label: Label = .empty,
+    label: Label = .{},
     has_stereo: bool = false,
-    stereo: Label = .empty,
+    stereo: Label = .{},
     json_key_w: f32 = 0.0,
     json_value_w: f32 = 0.0,
     json_header_h: f32 = 0.0,
@@ -2026,7 +2020,7 @@ const NodeView = struct {
 };
 
 const BoundaryInfo = struct {
-    label: Label = .empty,
+    label: Label = .{},
     style: ResolvedStyle = .{},
     fill: ?scene.Color = null,
     stroke: scene.Color = .{ .r = 0xAA, .g = 0xAA, .b = 0x33, .a = 1.0 },

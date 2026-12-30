@@ -50,18 +50,18 @@ const svg_items = [_]mermaid.scene.Item{
         .rect = .{ .x = 0, .y = 0, .w = 100, .h = 60 },
         .radius = 5,
         .paint = .{
-            .fill = .{ .r = 0xEC, .g = 0xEC, .b = 0xFF },
-            .stroke = .{ .r = 0x93, .g = 0x70, .b = 0xDB },
+            .fill = .{ .r = 0xEC, .g = 0xEC, .b = 0xFF, .a = 1.0 },
+            .stroke = .{ .r = 0x93, .g = 0x70, .b = 0xDB, .a = 1.0 },
         },
     } },
     .{ .ellipse = .{
         .rect = .{ .x = 10, .y = 10, .w = 20, .h = 20 },
-        .paint = .{ .fill = .{ .r = 0xFF, .g = 0xFF, .b = 0xDE } },
+        .paint = .{ .fill = .{ .r = 0xFF, .g = 0xFF, .b = 0xDE, .a = 1.0 } },
     } },
     .{ .path = .{
         .ops = &bench_ops,
         .paint = .{
-            .stroke = .{ .r = 0x33, .g = 0x33, .b = 0x33 },
+            .stroke = .{ .r = 0x33, .g = 0x33, .b = 0x33, .a = 1.0 },
             .dash = &.{ 3, 2 },
         },
     } },
@@ -70,9 +70,11 @@ const svg_items = [_]mermaid.scene.Item{
 
 const svg_scene: mermaid.scene.Scene = .{
     .view_box = .{ .x = 0, .y = 0, .w = 200, .h = 120 },
-    .background = .{ .r = 0xFF, .g = 0xFF, .b = 0xFF },
+    .background = .{ .r = 0xFF, .g = 0xFF, .b = 0xFF, .a = 1.0 },
     .items = &svg_items,
+    .font_family = "\"trebuchet ms\", verdana, arial, sans-serif",
     .title = "bench",
+    .desc = null,
 };
 
 const escaped_sample = "Alpha & Beta <Gamma> \"Delta\" 'x'";

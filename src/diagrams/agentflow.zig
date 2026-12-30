@@ -1612,15 +1612,12 @@ const Parser = struct {
             return;
         }
         const label = if (spec.has_label_syntax) spec.label else id;
-        var v: Vertex = .{
-            .id = id,
-            .label = label,
-            .label_type = .text,
-            .syntax_shape = spec.syntax_shape,
-            .line = line,
-            .placeholder = !spec.has_label_syntax and !spec.has_metadata and
-                spec.classes.items.len == 0,
-        };
+        var v: Vertex = .init(id);
+        v.label = label;
+        v.syntax_shape = spec.syntax_shape;
+        v.line = line;
+        v.placeholder = !spec.has_label_syntax and !spec.has_metadata and
+            spec.classes.items.len == 0;
         if (spec.has_metadata) {
             try self.applyVertexMetadata(&v, spec.metadata.items, true);
             v.placeholder = false;
@@ -1672,19 +1669,15 @@ const Parser = struct {
         } else {
             id = try self.arena.print("L_{s}_{s}_{d}", .{ start, end, self.b.edges.items.len });
         }
-        const edge: Edge = .{
-            .id = id,
-            .is_user_defined_id = is_user,
-            .start = start,
-            .end = end,
-            .kind = link.kind,
-            .arrow = link.arrow,
-            .dotted = link.dotted,
-            .length = link.length,
-            .label = link.label,
-            .label_type = link.label_type,
-            .line = line,
-        };
+        var edge: Edge = .init(id, start, end);
+        edge.is_user_defined_id = is_user;
+        edge.kind = link.kind;
+        edge.arrow = link.arrow;
+        edge.dotted = link.dotted;
+        edge.length = link.length;
+        edge.label = link.label;
+        edge.label_type = link.label_type;
+        edge.line = line;
         try self.b.edges.append(self.arena, edge);
         const idx: u32 = @intCast(self.b.edges.items.len - 1);
         if (!self.b.edge_index.contains(id)) try self.b.edge_index.put(self.arena, id, idx);
@@ -1860,26 +1853,20 @@ fn normalizeShapes(b: *Builder) !void {
                     "shape \"{s}\" was removed in v0.8.1, using \"roundedRect\"",
                     .{resolved},
                 );
-                try addDiagnostic(b, .{
-                    .id = .shape_removed,
-                    .severity = .@"error",
-                    .message = msg,
-                    .node_id = v.id,
-                    .line = v.line,
-                });
+                var diag: Diagnostic = .init(.shape_removed, .@"error", msg);
+                diag.node_id = v.id;
+                diag.line = v.line;
+                try addDiagnostic(b, diag);
                 v.shape = "roundedRect";
             } else if (!inList(&allowed_shapes, resolved)) {
                 const msg = try b.arena.print(
                     "shape \"{s}\" is not supported, using \"roundedRect\"",
                     .{resolved},
                 );
-                try addDiagnostic(b, .{
-                    .id = .shape_unsupported,
-                    .severity = .warning,
-                    .message = msg,
-                    .node_id = v.id,
-                    .line = v.line,
-                });
+                var diag: Diagnostic = .init(.shape_unsupported, .warning, msg);
+                diag.node_id = v.id;
+                diag.line = v.line;
+                try addDiagnostic(b, diag);
                 v.shape = "roundedRect";
             } else {
                 v.shape = resolved;
@@ -1916,13 +1903,11 @@ fn computeParents(b: *Builder) !void {
                                 "close the loop is dropped.",
                             .{ sg.id, id, id },
                         );
-                        try addDiagnostic(b, .{
-                            .id = .containment_violation,
-                            .severity = .warning,
-                            .message = msg,
-                            .node_id = id,
-                            .line = sg.line,
-                        });
+                        var diag: Diagnostic =
+                            .init(.containment_violation, .warning, msg);
+                        diag.node_id = id;
+                        diag.line = sg.line;
+                        try addDiagnostic(b, diag);
                         continue;
                     }
                 }
