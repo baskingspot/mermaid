@@ -6,13 +6,13 @@ Mermaid diagrams to SVG in Zig, with no browser and no Node.
 
 mermaid parses Mermaid 12.1.0 source and writes deterministic SVG bytes in Zig. All 33 diagram types in the Mermaid 12.1.0 docs corpus render, with this project's own layout and default palette. It needs no browser, no Node, no system font lookup, and no C, so the same input and options always produce the same bytes.
 
-The pipeline is layers you can stop at: `text` measures labels through a function seam, `scene` holds allocator-free geometry and paint, `svg` writes a scene to your writer with no allocator, `preprocess` and `detect` clean and classify the source, and each diagram module parses into an arena-owned model and lays it out into a `Scene`.
+Call `render` for SVG bytes. Each lower layer is public for callers that need one step: `text.TextMeasurer.width` measures a label, `scene.Scene` holds geometry and paint, `svg.write` serializes a scene to a writer, and `preprocess.run` with `detect.detect` returns cleaned source and its `Kind` before layout. To draw a diagram into your own `Scene`, call a module's `renderScene` and add `scene.Item` values before `svg.write`.
 
 - [Rendering](#rendering): `render` returns a byte slice owned by the allocator and `renderTo` writes through your `std.Io.Writer`, both over the same preprocess, detect, parse, layout, and write path.
 - [Source text](#source-text): `preprocess.run` normalizes line endings and strips frontmatter, directives, and comments, and `detect.detect` maps the cleaned source to a `Kind`.
 - [Text measurement](#text-measurement): `TextMeasurer` measures width through `measureFn`, with Pele's Arial advance tables as the default and no font files.
 - [Scene and SVG](#scene-and-svg): `Scene` holds allocator-free geometry and paint, and `svg.write` serializes it with fixed number formatting and XML escaping.
-- [Diagram types](#diagram-types): `mermaid.diagrams` exposes parse and layout modules for all 33 kinds. Structure and labels follow Mermaid 12.1.0, and pixels are this project's own.
+- [Diagram types](#diagram-types): `mermaid.diagrams` exposes parse and layout modules for all 33 kinds. Layouts, theme, and pixels are this project's own, and some labels and fallback shapes differ from Mermaid 12.1.0.
 - [Developer CLI](#developer-cli): `zig build cli` installs the developer example that reads a file or stdin and writes SVG to stdout or `-o PATH`.
 - [Limits](#limits): the source, output, edge, and per-type bounds, and the Mermaid configuration that is not applied.
 
@@ -91,7 +91,7 @@ const bytes = out.written();
 
 `Options` is a plain value struct passed by copy. It has three fields: `measurer`, `theme`, and `limits`. `Limits` defaults to `max_source_bytes = 50_000`, `max_output_bytes = 4_000_000`, and `max_edges = 5_000`.
 
-`Theme` is a value struct with Mermaid's default palette and spacing defaults. `Theme.show_background` defaults to true and emits a background rectangle. Set it to false to omit the root background rectangle. `Theme.background` still paints cutouts and gaps. `Theme.sceneBackground()` returns the nullable color that layouts put in `Scene.background`. `Theme.font_family` defaults to `"trebuchet ms", verdana, arial, sans-serif`.
+`Theme` is a value struct with Mermaid's default palette and spacing defaults. `Theme.show_background` defaults to true and emits a background rectangle. Set `Theme.show_background` to false to omit the root background rectangle. `Theme.background` still paints cutouts and gaps. `Theme.sceneBackground()` returns the nullable color that layouts put in `Scene.background`. `Theme.font_family` defaults to `"trebuchet ms", verdana, arial, sans-serif`.
 
 ```zig
 var th = mermaid.theme.Theme.default;
@@ -233,7 +233,7 @@ All 33 diagram kinds have a parser and a layout. The corpus test preprocesses, d
 - Charts, maps, and grids: `pie`, `quadrant`, `xychart`, `radar`, `sankey`, `treemap`, `wardley`, `venn`, `packet`.
 - Trees, boards, and syntax: `mindmap`, `treeview`, `kanban`, `cynefin`, `railroad`, `ishikawa`, `info`.
 
-The syntax authority is `mermaid@12.1.0` at commit `21f72f07ea22c0af48a3149c550654e80d8e40cb`. Layout and theme are this project's own. Structure and labels follow Mermaid 12.1.0, and pixels do not. The shared layered layout engine is used by class, state, er, usecase, requirement, and agentflow. Flowchart has its own layered layout, and the other types have type-specific layouts.
+The syntax authority is `mermaid@12.1.0` at commit `21f72f07ea22c0af48a3149c550654e80d8e40cb`. Layouts, theme, and pixels are this project's own. Some labels, fallback shapes, and edge routes differ from Mermaid 12.1.0. The project does not claim pixel or complete label parity across the 33 types. The shared layered layout engine is used by class, state, er, usecase, requirement, and agentflow. Flowchart has its own layered layout, and the other types have type-specific layouts.
 
 ## Use a diagram module
 
@@ -282,11 +282,11 @@ Relationship diagrams check `Options.limits.max_edges` (default 5,000). Flowchar
 
 `preprocess.run` strips YAML frontmatter config, `themeVariables`, and `%%{...}%%` directives. It extracts `title`, `wrap`, `html_labels`, `show_sequence_numbers`, and `mirror_actors`. `renderTo` draws `title` above the diagram and widens the view box to fit it. It sets `<title>` when the diagram has no accessibility title. The four flag fields do not reach layout, so sequence wrapping, numbering, and actor mirroring use the fixed defaults.
 
-Every diagram uses `Options.theme`. Frontmatter config and `themeVariables` are not read. `Options.theme.show_background` controls the root background rectangle.
+Every diagram uses `Options.theme`. Frontmatter config and `themeVariables` are not read. `Options.theme.show_background = false` omits the root background rectangle.
 
 ## Layout and text
 
-Layouts and geometry are this project's own. Structure and labels follow the Mermaid 12.1.0 grammar, and pixels, edge routes, arrowheads, fallback shapes, and text widths differ. `Theme` is a value struct with the default Mermaid palette and spacing. There is no CSS-variable theming. `Theme.sceneBackground()` returns null when `show_background` is false.
+Layouts and geometry are this project's own. Some labels, edge routes, arrowheads, fallback shapes, and text widths differ from Mermaid 12.1.0. The project does not claim pixel or complete label parity across the 33 types. `Theme` is a value struct with the default Mermaid palette and spacing. There is no CSS-variable theming. `Theme.sceneBackground()` returns null when `show_background` is false.
 
 Text is measured by `Options.measurer` and nothing else. The default uses Arial advance tables for printable ASCII and fixed widths for other code points. It does not load font files, shape text, or apply kerning, and it differs from Mermaid's Trebuchet MS widths.
 
@@ -297,7 +297,7 @@ The SVG contains `<text>` labels, not HTML in `foreignObject`. Links (`<a>`), to
 ## Per-type bounds
 
 - `flowchart`: per-subgraph direction is stored and not applied. `click` links, callbacks, and tooltips parse and are not emitted. Several shapes fall back to rectangles.
-- `pie`: charts are full pies. `donutHole`, `textPosition`, and `highlightSlice` are ignored. Empty input, a zero total, and negative values return named errors.
+- `pie`: charts are full pies. `donutHole`, `textPosition`, and `highlightSlice` are ignored. Empty input returns `error.NoSlices`, a zero total returns `error.ZeroTotal`, and a negative value returns `error.NegativeValue`.
 - `packet`: rows are fixed at 32 bits ascending. `bitsPerRow`, `bitOrder`, and `showBits` are ignored. More than 4,096 bits or 128 rows returns `error.TooManyBits`.
 - `wardley`: more than 32 evolution stages returns `error.TooManyStages`. Frontmatter config such as `showGrid` is ignored.
 - `gantt`: dates are UTC only. Missing dates default to the Unix epoch. `todayMarker` is never drawn. The excluded-day loop stops after 200,000 iterations with `error.ExcludeLimit`.

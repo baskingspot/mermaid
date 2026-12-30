@@ -9,7 +9,7 @@ Mermaid diagrams to SVG in Zig, with no browser and no Node.
 
 mermaid parses Mermaid 12.1.0 source and writes deterministic SVG bytes in Zig. All 33 diagram types in the Mermaid 12.1.0 docs corpus render, with this project's own layout and default palette. It needs no browser, no Node, no system font lookup, and no C, so the same input and options always produce the same bytes.
 
-The pipeline is layers you can stop at: `text` measures labels through a function seam, `scene` holds allocator-free geometry and paint, `svg` writes a scene to your writer with no allocator, `preprocess` and `detect` clean and classify the source, and each diagram module parses into an arena-owned model and lays it out into a `Scene`.
+Call `render` for SVG bytes. Each lower layer is public for callers that need one step: `text.TextMeasurer.width` measures a label, `scene.Scene` holds geometry and paint, `svg.write` serializes a scene to a writer, and `preprocess.run` with `detect.detect` returns cleaned source and its `Kind` before layout. To draw a diagram into your own `Scene`, call a module's `renderScene` and add `scene.Item` values before `svg.write`.
 
 ```zig
 const mermaid = @import("mermaid");
@@ -24,7 +24,7 @@ defer gpa.free(bytes);
 - [Source text](https://baskingspot.dev/mermaid/#source-text): `preprocess.run` normalizes line endings and strips frontmatter, directives, and comments, and `detect.detect` maps the cleaned source to one of 33 `Kind` values.
 - [Text measurement](https://baskingspot.dev/mermaid/#text-measurement): `TextMeasurer` measures width through `measureFn`, and the default uses Pele's Arial advance tables with no font files.
 - [Scene and SVG](https://baskingspot.dev/mermaid/#scene-and-svg): `Scene` holds allocator-free geometry and paint, and `svg.write` serializes it with fixed number formatting and XML escaping.
-- [Diagram types](https://baskingspot.dev/mermaid/#diagram-types): `mermaid.diagrams` exposes parse and layout modules for all 33 kinds. Structure and labels follow Mermaid 12.1.0, and pixels are this project's own.
+- [Diagram types](https://baskingspot.dev/mermaid/#diagram-types): `mermaid.diagrams` exposes parse and layout modules for all 33 kinds. Layouts, theme, and pixels are this project's own, and some labels and fallback shapes differ from Mermaid 12.1.0.
 - [Developer CLI](https://baskingspot.dev/mermaid/#developer-cli): `zig build cli` installs the developer example that reads a file or stdin and writes SVG to stdout or `-o PATH`.
 
 Not implemented:
@@ -33,9 +33,8 @@ Not implemented:
 - HTML labels and interactivity: labels are SVG `<text>`, not HTML in `foreignObject`, and links, tooltips, click callbacks, and animation are not emitted.
 - Font files and shaping: `Options.measurer` supplies width measurement, and the default table does no font lookup, shaping, or kerning.
 - Output over `Options.limits.max_output_bytes` (4,000,000 by default): `renderTo` returns `error.OutputTooLong`.
-- Edge caps: relationship diagrams check `Options.limits.max_edges` (5,000 by default). Flowchart and swimlane return `error.EdgeLimitExceeded`. Agentflow, architecture, block, c4, class, cynefin, er, eventmodeling, requirement, sankey, sequence, state, usecase, and wardley return `error.TooManyEdges`.
 - Per-type bounds: packet rejects past 4,096 bits or 128 rows with `error.TooManyBits`, wardley rejects past 32 stages with `error.TooManyStages`, gantt stops the excluded-day loop at 200,000 iterations with `error.ExcludeLimit`, and radar rejects a missing axis with `error.MissingAxis`.
-- Pixel parity with Mermaid: layouts, edge routes, fallback shapes, and default text widths are this project's own. The default measurer uses Arial tables, not Mermaid's Trebuchet MS.
+- Parity with Mermaid: layouts, edge routes, fallback shapes, labels, and default text widths are this project's own. The default measurer uses Arial tables, not Mermaid's Trebuchet MS.
 
 ## Install
 
