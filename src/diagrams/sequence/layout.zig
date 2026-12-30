@@ -90,7 +90,25 @@ const frame_dash: []const f32 = &.{ 2, 2 };
 const divider_dash: []const f32 = &.{ 3, 3 };
 const message_dash: []const f32 = &.{ 3, 3 };
 
+fn exceedsEdgeLimit(stmts: []const model.Stmt, limit: usize, total: *usize) bool {
+    for (stmts) |stmt| switch (stmt) {
+        .message => {
+            if (total.* >= limit) return true;
+            total.* += 1;
+        },
+        .frame => |frame| {
+            if (exceedsEdgeLimit(frame.body, limit, total)) return true;
+        },
+        else => {},
+    };
+    return false;
+}
+
 pub fn layout(arena: Allocator, m: *const model.Model, opts: Options) !scene.Scene {
+    var messages: usize = 0;
+    if (exceedsEdgeLimit(m.stmts, opts.limits.max_edges, &messages)) {
+        return error.TooManyEdges;
+    }
     const th = opts.theme;
     const count = m.actors.len;
 
@@ -2004,7 +2022,7 @@ const Walker = struct {
         return .{
             .view_box = view,
             .items = items,
-            .background = self.th.background,
+            .background = self.th.sceneBackground(),
             .font_family = self.th.font_family,
             .title = self.m.acc_title orelse self.m.title,
             .desc = self.m.acc_descr,

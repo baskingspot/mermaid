@@ -49,6 +49,7 @@ const Options = @import("options.zig").Options;
 const preprocess = @import("preprocess.zig");
 const scene = @import("scene.zig");
 const svg = @import("svg.zig");
+const theme_mod = @import("theme.zig");
 
 /// Forwards to the caller's writer while counting bytes against the output
 /// limit. Unbuffered, so `renderTo` needs no final flush and an overflow is
@@ -142,7 +143,7 @@ pub fn renderTo(
     opts: Options,
 ) !void {
     if (source.len > opts.limits.max_source_bytes) return error.SourceTooLong;
-    const pre = try preprocess.run(arena, source);
+    const pre = try preprocess.runWithLimit(arena, source, opts.limits.max_source_bytes);
     var sc = switch (detect.detect(pre.text)) {
         .diagram => |kind| switch (kind) {
             .agentflow => try agentflow.renderScene(arena, pre.text, opts),
@@ -297,4 +298,94 @@ test "error mapping" {
     try testing.expectError(error.OutputTooLong, render(gpa, "pie\n\"a\" : 1\n", .{
         .limits = .{ .max_output_bytes = 16 },
     }));
+}
+
+test "raising max_source_bytes past the default is honored" {
+    const gpa = testing.allocator;
+    const prefix = "pie\n\"Only\" : 1\n";
+    const padding = 50_000 - prefix.len + 16;
+    const source = try gpa.alloc(u8, prefix.len + padding);
+    defer gpa.free(source);
+    @memcpy(source[0..prefix.len], prefix);
+    @memset(source[prefix.len..], '%');
+    try testing.expectError(error.SourceTooLong, render(gpa, source, .{}));
+
+    const opts: Options = .{ .limits = .{ .max_source_bytes = source.len } };
+    const bytes = try render(gpa, source, opts);
+    defer gpa.free(bytes);
+    try testing.expect(mem.find(u8, bytes, ">Only</text>") != null);
+}
+
+test "theme can omit the root background rectangle" {
+    const gpa = testing.allocator;
+    const source = "pie\n\"Only\" : 1\n";
+    const opaque_svg = try render(gpa, source, .{});
+    defer gpa.free(opaque_svg);
+    try testing.expect(mem.find(u8, opaque_svg, "fill=\"#ffffff\"") != null);
+
+    var th = theme_mod.default;
+    th.show_background = false;
+    const clear_svg = try render(gpa, source, .{ .theme = th });
+    defer gpa.free(clear_svg);
+    try testing.expect(mem.find(u8, clear_svg, "fill=\"#ffffff\"") == null);
+    try testing.expect(mem.find(u8, clear_svg, ">Only</text>") != null);
+}
+
+test "max_edges applies to relationship diagrams" {
+    const gpa = testing.allocator;
+    const cases = [_]struct { source: []const u8, err: anyerror }{
+        .{
+            .source = "flowchart LR\n  A --> B\n",
+            .err = error.EdgeLimitExceeded,
+        },
+        .{
+            .source = "architecture-beta\n  service a(server)[A]\n" ++
+                "  service b(server)[B]\n  a:R -- L:b\n",
+            .err = error.TooManyEdges,
+        },
+        .{ .source = "block\n  A-->B\n", .err = error.TooManyEdges },
+        .{
+            .source = "C4Context\nPerson(a, \"A\")\nSystem(b, \"B\")\n" ++
+                "Rel(a, b, \"x\")\n",
+            .err = error.TooManyEdges,
+        },
+        .{ .source = "classDiagram\n  A --> B\n", .err = error.TooManyEdges },
+        .{
+            .source = "cynefin-beta\n  complex\n    \"A\"\n  complicated\n" ++
+                "    \"B\"\n  complex --> complicated\n",
+            .err = error.TooManyEdges,
+        },
+        .{ .source = "erDiagram\n  A ||--o{ B : has\n", .err = error.TooManyEdges },
+        .{
+            .source = "eventmodeling\ntf 01 ui CartUI\ntf 02 cmd AddItem\n" ++
+                "tf 03 evt ItemAdded\n",
+            .err = error.TooManyEdges,
+        },
+        .{
+            .source = "requirementDiagram\nrequirement test_req {\n" ++
+                "id: 1\ntext: the test text.\nrisk: high\n" ++
+                "verifymethod: test\n}\nelement test_entity {\n" ++
+                "type: simulation\n}\n" ++
+                "test_entity - satisfies -> test_req\n",
+            .err = error.TooManyEdges,
+        },
+        .{ .source = "sankey\nA,B,1\n", .err = error.TooManyEdges },
+        .{ .source = "sequenceDiagram\n  A->>B: hi\n", .err = error.TooManyEdges },
+        .{ .source = "stateDiagram-v2\n  A --> B\n", .err = error.TooManyEdges },
+        .{
+            .source = "usecase-beta\ndirection LR\n" ++
+                "actor Customer(\"Customer\")\n" ++
+                "systemBoundary \"Order system\"\n" ++
+                "  Checkout(\"Place order\")\nend\n" ++
+                "Customer --> Checkout\n",
+            .err = error.TooManyEdges,
+        },
+    };
+    for (cases) |case| {
+        const opts: Options = .{ .limits = .{ .max_edges = 0 } };
+        try testing.expectError(case.err, render(gpa, case.source, opts));
+        const bytes = try render(gpa, case.source, .{});
+        defer gpa.free(bytes);
+        try testing.expectStringStartsWith(bytes, "<svg ");
+    }
 }

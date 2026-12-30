@@ -411,7 +411,7 @@ pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
             .h = vertical.extent[0] + pad * 2.0,
         },
         .items = items,
-        .background = th.background,
+        .background = th.sceneBackground(),
         .font_family = th.font_family,
         .title = null,
         .desc = null,

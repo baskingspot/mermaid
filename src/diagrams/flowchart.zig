@@ -31,6 +31,7 @@ pub const parse = parser.parse;
 /// Lay out a parsed flowchart model into a scene. All scene storage is owned
 /// by `arena` or borrows model strings.
 pub fn layout(arena: Allocator, m: *const Model, opts: Options) !scene.Scene {
+    if (m.edges.len > opts.limits.max_edges) return error.EdgeLimitExceeded;
     return layout_mod.layout(arena, m, opts);
 }
 

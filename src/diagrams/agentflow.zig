@@ -3178,6 +3178,7 @@ fn validateScene(items: []const scene.Item, view_box: Rect) !void {
 
 /// Lay out a parsed agentflow model into an allocator-free scene.
 pub fn layout(arena: Allocator, model: *const Model, opts: Options) !scene.Scene {
+    if (model.edges.len > opts.limits.max_edges) return error.TooManyEdges;
     var w: Work = .{
         .arena = arena,
         .model = model,
@@ -3229,7 +3230,7 @@ pub fn layout(arena: Allocator, model: *const Model, opts: Options) !scene.Scene
     return .{
         .view_box = view_box,
         .items = items,
-        .background = w.theme.background,
+        .background = w.theme.sceneBackground(),
         .font_family = w.theme.font_family,
         .title = model.acc_title,
         .desc = model.acc_description,
@@ -3239,7 +3240,6 @@ pub fn layout(arena: Allocator, model: *const Model, opts: Options) !scene.Scene
 /// Parse preprocessed agentflow text and lay it out in one call.
 pub fn renderScene(arena: Allocator, text: []const u8, opts: Options) !scene.Scene {
     const model = try parse(arena, text);
-    if (model.edges.len > opts.limits.max_edges) return error.TooManyEdges;
     return layout(arena, &model, opts);
 }
 

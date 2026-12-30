@@ -134,3 +134,26 @@ test "svg consumer: every official output parses and paints with pinned svg+font
     try testing.expectEqual(@as(usize, 75), checked);
     print("svg consumer: {d} official files parsed and painted by pinned svg\n", .{checked});
 }
+
+test "svg consumer: transparent custom theme output has no unsupported features" {
+    const gpa = testing.allocator;
+    var th = mermaid.theme.Theme.default;
+    th.show_background = false;
+    th.background = .{ .r = 0x1D, .g = 0x1F, .b = 0x21, .a = 1.0 };
+    th.primary_color = .{ .r = 0x1F, .g = 0x20, .b = 0x20, .a = 1.0 };
+    th.primary_border = .{ .r = 0xCC, .g = 0xCC, .b = 0xCC, .a = 1.0 };
+    th.primary_text = .{ .r = 0xCC, .g = 0xCC, .b = 0xCC, .a = 1.0 };
+    th.line_color = .{ .r = 0xCC, .g = 0xCC, .b = 0xCC, .a = 1.0 };
+    th.text_color = .{ .r = 0xCC, .g = 0xCC, .b = 0xCC, .a = 1.0 };
+
+    const source = "flowchart LR\n  A[Read] --> B[Detect]\n  B --> C[Layout]\n";
+    const rendered = try mermaid.render(gpa, source, .{ .theme = th });
+    defer gpa.free(rendered);
+    try testing.expect(mem.find(u8, rendered, "fill=\"#ffffff\"") == null);
+    try testing.expectStringStartsWith(rendered, "<svg ");
+
+    var document: svg.Document = try .parse(gpa, rendered, .{});
+    defer document.deinit(gpa);
+    try testing.expectEqual(@as(usize, 0), document.unsupported.count());
+    try testing.expect(document.width > 0 and document.height > 0);
+}

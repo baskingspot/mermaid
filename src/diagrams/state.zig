@@ -2352,8 +2352,21 @@ fn drawRegionNotes(
     for (notes) |note| try drawNote(ctx, canvas, note, result, local_index, no_index);
 }
 
+fn exceedsEdgeLimit(m: *const Model, limit: usize) bool {
+    var total: usize = 0;
+    for (m.scopes) |scope| {
+        for (scope.regions) |region| {
+            const count = region.transitions.len;
+            if (count > limit or total > limit - count) return true;
+            total += count;
+        }
+    }
+    return false;
+}
+
 /// Lay out a parsed state model into a scene owned by `arena`.
 pub fn layout(arena: Allocator, m: *const Model, opts: Options) !scene.Scene {
+    if (exceedsEdgeLimit(m, opts.limits.max_edges)) return error.TooManyEdges;
     const th = opts.theme;
     const styles = try arena.alloc(Style, m.states.len);
     for (m.states, 0..) |state, i| styles[i] = try resolveStyle(arena, m, state);
@@ -2378,7 +2391,7 @@ pub fn layout(arena: Allocator, m: *const Model, opts: Options) !scene.Scene {
     return .{
         .view_box = .{ .x = 0, .y = 0, .w = view_w, .h = view_h },
         .items = final_items,
-        .background = th.background,
+        .background = th.sceneBackground(),
         .font_family = th.font_family,
         .title = m.title,
         .desc = m.desc,

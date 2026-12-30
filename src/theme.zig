@@ -23,6 +23,9 @@ fn hex(rgb: u24) Color {
 // ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
 pub const Theme = struct {
     background: Color = hex(0xFFFFFF),
+    /// When false, `Scene.background` is null and the root background
+    /// rectangle is omitted. `background` still paints cutouts and gaps.
+    show_background: bool = true,
     primary_color: Color = hex(0xECECFF),
     primary_border: Color = hex(0x9370DB),
     primary_text: Color = hex(0x333333),
@@ -65,6 +68,10 @@ pub const Theme = struct {
     label_line_height: f32 = 1.5,
 
     pub const default: Theme = .{};
+
+    pub fn sceneBackground(self: Theme) ?Color {
+        return if (self.show_background) self.background else null;
+    }
 };
 
 pub const default: Theme = .{};
@@ -76,6 +83,11 @@ test "default theme values match Mermaid 12.1.0" {
     try testing.expectEqual(@as(u8, 0x93), t.primary_border.r);
     try testing.expectEqual(@as(u8, 0xDB), t.primary_border.b);
     try testing.expectEqual(@as(u8, 0xFF), t.background.r);
+    try testing.expect(t.show_background);
+    try testing.expectEqual(t.background, t.sceneBackground().?);
+    var transparent = t;
+    transparent.show_background = false;
+    try testing.expect(transparent.sceneBackground() == null);
     try testing.expectEqual(@as(u8, 0xDE), t.secondary_color.b);
     try testing.expectEqual(@as(u8, 0x33), t.secondary_border.b);
     try testing.expectEqual(@as(u8, 0xF9), t.tertiary.r);

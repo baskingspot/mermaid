@@ -2596,6 +2596,7 @@ fn drawRelations(
 }
 
 pub fn layout(arena: Allocator, m: *const Model, opts: Options) !scene.Scene {
+    if (m.relations.len > opts.limits.max_edges) return error.TooManyEdges;
     const th = opts.theme;
     const measurer = opts.measurer;
     const styles = try arena.alloc(Style, m.classes.len);
@@ -2663,7 +2664,7 @@ fn finishScene(
     return .{
         .view_box = .{ .x = 0, .y = 0, .w = view_w, .h = view_h },
         .items = final_items,
-        .background = th.background,
+        .background = th.sceneBackground(),
         .font_family = th.font_family,
         .title = title,
         .desc = desc,

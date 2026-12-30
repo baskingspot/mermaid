@@ -2292,7 +2292,7 @@ fn emitScene(w: *Work) !scene.Scene {
     return .{
         .view_box = view_box,
         .items = items,
-        .background = w.theme.background,
+        .background = w.theme.sceneBackground(),
         .font_family = w.theme.font_family,
         .title = w.model.acc_title,
         .desc = w.model.acc_description,

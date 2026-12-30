@@ -829,7 +829,7 @@ pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
     return .{
         .view_box = .{ .x = 0, .y = 0, .w = width, .h = height },
         .items = items,
-        .background = th.background,
+        .background = th.sceneBackground(),
         .font_family = th.font_family,
         .title = model.acc_title orelse model.title,
         .desc = model.acc_descr,
@@ -854,7 +854,7 @@ fn layoutEmpty(
     return .{
         .view_box = .{ .x = 0, .y = 0, .w = width, .h = height },
         .items = items,
-        .background = th.background,
+        .background = th.sceneBackground(),
         .font_family = th.font_family,
         .title = model.acc_title orelse model.title,
         .desc = model.acc_descr,

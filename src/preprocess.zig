@@ -62,7 +62,13 @@ const Flags = struct {
 /// Preprocess `source` (Mermaid 12.1.0 pipeline). Errors: `SourceTooLong`,
 /// `InvalidFrontMatter`, `OutOfMemory`.
 pub fn run(arena: Allocator, source: []const u8) !Result {
-    if (source.len > max_source_len) return error.SourceTooLong;
+    return runWithLimit(arena, source, max_source_len);
+}
+
+/// Preprocess `source` with a caller-supplied byte cap. `renderTo` passes
+/// `Options.limits.max_source_bytes` here so raising that limit works.
+pub fn runWithLimit(arena: Allocator, source: []const u8, max_len: usize) !Result {
+    if (source.len > max_len) return error.SourceTooLong;
     if (isClean(source)) return .{
         .text = source,
         .with_comments = source,

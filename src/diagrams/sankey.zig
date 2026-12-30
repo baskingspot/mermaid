@@ -356,6 +356,7 @@ const Bands = struct {
 };
 
 pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
+    if (model.links.len > opts.limits.max_edges) return error.TooManyEdges;
     const graph = try buildGraph(arena, model);
     const columns = try assignColumns(arena, model, graph);
     const vertical = try placeVertical(arena, graph, columns);
@@ -1136,7 +1137,7 @@ fn buildScene(
             .h = try toF32(bounds.outer_h),
         },
         .items = items,
-        .background = th.background,
+        .background = th.sceneBackground(),
         .font_family = th.font_family,
         .title = model.acc_title orelse model.title,
         .desc = model.acc_descr,

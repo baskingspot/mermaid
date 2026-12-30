@@ -988,6 +988,7 @@ fn appendTransitionLabels(
 }
 
 pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
+    if (model.transitions.len > opts.limits.max_edges) return error.TooManyEdges;
     const th = opts.theme;
     const m = metricsFor(opts);
     const blocks = try buildBlocks(arena, model, opts, m);
@@ -1013,7 +1014,7 @@ pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
     return .{
         .view_box = view,
         .items = slice,
-        .background = th.background,
+        .background = th.sceneBackground(),
         .font_family = th.font_family,
         .title = model.acc_title orelse model.title,
         .desc = model.acc_descr,

@@ -974,7 +974,7 @@ pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
     return .{
         .view_box = .{ .x = 0, .y = 0, .w = l.width, .h = l.height },
         .items = l.items.items,
-        .background = opts.theme.background,
+        .background = opts.theme.sceneBackground(),
         .font_family = opts.theme.font_family,
         .title = model.acc_title orelse model.title,
         .desc = model.acc_descr,

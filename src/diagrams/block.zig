@@ -52,7 +52,7 @@ const theme_mod = @import("../theme.zig");
 const max_columns: u32 = 10_000;
 const max_span: u32 = 1_000;
 const max_blocks: usize = 20_000;
-const max_edges: usize = 5_000;
+const default_max_edges: usize = 5_000;
 
 // Layout metrics in CSS pixels, tuned against Mermaid's block spacing.
 const cell_gap: f32 = 12;
@@ -276,9 +276,10 @@ const Parser = struct {
     pending_classes: std.ArrayList(PendingClass) = .empty,
     open: std.ArrayList(u32) = .empty,
     next_anon: u32 = 1,
+    max_edges: usize = default_max_edges,
 
-    fn run(arena: Allocator, text: []const u8) !Model {
-        var p: Parser = .{ .arena = arena, .src = text };
+    fn run(arena: Allocator, text: []const u8, max_edges: usize) !Model {
+        var p: Parser = .{ .arena = arena, .src = text, .max_edges = max_edges };
         try p.blocks.append(arena, .{
             .id = "root",
             .label = "",
@@ -692,7 +693,7 @@ const Parser = struct {
     }
 
     fn addEdge(self: *Parser, start: u32, end: u32, label: []const u8, info: LinkInfo) !void {
-        if (self.edges.items.len >= max_edges) return error.TooManyEdges;
+        if (self.edges.items.len >= self.max_edges) return error.TooManyEdges;
         try self.edges.append(self.arena, .{
             .start = start,
             .end = end,
@@ -1126,7 +1127,11 @@ const Parser = struct {
 
 /// Parses preprocessed block text into an arena-owned `Model`.
 pub fn parse(arena: Allocator, text: []const u8) !Model {
-    return Parser.run(arena, text);
+    return Parser.run(arena, text, default_max_edges);
+}
+
+fn parseWithLimit(arena: Allocator, text: []const u8, max_edges: usize) !Model {
+    return Parser.run(arena, text, max_edges);
 }
 
 // Layout --------------------------------------------------------------------
@@ -1192,13 +1197,14 @@ const LabelLayout = struct {
 
 /// Parses and lays out a block diagram: `parse` then `layout`.
 pub fn renderScene(arena: Allocator, text: []const u8, opts: Options) !scene.Scene {
-    const model = try parse(arena, text);
+    const model = try parseWithLimit(arena, text, opts.limits.max_edges);
     return layout(arena, model, opts);
 }
 
 /// Lays out a parsed block model into an allocator-free `scene.Scene`.
 pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
     if (model.blocks.len == 0) return error.InvalidModel;
+    if (model.edges.len > opts.limits.max_edges) return error.TooManyEdges;
     const th = opts.theme;
     const views = try buildViews(arena, model, opts);
     try measureViews(arena, views, model.blocks);
@@ -2057,7 +2063,7 @@ fn emitScene(
     return .{
         .view_box = .{ .x = 0, .y = 0, .w = width, .h = height },
         .items = items.items,
-        .background = th.background,
+        .background = th.sceneBackground(),
         .font_family = th.font_family,
         .title = null,
         .desc = null,

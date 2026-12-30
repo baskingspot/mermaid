@@ -785,6 +785,7 @@ fn measureGrid(arena: Allocator, model: Model, opts: Options) !Grid {
 }
 
 pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
+    if (model.relations.len > opts.limits.max_edges) return error.TooManyEdges;
     const th = opts.theme;
     const pad = th.diagram_padding;
     const frames = model.frames;
@@ -959,7 +960,7 @@ pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
     return .{
         .view_box = .{ .x = 0, .y = 0, .w = total_w, .h = total_h },
         .items = items,
-        .background = th.background,
+        .background = th.sceneBackground(),
         .font_family = th.font_family,
         .title = model.acc_title orelse model.title,
         .desc = model.acc_descr,

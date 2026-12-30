@@ -1516,7 +1516,7 @@ const Canvas = struct {
                 .h = @max(y1 - y0, 1.0),
             },
             .items = try self.items.toOwnedSlice(self.arena),
-            .background = th.background,
+            .background = th.sceneBackground(),
             .font_family = th.font_family,
             .title = model.acc_title orelse model.title,
             .desc = model.acc_descr,

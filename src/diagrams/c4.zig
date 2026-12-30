@@ -1286,6 +1286,7 @@ const Layouter = struct {
 };
 
 pub fn layout(arena: Allocator, model: *const Model, opts: Options) !scene.Scene {
+    if (model.rels.len > opts.limits.max_edges) return error.TooManyEdges;
     var l: Layouter = .{ .arena = arena, .m = model, .opts = opts, .th = opts.theme };
     try measureAll(&l);
     try layoutHierarchy(&l);
@@ -2329,7 +2330,7 @@ fn emit(l: *Layouter) !scene.Scene {
     return .{
         .view_box = .{ .x = 0, .y = 0, .w = width, .h = height },
         .items = try items.toOwnedSlice(l.arena),
-        .background = th.background,
+        .background = th.sceneBackground(),
         .font_family = th.font_family,
         .title = l.m.acc_title orelse l.m.title,
         .desc = l.m.acc_descr,

@@ -1275,7 +1275,7 @@ fn emitScene(
     return .{
         .view_box = .{ .x = 0, .y = 0, .w = frame.width, .h = frame.height },
         .items = items,
-        .background = th.background,
+        .background = th.sceneBackground(),
         .font_family = th.font_family,
         .title = model.title,
         .desc = null,

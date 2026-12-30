@@ -970,7 +970,7 @@ fn layoutLr(
     return .{
         .view_box = .{ .x = 0, .y = 0, .w = total_w, .h = total_h },
         .items = items,
-        .background = th.background,
+        .background = th.sceneBackground(),
         .font_family = th.font_family,
         .title = model.acc_title orelse model.title,
         .desc = model.acc_descr,
@@ -1239,7 +1239,7 @@ fn layoutTd(
     return .{
         .view_box = .{ .x = 0, .y = 0, .w = total_w, .h = total_h },
         .items = items,
-        .background = th.background,
+        .background = th.sceneBackground(),
         .font_family = th.font_family,
         .title = model.acc_title orelse model.title,
         .desc = model.acc_descr,
