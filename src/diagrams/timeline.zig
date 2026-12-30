@@ -803,7 +803,7 @@ fn layoutLr(
     else
         axis_y + tail;
 
-    var title_label: Label = .empty;
+    var title_label: Label = .{};
     if (model.title) |title| {
         const spec: TextStyle = .{
             .size = t_size,
@@ -1075,7 +1075,7 @@ fn layoutTd(
     const spine_bottom: f32 = if (has_rows) spine_last + tail + arrow_len else 0;
     const body_h = @max(rows_bottom, spine_bottom);
 
-    var title_label: Label = .empty;
+    var title_label: Label = .{};
     if (model.title) |title| {
         const spec: TextStyle = .{
             .size = t_size,

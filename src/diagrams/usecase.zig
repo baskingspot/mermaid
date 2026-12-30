@@ -539,14 +539,12 @@ const Parser = struct {
         }
         const id = try self.arena.print("note-{d}", .{self.note_counter});
         self.note_counter += 1;
-        try self.entities.append(self.arena, .{
-            .id = id,
-            .label = label,
-            .label_type = label_type,
-            .kind = .note,
-            .note_target = target,
-            .explicit = true,
-        });
+        var entity: Entity = .init(id, label);
+        entity.label_type = label_type;
+        entity.kind = .note;
+        entity.note_target = target;
+        entity.explicit = true;
+        try self.entities.append(self.arena, entity);
     }
 
     fn jsonStatement(self: *Parser, rest: []const u8) !void {
@@ -573,15 +571,12 @@ const Parser = struct {
         }
         skipWs(rest, &pos);
         if (pos != rest.len) return error.InvalidSyntax;
-        try self.entities.append(self.arena, .{
-            .id = id,
-            .label = id,
-            .label_type = .text,
-            .kind = .json,
-            .json_rows = rows,
-            .classes = classes,
-            .explicit = true,
-        });
+        var entity: Entity = .init(id, id);
+        entity.kind = .json;
+        entity.json_rows = rows;
+        entity.classes = classes;
+        entity.explicit = true;
+        try self.entities.append(self.arena, entity);
     }
 
     fn classDef(self: *Parser, rest: []const u8) !void {
@@ -716,14 +711,10 @@ const Parser = struct {
             }
             return;
         }
-        try self.entities.append(self.arena, .{
-            .id = ep.id,
-            .label = ep.label,
-            .label_type = ep.label_type,
-            .kind = .usecase,
-            .shape = ep.shape orelse .ellipse,
-            .explicit = false,
-        });
+        var entity: Entity = .init(ep.id, ep.label);
+        entity.label_type = ep.label_type;
+        entity.shape = ep.shape orelse .ellipse;
+        try self.entities.append(self.arena, entity);
     }
 
     fn declareEndpoint(
@@ -749,16 +740,14 @@ const Parser = struct {
             try applyEntityMetadata(entity, ep.metadata);
         } else {
             index = self.entities.items.len;
-            try self.entities.append(self.arena, .{
-                .id = ep.id,
-                .label = ep.label,
-                .label_type = ep.label_type,
-                .kind = kind,
-                .shape = ep.shape orelse .ellipse,
-                .stereotype = ep.stereotype,
-                .classes = ep.classes,
-                .explicit = true,
-            });
+            var entity: Entity = .init(ep.id, ep.label);
+            entity.label_type = ep.label_type;
+            entity.kind = kind;
+            entity.shape = ep.shape orelse .ellipse;
+            entity.stereotype = ep.stereotype;
+            entity.classes = ep.classes;
+            entity.explicit = true;
+            try self.entities.append(self.arena, entity);
             try applyEntityMetadata(&self.entities.items[index], ep.metadata);
         }
         if (parent_boundary) |boundary_index| {

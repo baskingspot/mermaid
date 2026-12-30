@@ -522,7 +522,8 @@ const Parser = struct {
     }
 
     fn addRel(self: *Parser, kind: RelKind, call: Call) !void {
-        var rel: Rel = .{ .from = "", .to = "", .kind = kind };
+        var rel: Rel = .init("", "");
+        rel.kind = kind;
         const attrs = if (kind == .rel_index) dropFirst(call.attrs) else call.attrs;
         for (attrs, 0..) |attr, index| {
             switch (attr) {

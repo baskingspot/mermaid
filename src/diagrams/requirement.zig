@@ -342,7 +342,8 @@ const Parser = struct {
 
     fn elementBlock(self: *Parser, rest: []const u8, lines: *LineIter) !void {
         const header = try parseBlockHeader(self.arena, rest);
-        var element: Element = .{ .name = header.name, .classes = header.classes };
+        var element: Element = .init(header.name);
+        element.classes = header.classes;
         while (lines.next()) |raw| {
             const line = mem.trim(u8, raw, " \t\r");
             if (line.len == 0 or isComment(line)) continue;

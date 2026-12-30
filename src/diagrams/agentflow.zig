@@ -851,7 +851,7 @@ const Parser = struct {
             try self.b.classes.items[idx].styles.append(self.arena, style_raw);
             return;
         }
-        var def: ClassDef = .{ .id = id };
+        var def: ClassDef = .init(id);
         try def.styles.append(self.arena, style_raw);
         try self.b.classes.append(self.arena, def);
         try self.b.class_index.put(self.arena, id, @intCast(self.b.classes.items.len - 1));

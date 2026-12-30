@@ -956,16 +956,12 @@ const Parser = struct {
         var nodes: std.ArrayList(Node) = .empty;
         for (self.anchors.items) |anchor| try addNode(self.arena, &nodes, anchor);
         for (self.components.items) |decl| {
-            try addNode(self.arena, &nodes, .{
-                .id = decl.name,
-                .label = decl.name,
-                .visibility = decl.visibility,
-                .evolution = decl.evolution,
-                .kind = .component,
-                .label_offset = decl.label_offset,
-                .inertia = decl.inertia,
-                .strategy = decl.strategy,
-            });
+            var node: Node = .init(decl.name, decl.name, decl.visibility, decl.evolution);
+            node.kind = .component;
+            node.label_offset = decl.label_offset;
+            node.inertia = decl.inertia;
+            node.strategy = decl.strategy;
+            try addNode(self.arena, &nodes, node);
         }
         var pipelines: std.ArrayList(Pipeline) = .empty;
         for (self.pipelines.items) |decl| {
@@ -979,14 +975,10 @@ const Parser = struct {
             for (decl.components, 0..) |component, index| {
                 const id = try self.arena.print("{s}_{s}", .{ parent_key, component.name });
                 component_ids[index] = id;
-                try addNode(self.arena, &nodes, .{
-                    .id = id,
-                    .label = component.name,
-                    .visibility = parent_visibility,
-                    .evolution = component.evolution,
-                    .kind = .pipeline_component,
-                    .label_offset = component.label_offset,
-                });
+                var node: Node = .init(id, component.name, parent_visibility, component.evolution);
+                node.kind = .pipeline_component;
+                node.label_offset = component.label_offset;
+                try addNode(self.arena, &nodes, node);
             }
             try pipelines.append(self.arena, .{
                 .parent_id = parent_key,

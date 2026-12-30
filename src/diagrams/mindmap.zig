@@ -1134,8 +1134,10 @@ test "malformed input returns clean errors" {
         error.InvalidSyntax,
         parse(arena, "mindmap\n    root\n    ::icon(no\n"),
     );
+    var bad_node: Node = .init("root", "root");
+    bad_node.parent = 0;
     try testing.expectError(error.InvalidModel, layout(arena, .{
-        .nodes = &.{.{ .node_id = "root", .text = "root", .parent = 0 }},
+        .nodes = &.{bad_node},
     }, .{}));
 }
 

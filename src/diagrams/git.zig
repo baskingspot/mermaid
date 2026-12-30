@@ -688,6 +688,10 @@ const ParseState = struct {
             .kind = custom_type orelse .normal,
             .custom_type = null,
             .has_custom_id = id.len > 0,
+            .branch = 0,
+            .seq = 0,
+            .parents = .{ no_parent, no_parent },
+            .parent_count = 0,
         });
     }
 
@@ -808,6 +812,8 @@ const ParseState = struct {
             .kind = .merge,
             .custom_type = custom_type,
             .has_custom_id = id.len > 0,
+            .branch = 0,
+            .seq = 0,
             .parents = parents,
             .parent_count = 2,
         });
@@ -886,6 +892,8 @@ const ParseState = struct {
             .kind = .cherry_pick,
             .custom_type = null,
             .has_custom_id = false,
+            .branch = 0,
+            .seq = 0,
             .parents = parents,
             .parent_count = 2,
         });
