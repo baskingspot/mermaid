@@ -63,7 +63,7 @@ Then import it as `const mermaid = @import("mermaid");`. mermaid builds with Zig
 just ci
 ```
 
-Direnv loads the dev shell from `.envrc`, which provides Zig 0.17.1, `ziglint`, `resvg`, the pinned DejaVu font in `MERMAID_TEST_FONT`, and the site tools. `just` lists the recipes, and `just ci` runs what CI runs: `just test`, `just bench-smoke`, `just lint`, `just doc-examples`, and `just doc`. `just test` runs the unit tests and the corpus suite. `just bench` runs the testingx benchmark suite in ReleaseFast. `just svg-consumer` runs the separate pinned `baskingspot/svg` and DejaVu consumer check. `just cli` installs the developer CLI to `zig-out/bin/mermaid`, and `just render diagram.mmd -o out.svg` runs it.
+Direnv loads the dev shell from `.envrc`, which provides Zig 0.17.1, `ziglint`, `resvg`, the pinned DejaVu font in `MERMAID_TEST_FONT`, and the site tools. `just` lists the recipes, and `just ci` runs what CI runs: `just test`, `just bench-smoke`, `just lint`, `just doc-examples`, `just doc`, and `just svg-consumer`. `just test` runs the unit tests and the corpus suite. `just bench` runs the testingx benchmark suite in ReleaseFast. `just svg-consumer` runs the pinned `baskingspot/svg` and DejaVu consumer check. `just cli` installs the developer CLI to `zig-out/bin/mermaid`, and `just render diagram.mmd -o out.svg` runs it.
 
 ## License
 

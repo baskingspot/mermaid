@@ -97,8 +97,9 @@ pub fn build(b: *std.Build) void {
     const run_step = b.step("run", "Run the mermaid CLI");
     run_step.dependOn(&run_cmd.step);
 
-    // Separate consumer check for the incubating svg+font packages. It is
-    // opt-in so the default test and CI gates stay independent of them.
+    // Separate consumer check for the released svg+font packages. The option
+    // keeps the extra packages out of a default `zig build test`; `just ci`
+    // enables it explicitly.
     const svg_consumer_step = b.step(
         "svg-consumer",
         "Run the pinned baskingspot/svg + DejaVu consumer check",

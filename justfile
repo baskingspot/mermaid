@@ -12,7 +12,7 @@ default:
 test:
     zig build test --summary all
 
-[doc("Run the separate pinned baskingspot/svg + DejaVu consumer check; not part of ci while svg and font are incubating")]
+[doc("Run the pinned baskingspot/svg + DejaVu consumer check (also part of ci)")]
 [group("test")]
 svg-consumer:
     zig build svg-consumer -Dsvg-consumer=true --summary all
@@ -83,6 +83,6 @@ api:
 doc-deploy: doc
     wrangler deploy
 
-[doc("Everything CI runs: the unit tests, benchmark smoke, lint, the guide examples, and the site build")]
+[doc("Everything CI runs: unit tests, benchmark smoke, lint, the guide examples, the site build, and the svg consumer check")]
 [group("ci")]
-ci: test bench-smoke lint doc-examples doc
+ci: test bench-smoke lint doc-examples doc svg-consumer

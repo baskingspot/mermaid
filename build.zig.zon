@@ -44,11 +44,11 @@
             .hash = "testingx-0.7.0-ib95-4v2AwAmagq2tdbOY0n26AVoHg3I8o-B04Dgstum",
             .lazy = true,
         },
-        // Separate svg+font consumer check; incubating, so never fetched by a
-        // consumer and only built with -Dsvg-consumer=true.
+        // Separate svg+font consumer check. Never fetched by a consumer; only
+        // built with -Dsvg-consumer=true, which `just ci` runs.
         .svg = .{
-            .url = "git+https://github.com/baskingspot/svg#879bd851e575e6f930d345a819dc49d47b34aa05",
-            .hash = "svg-0.0.0-gzxFE32ICgCj_fMEOrRgUjcpomsZEP-IH3OVIK3evgxM",
+            .url = "https://baskingspot.dev/svg/v0.1.0.tar.gz",
+            .hash = "svg-0.1.0-gzxFE_uwCgB_t2-VK1RWza8OiuTqTMGTcbxmIxTnTx-a",
             .lazy = true,
         },
     },

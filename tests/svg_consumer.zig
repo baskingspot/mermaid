@@ -1,10 +1,10 @@
-//! Separate consumer check for the pinned baskingspot/svg renderer and font.
+//! Consumer check for the pinned baskingspot/svg renderer and font.
 //!
-//! This is deliberately not part of `just ci`: svg, font, and text are still
-//! incubating releases. The check pins the svg commit in build.zig.zon and
-//! proves mermaid's emitted SVG parses without unsupported features and draws
-//! ink through svg's caller-font path with the same controlled DejaVu face
-//! the resvg oracle uses.
+//! This runs in `just ci` against the released svg, raster, text, and font
+//! packages. The check pins the svg release in build.zig.zon and proves
+//! mermaid's emitted SVG parses without unsupported features and draws ink
+//! through svg's caller-font path with the same controlled DejaVu face the
+//! resvg oracle uses.
 
 const std = @import("std");
 const print = std.debug.print;

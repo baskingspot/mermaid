@@ -237,10 +237,10 @@ only; a font-file backend can be a later optional module.
   `<text>` and `foreignObject` labels, skipping Mermaid's random generated git
   commit ids), then rasterizes every output with the
   pinned `resvg` and the dev-shell DejaVu face (`MERMAID_TEST_FONT`) and checks
-  the PNG header and view-box aspect ratio. The separate, opt-in
-  `just svg-consumer` check (`-Dsvg-consumer=true`) parses and paints our SVG
-  with the pinned incubating `baskingspot/svg` + font packages; it is kept
-  out of `just ci` so those releases do not gate this repo. `corpus/official/`
+  the PNG header and view-box aspect ratio. The `just svg-consumer` check
+  (`-Dsvg-consumer=true`) parses and paints our SVG with the pinned released
+  `baskingspot/svg`, `raster`, `text`, and `font` packages; `just ci` runs it.
+  `corpus/official/`
   files are references, not byte targets; `just cli`/`just render` still let
   you inspect single diagrams in a browser or with resvg.
 
@@ -253,9 +253,6 @@ the syntax spec. Mermaid's 12.1.0 grammars and specs are.
 
 ## Not in place yet
 
-- No logos or docs site; the repo is incubating and the audit skips it. The
-  README still uses the pre-graduation layout, and the docs site, brand
-  assets, and site registration are separate work.
 - No corpus sync script; `corpus/README.md` lists the steps. Add one if
   refreshes become routine.
 - The visual suite compares labels and rasterization, not pixels, because
