@@ -1,0 +1,16 @@
+.{
+    .name = .mermaid_guide,
+    .version = "0.0.0",
+    .fingerprint = 0x7c1e9a4b3d5f2086,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .mermaid = .{
+            .path = "../..",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "root.zig",
+    },
+}
