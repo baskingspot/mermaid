@@ -65,6 +65,8 @@
         "build.zig.zon",
         "src",
         "LICENSE",
+        "THIRD_PARTY.md",
+        "corpus/LICENSES",
         "README.md",
     },
 }
