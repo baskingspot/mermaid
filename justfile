@@ -1,6 +1,8 @@
 # mermaid: Mermaid diagrams to SVG in Zig, with no browser and no Node. `just --list` shows the recipes.
 # AGENTS.md holds the working conventions.
 
+markdown := "README.md AGENTS.md CHANGELOG.md THIRD_PARTY.md corpus/README.md corpus/manifest.json docs/slop docs/content docs/config.toml .github"
+
 [private]
 default:
     @just --list
@@ -39,10 +41,10 @@ render *ARGS:
 [group("lint")]
 lint:
     ziglint
-    baskingspot-lint src
-    ziglint fmt --check src bench tests build.zig build.zig.zon
+    baskingspot-lint src docs/examples
+    ziglint fmt --check src docs/examples bench tests build.zig build.zig.zon
     nix fmt -- --ci
-    oxfmt --check README.md AGENTS.md CHANGELOG.md THIRD_PARTY.md corpus/README.md corpus/manifest.json docs/slop .github
+    oxfmt --check {{ markdown }}
     actionlint
     zizmor .
     just --fmt --check
@@ -50,11 +52,37 @@ lint:
 [doc("Format everything lint checks")]
 [group("lint")]
 fmt:
-    ziglint fmt src bench tests build.zig build.zig.zon
+    ziglint fmt src docs/examples bench tests build.zig build.zig.zon
     nix fmt
-    oxfmt README.md AGENTS.md CHANGELOG.md THIRD_PARTY.md corpus/README.md corpus/manifest.json docs/slop .github
+    oxfmt {{ markdown }}
     just --fmt
 
-[doc("Everything CI runs")]
+[doc("Compile and run the guide examples as a separate consumer of the package")]
+[group("docs")]
+doc-examples:
+    cd docs/examples && zig build test --summary all
+
+[doc("Build the site into zig-out/site/mermaid/: the guide (Zola, from docs/) and the API reference (docgen JSON, rendered by the theme's api.html) under api/. The router in baskingspot/site serves /mermaid/... from it")]
+[group("docs")]
+doc: api
+    baskingspot-docs build mermaid
+
+[doc("Edit the guide with live reload (http://127.0.0.1:1111), API reference included")]
+[group("docs")]
+guide: api
+    baskingspot-docs serve mermaid
+
+# The API reference data. docgen comes from the baskingspot flake's docs shell,
+# so this is not a Zig build dependency.
+[private]
+api:
+    docgen --root src/root.zig --title mermaid --repo-url https://github.com/baskingspot/mermaid --rev main --format json --out docs/data
+
+[doc("Deploy the rendered docs to Cloudflare as an assets-only Worker (config in wrangler.jsonc). Needs CLOUDFLARE_API_TOKEN in the environment, plus CLOUDFLARE_ACCOUNT_ID if the token can see more than one account")]
+[group("docs")]
+doc-deploy: doc
+    wrangler deploy
+
+[doc("Everything CI runs: the unit tests, benchmark smoke, lint, the guide examples, and the site build")]
 [group("ci")]
-ci: test bench-smoke lint
+ci: test bench-smoke lint doc-examples doc
