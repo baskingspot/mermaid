@@ -16,6 +16,7 @@
 //! the model, scene, or SVG bytes are in use.
 
 const std = @import("std");
+const Io = std.Io;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
@@ -45,31 +46,59 @@ pub const Transition = struct {
 };
 
 pub const Note = struct {
-    target: ?u32 = null,
-    side: Side = .right,
+    target: ?u32,
+    side: Side,
     text: []const u8,
+    pub fn init(text: []const u8) Note {
+        return .{
+            .text = text,
+            .target = null,
+            .side = .right,
+        };
+    }
 };
 
 pub const Region = struct {
-    states: []const u32 = &.{},
-    transitions: []const Transition = &.{},
-    notes: []const Note = &.{},
+    states: []const u32,
+    transitions: []const Transition,
+    notes: []const Note,
+    pub const empty: Region = .{
+        .states = &.{},
+        .transitions = &.{},
+        .notes = &.{},
+    };
 };
 
 pub const StateInfo = struct {
     id: []const u8,
     label: []const u8,
-    kind: StateKind = .normal,
-    parent: ?u32 = null,
-    scope: ?u32 = null,
-    css: []const []const u8 = &.{},
-    styles: []const []const u8 = &.{},
+    kind: StateKind,
+    parent: ?u32,
+    scope: ?u32,
+    css: []const []const u8,
+    styles: []const []const u8,
+    pub fn init(id: []const u8, label: []const u8) StateInfo {
+        return .{
+            .id = id,
+            .label = label,
+            .kind = .normal,
+            .parent = null,
+            .scope = null,
+            .css = &.{},
+            .styles = &.{},
+        };
+    }
 };
 
 pub const Scope = struct {
-    parent_state: ?u32 = null,
-    direction: Direction = .TB,
-    regions: []const Region = &.{},
+    parent_state: ?u32,
+    direction: Direction,
+    regions: []const Region,
+    pub const empty: Scope = .{
+        .parent_state = null,
+        .direction = .TB,
+        .regions = &.{},
+    };
 };
 
 pub const ClassDef = struct {
@@ -78,11 +107,18 @@ pub const ClassDef = struct {
 };
 
 pub const Model = struct {
-    states: []const StateInfo = &.{},
-    scopes: []const Scope = &.{},
-    class_defs: []const ClassDef = &.{},
-    title: ?[]const u8 = null,
-    desc: ?[]const u8 = null,
+    states: []const StateInfo,
+    scopes: []const Scope,
+    class_defs: []const ClassDef,
+    title: ?[]const u8,
+    desc: ?[]const u8,
+    pub const empty: Model = .{
+        .states = &.{},
+        .scopes = &.{},
+        .class_defs = &.{},
+        .title = null,
+        .desc = null,
+    };
 };
 
 // ---------------------------------------------------------------------------
@@ -102,38 +138,38 @@ const Style = struct {
 };
 
 const named_colors: std.StaticStringMap(Color) = .initComptime(.{
-    .{ "red", Color{ .r = 0xFF, .g = 0x00, .b = 0x00 } },
-    .{ "black", Color{ .r = 0x00, .g = 0x00, .b = 0x00 } },
-    .{ "white", Color{ .r = 0xFF, .g = 0xFF, .b = 0xFF } },
-    .{ "blue", Color{ .r = 0x00, .g = 0x80, .b = 0xFF } },
-    .{ "green", Color{ .r = 0x00, .g = 0x80, .b = 0x00 } },
-    .{ "lime", Color{ .r = 0x00, .g = 0xFF, .b = 0x00 } },
-    .{ "yellow", Color{ .r = 0xFF, .g = 0xFF, .b = 0x00 } },
-    .{ "orange", Color{ .r = 0xFF, .g = 0xA5, .b = 0x00 } },
-    .{ "purple", Color{ .r = 0x80, .g = 0x00, .b = 0x80 } },
-    .{ "pink", Color{ .r = 0xFF, .g = 0xC0, .b = 0xCB } },
-    .{ "gray", Color{ .r = 0x80, .g = 0x80, .b = 0x80 } },
-    .{ "grey", Color{ .r = 0x80, .g = 0x80, .b = 0x80 } },
-    .{ "silver", Color{ .r = 0xC0, .g = 0xC0, .b = 0xC0 } },
-    .{ "cyan", Color{ .r = 0x00, .g = 0xFF, .b = 0xFF } },
-    .{ "aqua", Color{ .r = 0x00, .g = 0xFF, .b = 0xFF } },
-    .{ "magenta", Color{ .r = 0xFF, .g = 0x00, .b = 0xFF } },
-    .{ "fuchsia", Color{ .r = 0xFF, .g = 0x00, .b = 0xFF } },
-    .{ "navy", Color{ .r = 0x00, .g = 0x00, .b = 0x80 } },
-    .{ "teal", Color{ .r = 0x00, .g = 0x80, .b = 0x80 } },
-    .{ "maroon", Color{ .r = 0x80, .g = 0x00, .b = 0x00 } },
-    .{ "olive", Color{ .r = 0x80, .g = 0x80, .b = 0x00 } },
-    .{ "brown", Color{ .r = 0xA5, .g = 0x2A, .b = 0x2A } },
-    .{ "gold", Color{ .r = 0xFF, .g = 0xD7, .b = 0x00 } },
-    .{ "indigo", Color{ .r = 0x4B, .g = 0x00, .b = 0x82 } },
-    .{ "violet", Color{ .r = 0xEE, .g = 0x82, .b = 0xEE } },
-    .{ "coral", Color{ .r = 0xFF, .g = 0x7F, .b = 0x50 } },
-    .{ "salmon", Color{ .r = 0xFA, .g = 0x80, .b = 0x72 } },
-    .{ "darkred", Color{ .r = 0x8B, .g = 0x00, .b = 0x00 } },
-    .{ "darkblue", Color{ .r = 0x00, .g = 0x00, .b = 0x8B } },
-    .{ "darkgreen", Color{ .r = 0x00, .g = 0x64, .b = 0x00 } },
-    .{ "lightblue", Color{ .r = 0xAD, .g = 0xD8, .b = 0xE6 } },
-    .{ "lightgreen", Color{ .r = 0x90, .g = 0xEE, .b = 0x90 } },
+    .{ "red", Color{ .r = 0xFF, .g = 0x00, .b = 0x00, .a = 1.0 } },
+    .{ "black", Color{ .r = 0x00, .g = 0x00, .b = 0x00, .a = 1.0 } },
+    .{ "white", Color{ .r = 0xFF, .g = 0xFF, .b = 0xFF, .a = 1.0 } },
+    .{ "blue", Color{ .r = 0x00, .g = 0x80, .b = 0xFF, .a = 1.0 } },
+    .{ "green", Color{ .r = 0x00, .g = 0x80, .b = 0x00, .a = 1.0 } },
+    .{ "lime", Color{ .r = 0x00, .g = 0xFF, .b = 0x00, .a = 1.0 } },
+    .{ "yellow", Color{ .r = 0xFF, .g = 0xFF, .b = 0x00, .a = 1.0 } },
+    .{ "orange", Color{ .r = 0xFF, .g = 0xA5, .b = 0x00, .a = 1.0 } },
+    .{ "purple", Color{ .r = 0x80, .g = 0x00, .b = 0x80, .a = 1.0 } },
+    .{ "pink", Color{ .r = 0xFF, .g = 0xC0, .b = 0xCB, .a = 1.0 } },
+    .{ "gray", Color{ .r = 0x80, .g = 0x80, .b = 0x80, .a = 1.0 } },
+    .{ "grey", Color{ .r = 0x80, .g = 0x80, .b = 0x80, .a = 1.0 } },
+    .{ "silver", Color{ .r = 0xC0, .g = 0xC0, .b = 0xC0, .a = 1.0 } },
+    .{ "cyan", Color{ .r = 0x00, .g = 0xFF, .b = 0xFF, .a = 1.0 } },
+    .{ "aqua", Color{ .r = 0x00, .g = 0xFF, .b = 0xFF, .a = 1.0 } },
+    .{ "magenta", Color{ .r = 0xFF, .g = 0x00, .b = 0xFF, .a = 1.0 } },
+    .{ "fuchsia", Color{ .r = 0xFF, .g = 0x00, .b = 0xFF, .a = 1.0 } },
+    .{ "navy", Color{ .r = 0x00, .g = 0x00, .b = 0x80, .a = 1.0 } },
+    .{ "teal", Color{ .r = 0x00, .g = 0x80, .b = 0x80, .a = 1.0 } },
+    .{ "maroon", Color{ .r = 0x80, .g = 0x00, .b = 0x00, .a = 1.0 } },
+    .{ "olive", Color{ .r = 0x80, .g = 0x80, .b = 0x00, .a = 1.0 } },
+    .{ "brown", Color{ .r = 0xA5, .g = 0x2A, .b = 0x2A, .a = 1.0 } },
+    .{ "gold", Color{ .r = 0xFF, .g = 0xD7, .b = 0x00, .a = 1.0 } },
+    .{ "indigo", Color{ .r = 0x4B, .g = 0x00, .b = 0x82, .a = 1.0 } },
+    .{ "violet", Color{ .r = 0xEE, .g = 0x82, .b = 0xEE, .a = 1.0 } },
+    .{ "coral", Color{ .r = 0xFF, .g = 0x7F, .b = 0x50, .a = 1.0 } },
+    .{ "salmon", Color{ .r = 0xFA, .g = 0x80, .b = 0x72, .a = 1.0 } },
+    .{ "darkred", Color{ .r = 0x8B, .g = 0x00, .b = 0x00, .a = 1.0 } },
+    .{ "darkblue", Color{ .r = 0x00, .g = 0x00, .b = 0x8B, .a = 1.0 } },
+    .{ "darkgreen", Color{ .r = 0x00, .g = 0x64, .b = 0x00, .a = 1.0 } },
+    .{ "lightblue", Color{ .r = 0xAD, .g = 0xD8, .b = 0xE6, .a = 1.0 } },
+    .{ "lightgreen", Color{ .r = 0x90, .g = 0xEE, .b = 0x90, .a = 1.0 } },
     .{ "transparent", Color{ .r = 0x00, .g = 0x00, .b = 0x00, .a = 0 } },
 });
 
@@ -363,7 +399,7 @@ fn parseChannel(raw: []const u8) ?u8 {
 }
 
 fn resolveStyle(arena: Allocator, m: *const Model, s: StateInfo) !Style {
-    var style: Style = .{};
+    var style: Style = .empty;
     for (m.class_defs) |def| {
         if (mem.eql(u8, def.name, "default")) try applyStyle(arena, &style, def.raw);
     }
@@ -1585,7 +1621,7 @@ fn layoutRegion(
     const planned = try planTransitions(ctx, region, local_index, no_index);
     const edges = try ctx.arena.alloc(graph.EdgeInput, planned.len);
     for (planned, 0..) |item, i| {
-        edges[i] = .{ .from = item.from_i, .to = item.to_i };
+        edges[i] = .{ .from = item.from_i, .to = item.to_i, .min_len = 1 };
     }
     const result = try graph.layout(ctx.arena, nodes, edges, .{
         .direction = scope.direction,
@@ -2437,7 +2473,7 @@ fn expectSvgValid(bytes: []const u8) !void {
 fn checkScene(arena: Allocator, source: []const u8) ![]const u8 {
     const sc = try renderScene(arena, source, .{});
     try expectFiniteScene(&sc);
-    var out: std.Io.Writer.Allocating = .init(arena);
+    var out: Io.Writer.Allocating = .init(arena);
     try svg.write(&sc, &out.writer);
     const bytes = out.written();
     try expectSvgValid(bytes);
@@ -2554,7 +2590,7 @@ test "state: transitions, start/end, descriptions" {
     try testing.expect(kinds_seen[2]);
     const sc = try renderScene(arena, source, .{});
     try expectFiniteScene(&sc);
-    var out: std.Io.Writer.Allocating = .init(arena);
+    var out: Io.Writer.Allocating = .init(arena);
     try svg.write(&sc, &out.writer);
     const hay = try textHaystack(arena, out.written());
     try expectModelLabels(arena, &m, hay);
@@ -2611,7 +2647,7 @@ test "state: composite states, choice, fork/join, concurrent regions" {
     try testing.expectEqual(@as(usize, 2), m.scopes[2].regions.len);
     const sc = try renderScene(arena, source, .{});
     try expectFiniteScene(&sc);
-    var out: std.Io.Writer.Allocating = .init(arena);
+    var out: Io.Writer.Allocating = .init(arena);
     try svg.write(&sc, &out.writer);
     const hay = try textHaystack(arena, out.written());
     try expectModelLabels(arena, &m, hay);
@@ -2637,7 +2673,7 @@ test "state: notes single line and block, styles" {
     const m = try parse(arena, source);
     const sc = try renderScene(arena, source, .{});
     try expectFiniteScene(&sc);
-    var out: std.Io.Writer.Allocating = .init(arena);
+    var out: Io.Writer.Allocating = .init(arena);
     try svg.write(&sc, &out.writer);
     const hay = try textHaystack(arena, out.written());
     try expectModelLabels(arena, &m, hay);
@@ -2678,7 +2714,7 @@ test "state: direction and inline class suffix" {
     try testing.expectEqual(Direction.LR, m.scopes[1].direction);
     const sc = try renderScene(arena, source, .{});
     try expectFiniteScene(&sc);
-    var out: std.Io.Writer.Allocating = .init(arena);
+    var out: Io.Writer.Allocating = .init(arena);
     try svg.write(&sc, &out.writer);
     const hay = try textHaystack(arena, out.written());
     try expectModelLabels(arena, &m, hay);
@@ -2688,7 +2724,7 @@ test "state: all 22 docs examples render deterministic with labels" {
     var state = testArena();
     defer state.deinit();
     const arena = state.allocator();
-    const json = try std.Io.Dir.cwd().readFileAlloc(
+    const json = try Io.Dir.cwd().readFileAlloc(
         testing.io,
         "corpus/mermaid-12.1.0/docs/state-docs.json",
         arena,

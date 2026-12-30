@@ -7,6 +7,7 @@
 //! `text` and arena storage.
 
 const std = @import("std");
+const Io = std.Io;
 const mem = std.mem;
 const Allocator = mem.Allocator;
 
@@ -65,7 +66,7 @@ fn stripFrontmatter(source: []const u8) []const u8 {
 
 fn renderSvg(arena: Allocator, source: []const u8) ![]const u8 {
     const sc = try renderScene(arena, source, .{});
-    var out: std.Io.Writer.Allocating = .init(arena);
+    var out: Io.Writer.Allocating = .init(arena);
     try svg.write(&sc, &out.writer);
     return out.written();
 }
@@ -76,7 +77,7 @@ fn renderSvgOpts(
     opts: Options,
 ) ![]const u8 {
     const sc = try renderScene(arena, source, opts);
-    var out: std.Io.Writer.Allocating = .init(arena);
+    var out: Io.Writer.Allocating = .init(arena);
     try svg.write(&sc, &out.writer);
     return out.written();
 }
@@ -179,7 +180,7 @@ fn countItemsWithPath(sc: *const scene.Scene) usize {
 
 fn actorCenters(arena: Allocator, sc: *const scene.Scene) ![]f32 {
     var centers: std.ArrayList(f32) = .empty;
-    const actor_bkg: scene.Color = .{ .r = 0xEC, .g = 0xEC, .b = 0xFF };
+    const actor_bkg: scene.Color = .{ .r = 0xEC, .g = 0xEC, .b = 0xFF, .a = 1.0 };
     for (sc.items) |item| {
         switch (item) {
             .rect => |r| {
@@ -204,7 +205,7 @@ test "actor columns, boxes, and view box" {
         \\  Alice->>Bob: Hello Bob
     , .{});
     try expectFiniteScene(&sc);
-    const actor_bkg: scene.Color = .{ .r = 0xEC, .g = 0xEC, .b = 0xFF };
+    const actor_bkg: scene.Color = .{ .r = 0xEC, .g = 0xEC, .b = 0xFF, .a = 1.0 };
     // Two top boxes and two bottom boxes.
     try testing.expectEqual(@as(usize, 4), countRectsFilled(&sc, actor_bkg));
     for (sc.items) |item| {
@@ -250,7 +251,7 @@ test "note placement left, right, and over" {
     ;
     const sc = try renderScene(arena, source, .{});
     try expectFiniteScene(&sc);
-    const note_bkg: scene.Color = .{ .r = 0xFF, .g = 0xF5, .b = 0xAD };
+    const note_bkg: scene.Color = .{ .r = 0xFF, .g = 0xF5, .b = 0xAD, .a = 1.0 };
     var notes: [8]scene.Rect = undefined;
     var note_count: usize = 0;
     for (sc.items) |item| {
@@ -272,7 +273,9 @@ test "note placement left, right, and over" {
         switch (item) {
             .rect => |r| {
                 const fill = r.paint.fill orelse continue;
-                if (!sameColor(fill, scene.Color{ .r = 0xEC, .g = 0xEC, .b = 0xFF })) continue;
+                if (!sameColor(fill, scene.Color{ .r = 0xEC, .g = 0xEC, .b = 0xFF, .a = 1.0 })) {
+                    continue;
+                }
                 if (r.rect.y > 0) continue;
                 if (found < 2) actor_x[found] = r.rect.x + r.rect.w / 2;
                 found += 1;
@@ -376,7 +379,7 @@ fn singleMessageModel(
         .title = null,
         .acc_title = null,
         .acc_descr = null,
-        .autonumber = .{},
+        .autonumber = .empty,
         .created_actors = &.{},
         .destroyed_actors = &.{},
         .actor_lookup = .empty,
@@ -403,7 +406,7 @@ test "arrow matrix emits expected head geometry for every variant" {
         try testing.expectEqual(@as(usize, 2) + mid_paths, countItemsWithPath(&sc));
         // Reliable dotted dash.
         const bytes = blk: {
-            var out: std.Io.Writer.Allocating = .init(arena);
+            var out: Io.Writer.Allocating = .init(arena);
             try svg.write(&sc, &out.writer);
             break :blk out.written();
         };
@@ -411,7 +414,7 @@ test "arrow matrix emits expected head geometry for every variant" {
         const dashed = mem.find(u8, bytes, "stroke-dasharray=\"3 3\"") != null;
         try testing.expectEqual(arrow.isDotted(), dashed);
         // Head shape is either filled or stroked in the line color.
-        const line_color: scene.Color = .{ .r = 0x33, .g = 0x33, .b = 0x33 };
+        const line_color: scene.Color = .{ .r = 0x33, .g = 0x33, .b = 0x33, .a = 1.0 };
         var filled_heads: usize = 0;
         for (sc.items) |item| {
             switch (item) {
@@ -448,7 +451,7 @@ test "activation bars nest, offset, and attach message endpoints" {
     ;
     const sc = try renderScene(arena, source, .{});
     try expectFiniteScene(&sc);
-    const act_bkg: scene.Color = .{ .r = 0xF4, .g = 0xF4, .b = 0xF4 };
+    const act_bkg: scene.Color = .{ .r = 0xF4, .g = 0xF4, .b = 0xF4, .a = 1.0 };
     var bars: [4]scene.Rect = undefined;
     var bar_count: usize = 0;
     for (sc.items) |item| {
@@ -522,7 +525,12 @@ test "autonumber badges, decimals, and off" {
         switch (item) {
             .text => |t| {
                 if (mem.eql(u8, t.text, "10.01")) {
-                    try testing.expect(sameColor(t.color, .{ .r = 0xFF, .g = 0xFF, .b = 0xFF }));
+                    try testing.expect(sameColor(t.color, .{
+                        .r = 0xFF,
+                        .g = 0xFF,
+                        .b = 0xFF,
+                        .a = 1.0,
+                    }));
                     try testing.expectEqual(@as(f32, 12), t.size);
                 }
             },
@@ -534,7 +542,7 @@ test "autonumber badges, decimals, and off" {
         switch (item) {
             .rect => |r| {
                 const fill = r.paint.fill orelse continue;
-                if (!sameColor(fill, .{ .r = 0x33, .g = 0x33, .b = 0x33 })) continue;
+                if (!sameColor(fill, .{ .r = 0x33, .g = 0x33, .b = 0x33, .a = 1.0 })) continue;
                 if (r.rect.h == 16 and r.radius == 8) pills += 1;
             },
             else => {},
@@ -576,7 +584,7 @@ test "frames, tabs, dividers, and nested bounds" {
     try testing.expectEqual(@as(usize, 1), countTextItems(&sc, "[is sick]"));
     try testing.expectEqual(@as(usize, 1), countTextItems(&sc, "[is well]"));
     try testing.expectEqual(@as(usize, 1), countTextItems(&sc, "[Extra response]"));
-    const frame_line: scene.Color = .{ .r = 0x93, .g = 0x70, .b = 0xDB };
+    const frame_line: scene.Color = .{ .r = 0x93, .g = 0x70, .b = 0xDB, .a = 1.0 };
     var frames: [4]scene.Rect = undefined;
     var frame_count: usize = 0;
     var dividers: usize = 0;
@@ -649,7 +657,7 @@ test "empty frame spans actor columns and empty diagram renders" {
         \\  end
     , .{});
     try expectFiniteScene(&sc);
-    const frame_line: scene.Color = .{ .r = 0x93, .g = 0x70, .b = 0xDB };
+    const frame_line: scene.Color = .{ .r = 0x93, .g = 0x70, .b = 0xDB, .a = 1.0 };
     var frame: ?scene.Rect = null;
     for (sc.items) |item| {
         switch (item) {
@@ -749,7 +757,7 @@ test "create and destroy positions and lifelines" {
     const sc = try renderScene(arena, source, .{});
     try expectFiniteScene(&sc);
     // Top boxes (Alice, Bob), created boxes (Carl, D), bottom boxes (Alice, D).
-    const actor_bkg: scene.Color = .{ .r = 0xEC, .g = 0xEC, .b = 0xFF };
+    const actor_bkg: scene.Color = .{ .r = 0xEC, .g = 0xEC, .b = 0xFF, .a = 1.0 };
     try testing.expectEqual(@as(usize, 6), countRectsFilled(&sc, actor_bkg));
     try testing.expectEqual(@as(usize, 1), countTextItems(&sc, "Carl"));
     try testing.expectEqual(@as(usize, 2), countTextItems(&sc, "Donald"));
@@ -759,7 +767,7 @@ test "create and destroy positions and lifelines" {
         switch (item) {
             .path => |p| {
                 const stroke = p.paint.stroke orelse continue;
-                if (!sameColor(stroke, .{ .r = 0x33, .g = 0x33, .b = 0x33 })) continue;
+                if (!sameColor(stroke, .{ .r = 0x33, .g = 0x33, .b = 0x33, .a = 1.0 })) continue;
                 if (p.paint.stroke_width != 1.5) continue;
                 if (p.ops.len != 2) continue;
                 const a = p.ops[0].move_to;
@@ -771,7 +779,7 @@ test "create and destroy positions and lifelines" {
     }
     try testing.expectEqual(@as(usize, 4), cross_strokes);
     const bytes = blk: {
-        var out: std.Io.Writer.Allocating = .init(arena);
+        var out: Io.Writer.Allocating = .init(arena);
         try svg.write(&sc, &out.writer);
         break :blk out.written();
     };
@@ -804,7 +812,7 @@ test "entity decoding and br markup split labels" {
     try testing.expectEqual(@as(usize, 1), countTextItems(&sc, "first line"));
     try testing.expectEqual(@as(usize, 1), countTextItems(&sc, "second line"));
     const bytes = blk: {
-        var out: std.Io.Writer.Allocating = .init(arena);
+        var out: Io.Writer.Allocating = .init(arena);
         try svg.write(&sc, &out.writer);
         break :blk out.written();
     };
@@ -837,7 +845,7 @@ test "title, accessibility metadata, and actor kinds" {
     try testing.expectEqual(@as(usize, 2), countTextItems(&sc, "Public API"));
     try testing.expectEqual(@as(usize, 2), countTextItems(&sc, "User Database"));
     const bytes = blk: {
-        var out: std.Io.Writer.Allocating = .init(arena);
+        var out: Io.Writer.Allocating = .init(arena);
         try svg.write(&sc, &out.writer);
         break :blk out.written();
     };
@@ -865,7 +873,12 @@ test "box groups, central connections, rect frames, and shorthand" {
         \\    A->>B: Hello Bob
     , .{});
     try expectFiniteScene(&boxed);
-    try testing.expect(countRectsFilled(&boxed, .{ .r = 0x80, .g = 0x00, .b = 0x80 }) == 1);
+    try testing.expect(countRectsFilled(&boxed, .{
+        .r = 0x80,
+        .g = 0x00,
+        .b = 0x80,
+        .a = 1.0,
+    }) == 1);
     try testing.expectEqual(@as(usize, 1), countTextItems(&boxed, "Alice & John"));
     try testing.expectEqual(@as(usize, 1), countTextItems(&boxed, "Another Group"));
 
@@ -913,7 +926,12 @@ test "box groups, central connections, rect frames, and shorthand" {
         }
     }
     try testing.expectEqual(@as(usize, 2), rect_frames);
-    try testing.expect(countRectsFilled(&rects, .{ .r = 0xF4, .g = 0xF4, .b = 0xF4 }) >= 2);
+    try testing.expect(countRectsFilled(&rects, .{
+        .r = 0xF4,
+        .g = 0xF4,
+        .b = 0xF4,
+        .a = 1.0,
+    }) >= 2);
 }
 
 test "adjacent box groups with long titles do not overlap" {
@@ -938,8 +956,12 @@ test "adjacent box groups with long titles do not overlap" {
         switch (item) {
             .rect => |r| {
                 const fill = r.paint.fill orelse continue;
-                if (sameColor(fill, .{ .r = 0xFF, .g = 0x00, .b = 0x00 })) red_rect = r.rect;
-                if (sameColor(fill, .{ .r = 0x00, .g = 0x00, .b = 0xFF })) blue_rect = r.rect;
+                if (sameColor(fill, .{ .r = 0xFF, .g = 0x00, .b = 0x00, .a = 1.0 })) {
+                    red_rect = r.rect;
+                }
+                if (sameColor(fill, .{ .r = 0x00, .g = 0x00, .b = 0xFF, .a = 1.0 })) {
+                    blue_rect = r.rect;
+                }
             },
             else => {},
         }
@@ -971,7 +993,7 @@ test "multi-line message labels inside frames stay below the header" {
     ;
     const sc = try renderScene(arena, source, .{});
     try expectFiniteScene(&sc);
-    const frame_line: scene.Color = .{ .r = 0x93, .g = 0x70, .b = 0xDB };
+    const frame_line: scene.Color = .{ .r = 0x93, .g = 0x70, .b = 0xDB, .a = 1.0 };
     var frame: ?scene.Rect = null;
     for (sc.items) |item| {
         switch (item) {
@@ -1060,7 +1082,7 @@ test "empty labels, par_over tabs, and rect-only frames render" {
     try testing.expectEqual(@as(usize, 1), countTextItems(&sc, "[Overlap]"));
     try testing.expectEqual(@as(usize, 1), countTextItems(&sc, "[Other]"));
     const bytes = blk: {
-        var out: std.Io.Writer.Allocating = .init(arena);
+        var out: Io.Writer.Allocating = .init(arena);
         try svg.write(&sc, &out.writer);
         break :blk out.written();
     };
@@ -1071,7 +1093,7 @@ test "all 38 docs examples render finite, deterministic, and keep labels" {
     var state = testArena();
     defer state.deinit();
     const arena = state.allocator();
-    const json = try std.Io.Dir.cwd().readFileAlloc(
+    const json = try Io.Dir.cwd().readFileAlloc(
         testing.io,
         "corpus/mermaid-12.1.0/docs/sequence-docs.json",
         arena,
@@ -1147,7 +1169,7 @@ fn expectLinesEscapedIn(
 ) !void {
     for (prepared.lines) |line| {
         if (line.len == 0) continue;
-        var escaped: std.Io.Writer.Allocating = .init(arena);
+        var escaped: Io.Writer.Allocating = .init(arena);
         try svg.writeEscaped(&escaped.writer, line);
         try testing.expect(mem.find(u8, svg_bytes, escaped.written()) != null);
     }
@@ -1157,7 +1179,7 @@ test "docs feature spot checks" {
     var state = testArena();
     defer state.deinit();
     const arena = state.allocator();
-    const json = try std.Io.Dir.cwd().readFileAlloc(
+    const json = try Io.Dir.cwd().readFileAlloc(
         testing.io,
         "corpus/mermaid-12.1.0/docs/sequence-docs.json",
         arena,
@@ -1207,13 +1229,13 @@ test "official sequence sources render valid structure" {
     var state = testArena();
     defer state.deinit();
     const arena = state.allocator();
-    const basic = try std.Io.Dir.cwd().readFileAlloc(
+    const basic = try Io.Dir.cwd().readFileAlloc(
         testing.io,
         "corpus/official/sequence_basic.mmd",
         arena,
         .limited(1 << 20),
     );
-    const frames = try std.Io.Dir.cwd().readFileAlloc(
+    const frames = try Io.Dir.cwd().readFileAlloc(
         testing.io,
         "corpus/official/sequence_frames.mmd",
         arena,
@@ -1291,7 +1313,7 @@ test "custom measurer and theme values flow through layout" {
     const arena = state.allocator();
     const opts: Options = .{
         .theme = .{
-            .actor_bkg = .{ .r = 0x11, .g = 0x22, .b = 0x33 },
+            .actor_bkg = .{ .r = 0x11, .g = 0x22, .b = 0x33, .a = 1.0 },
             .actor_width = 220,
             .actor_margin = 80,
         },
@@ -1301,12 +1323,12 @@ test "custom measurer and theme values flow through layout" {
         \\  A->>B: hi
     , opts);
     try expectFiniteScene(&sc);
-    try testing.expect(countRectsFilled(&sc, .{ .r = 0x11, .g = 0x22, .b = 0x33 }) == 4);
+    try testing.expect(countRectsFilled(&sc, .{ .r = 0x11, .g = 0x22, .b = 0x33, .a = 1.0 }) == 4);
     for (sc.items) |item| {
         switch (item) {
             .rect => |r| {
                 const fill = r.paint.fill orelse continue;
-                if (!sameColor(fill, .{ .r = 0x11, .g = 0x22, .b = 0x33 })) continue;
+                if (!sameColor(fill, .{ .r = 0x11, .g = 0x22, .b = 0x33, .a = 1.0 })) continue;
                 try testing.expectEqual(@as(f32, 220), r.rect.w);
             },
             else => {},

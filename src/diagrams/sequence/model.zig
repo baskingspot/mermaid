@@ -51,7 +51,9 @@
 //!   is omitted.
 
 const std = @import("std");
-const Writer = std.Io.Writer;
+const assert = std.debug.assert;
+const Io = std.Io;
+const Writer = Io.Writer;
 
 /// Index into `Model.actors`. Chosen over a slice pointer so the model can
 /// grow during parsing without invalidating references.
@@ -131,10 +133,17 @@ pub const Number = struct {
 /// whether any appeared; `visible` is the latest visibility; `start` and
 /// `step` are the latest explicit values or the defaults 1 and 1.
 pub const Autonumber = struct {
-    seen: bool = false,
-    visible: bool = false,
-    start: Number = .{ .hundredths = 100 },
-    step: Number = .{ .hundredths = 100 },
+    seen: bool,
+    visible: bool,
+    start: Number,
+    step: Number,
+
+    pub const empty: Autonumber = .{
+        .seen = false,
+        .visible = false,
+        .start = .{ .hundredths = 100 },
+        .step = .{ .hundredths = 100 },
+    };
 };
 
 /// One `autonumber` statement. Null `start`/`step` mean "keep the current
@@ -490,7 +499,7 @@ pub const Model = struct {
     }
 
     pub fn actor(self: *const Model, id: ActorId) *const Actor {
-        std.debug.assert(id < self.actors.len);
+        assert(id < self.actors.len);
         return &self.actors[@intCast(id)];
     }
 

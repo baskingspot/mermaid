@@ -5,7 +5,9 @@
 //! allocation and no map iteration.
 
 const std = @import("std");
+const Io = std.Io;
 const mem = std.mem;
+const testing = std.testing;
 
 const preprocess = @import("preprocess.zig");
 
@@ -184,13 +186,13 @@ fn trimStartIndex(text: []const u8) usize {
 
 fn expectKind(text: []const u8, kind: Kind) !void {
     switch (detect(text)) {
-        .diagram => |actual| try std.testing.expectEqual(kind, actual),
+        .diagram => |actual| try testing.expectEqual(kind, actual),
         else => return error.TestUnexpectedResult,
     }
 }
 
 fn expectTag(text: []const u8, tag: std.meta.Tag(Result)) !void {
-    try std.testing.expectEqual(tag, std.meta.activeTag(detect(text)));
+    try testing.expectEqual(tag, std.meta.activeTag(detect(text)));
 }
 
 test "detect recognizes every kind and header variant" {
@@ -309,7 +311,7 @@ test "detect handles pseudo diagram types and unknown text" {
 }
 
 test "detect flags unclosed frontmatter left by preprocess" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const source = "---\ntitle: Broken\nflowchart LR\n";
     const pre = try preprocess.run(arena_state.allocator(), source);
@@ -358,13 +360,13 @@ const doc_files = [_]DocFile{
 };
 
 test "corpus: all 522 docs examples preprocess and detect" {
-    const gpa = std.testing.allocator;
+    const gpa = testing.allocator;
     var total: usize = 0;
     for (doc_files) |entry| {
         var path_buf: [128]u8 = undefined;
         const path = try mem.print(&path_buf, "corpus/mermaid-12.1.0/docs/{s}", .{entry.file});
-        const bytes = try std.Io.Dir.cwd().readFileAlloc(
-            std.testing.io,
+        const bytes = try Io.Dir.cwd().readFileAlloc(
+            testing.io,
             path,
             gpa,
             .limited(1 << 20),
@@ -375,16 +377,16 @@ test "corpus: all 522 docs examples preprocess and detect" {
         const arena = arena_state.allocator();
         const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, bytes, .{});
         const items = parsed.array.items;
-        try std.testing.expect(items.len > 0);
+        try testing.expect(items.len > 0);
         for (items) |item| {
             const source = item.string;
             const pre = try preprocess.run(arena, source);
             switch (detect(pre.text)) {
-                .diagram => |kind| try std.testing.expectEqual(entry.kind, kind),
+                .diagram => |kind| try testing.expectEqual(entry.kind, kind),
                 else => return error.TestUnexpectedResult,
             }
             total += 1;
         }
     }
-    try std.testing.expectEqual(@as(usize, 522), total);
+    try testing.expectEqual(@as(usize, 522), total);
 }

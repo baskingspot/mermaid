@@ -7,6 +7,7 @@
 //! borrows that arena or the model's source text.
 
 const std = @import("std");
+const assert = std.debug.assert;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
@@ -50,8 +51,8 @@ const Entity = struct {
     sg_index: ?u32 = null,
     container: ?u32 = null,
     shape: model.Shape = .rect,
-    style: style.Style = .{},
-    label: labels.Label = .{},
+    style: style.Style = .empty,
+    label: labels.Label = .empty,
     box_w: f32 = 0,
     box_h: f32 = 0,
     rank: u32 = 0,
@@ -70,7 +71,7 @@ const PEdge = struct {
     dummy_start: u32 = 0,
     dummy_count: u32 = 0,
     offset: f32 = 0,
-    label: labels.Label = .{},
+    label: labels.Label = .empty,
 };
 
 const Dummy = struct {
@@ -81,8 +82,8 @@ const Dummy = struct {
 
 const ClusterInfo = struct {
     box: ?Rect = null,
-    label: labels.Label = .{},
-    style: style.Style = .{},
+    label: labels.Label = .empty,
+    style: style.Style = .empty,
 };
 
 const Pair = struct {
@@ -277,7 +278,7 @@ fn resolveStyles(
     classes: []const []const u8,
     extras: []const []const u8,
 ) !style.Style {
-    var result: style.Style = .{};
+    var result: style.Style = .empty;
     const base = w.theme.font_size;
     try style.apply(w.arena, &result, defaults, base);
     for (classes) |name| {
@@ -841,7 +842,7 @@ fn buildAdjacency(w: *Work) !void {
         }
         writeChainPair(w, w.pairs, &pair_cursor, prev, pe.end_entity);
     }
-    std.debug.assert(pair_cursor == w.pairs.len);
+    assert(pair_cursor == w.pairs.len);
     const degree = try w.arena.alloc(u32, w.item_count);
     @memset(degree, 0);
     for (w.pairs) |pair| {

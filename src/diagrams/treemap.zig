@@ -21,9 +21,13 @@
 //! reaches the output.
 
 const std = @import("std");
+const assert = std.debug.assert;
+const print = std.debug.print;
+const Io = std.Io;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
+const testing = std.testing;
 
 const options = @import("../options.zig");
 const Options = options.Options;
@@ -70,23 +74,39 @@ pub const NodeKind = enum { section, leaf };
 pub const Node = struct {
     name: []const u8,
     kind: NodeKind,
-    /// Leaf value; zero for sections.
-    value: f64 = 0,
-    /// Sum of the leaf values under this node.
-    total: f64 = 0,
-    children: []const u32 = &.{},
-    depth: u32 = 0,
-    class_name: ?[]const u8 = null,
-    /// Resolved `classDef` declarations for `class_name`.
-    props: []const StyleProp = &.{},
+    /// Leaf value;,
+    /// Sum of the l,
+    children: []const u32,
+    depth: u32,
+    class_name: ?[]const u8,
+    /// Resolved `classDef` declar,
+    pub fn init(name: []const u8, kind: NodeKind) Node {
+        return .{
+            .name = name,
+            .kind = kind,
+            .value = 0,
+            .total = 0,
+            .children = &.{},
+            .depth = 0,
+            .class_name = null,
+            .props = &.{},
+        };
+    }
 };
 
 pub const Model = struct {
-    title: ?[]const u8 = null,
-    acc_title: ?[]const u8 = null,
-    acc_descr: ?[]const u8 = null,
-    nodes: []const Node = &.{},
-    roots: []const u32 = &.{},
+    title: ?[]const u8,
+    acc_title: ?[]const u8,
+    acc_descr: ?[]const u8,
+    nodes: []const Node,
+    roots: []const u32,
+    pub const empty: Model = .{
+        .title = null,
+        .acc_title = null,
+        .acc_descr = null,
+        .nodes = &.{},
+        .roots = &.{},
+    };
 };
 
 // ---------------------------------------------------------------------------
@@ -1103,7 +1123,7 @@ fn emitScene(
     emitSectionTexts(items, &index, model, placement, styles, fit, value_texts, frame, opts);
     emitLeafTexts(items, &index, model, placement, styles, fit, value_texts, frame, opts);
     emitLegend(items, &index, placement, styles, fit, frame, opts);
-    std.debug.assert(index == total);
+    assert(index == total);
     return .{
         .view_box = .{ .x = 0, .y = 0, .w = frame.width, .h = frame.height },
         .items = items,
@@ -1349,6 +1369,7 @@ fn hex(rgb: u24) scene.Color {
         .r = @intCast((rgb >> 16) & 0xFF),
         .g = @intCast((rgb >> 8) & 0xFF),
         .b = @intCast(rgb & 0xFF),
+        .a = 1.0,
     };
 }
 
@@ -1362,7 +1383,7 @@ fn inkOn(background: scene.Color, fallback: scene.Color) scene.Color {
     const g = (@as(f32, @floatFromInt(background.g)) * alpha + 255.0 * (1 - alpha)) / 255.0;
     const b = (@as(f32, @floatFromInt(background.b)) * alpha + 255.0 * (1 - alpha)) / 255.0;
     const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
-    if (luminance < 0.45) return .{ .r = 0xFF, .g = 0xFF, .b = 0xFF };
+    if (luminance < 0.45) return .{ .r = 0xFF, .g = 0xFF, .b = 0xFF, .a = 1.0 };
     return fallback;
 }
 
@@ -1540,12 +1561,12 @@ fn stripFrontmatter(source: []const u8) []const u8 {
 }
 
 fn testArena() std.heap.ArenaAllocator {
-    return .init(std.testing.allocator);
+    return .init(testing.allocator);
 }
 
 fn renderSvg(arena: Allocator, source: []const u8, opts: Options, buffer: []u8) ![]const u8 {
     const sc = try renderScene(arena, source, opts);
-    var writer: std.Io.Writer = .fixed(buffer);
+    var writer: Io.Writer = .fixed(buffer);
     try svg_mod.write(&sc, &writer);
     return writer.buffered();
 }
@@ -1565,23 +1586,23 @@ test "parse builds the hierarchy and totals" {
         "        \"Men's\": 40\n" ++
         "        \"Women's\": 40\n";
     const model = try parse(arena, source);
-    try std.testing.expectEqualStrings("My map", model.title.?);
-    try std.testing.expectEqual(@as(usize, 1), model.roots.len);
+    try testing.expectEqualStrings("My map", model.title.?);
+    try testing.expectEqual(@as(usize, 1), model.roots.len);
     const products = model.nodes[model.roots[0]];
-    try std.testing.expectEqualStrings("Products", products.name);
-    try std.testing.expectEqual(NodeKind.section, products.kind);
-    try std.testing.expectEqual(@as(f64, 180), products.total);
-    try std.testing.expectEqual(@as(usize, 2), products.children.len);
+    try testing.expectEqualStrings("Products", products.name);
+    try testing.expectEqual(NodeKind.section, products.kind);
+    try testing.expectEqual(@as(f64, 180), products.total);
+    try testing.expectEqual(@as(usize, 2), products.children.len);
     const electronics = model.nodes[products.children[0]];
-    try std.testing.expectEqualStrings("Electronics", electronics.name);
-    try std.testing.expectEqual(@as(f64, 100), electronics.total);
-    try std.testing.expectEqual(@as(usize, 3), electronics.children.len);
+    try testing.expectEqualStrings("Electronics", electronics.name);
+    try testing.expectEqual(@as(f64, 100), electronics.total);
+    try testing.expectEqual(@as(usize, 3), electronics.children.len);
     const clothing = model.nodes[products.children[1]];
-    try std.testing.expectEqualStrings("Clothing", clothing.name);
-    try std.testing.expectEqual(@as(f64, 80), clothing.total);
-    try std.testing.expectEqualStrings("Phones", model.nodes[electronics.children[0]].name);
-    try std.testing.expectEqual(@as(f64, 50), model.nodes[electronics.children[0]].value);
-    try std.testing.expectEqual(@as(u32, 2), model.nodes[electronics.children[0]].depth);
+    try testing.expectEqualStrings("Clothing", clothing.name);
+    try testing.expectEqual(@as(f64, 80), clothing.total);
+    try testing.expectEqualStrings("Phones", model.nodes[electronics.children[0]].name);
+    try testing.expectEqual(@as(f64, 50), model.nodes[electronics.children[0]].value);
+    try testing.expectEqual(@as(u32, 2), model.nodes[electronics.children[0]].depth);
 }
 
 test "parse class selectors, classDef, commas, and comments" {
@@ -1599,33 +1620,33 @@ test "parse class selectors, classDef, commas, and comments" {
         "\n" ++
         "classDef hot fill:#102030, stroke:#ff0000, stroke-width: 2px, color: white;\n";
     const model = try parse(arena, source);
-    try std.testing.expectEqualStrings("Budget map", model.acc_title.?);
-    try std.testing.expectEqualStrings("A small map", model.acc_descr.?);
+    try testing.expectEqualStrings("Budget map", model.acc_title.?);
+    try testing.expectEqualStrings("A small map", model.acc_descr.?);
     const root = model.nodes[model.roots[0]];
     const with_class = model.nodes[root.children[0]];
-    try std.testing.expectEqualStrings("hot", with_class.class_name.?);
-    try std.testing.expectEqual(@as(usize, 4), with_class.props.len);
-    try std.testing.expectEqualStrings("fill", with_class.props[0].key);
-    try std.testing.expectEqualStrings("#102030", with_class.props[0].value);
-    try std.testing.expectEqual(@as(f64, 1000.5), model.nodes[with_class.children[0]].value);
-    try std.testing.expectEqual(@as(f64, 2), model.nodes[root.children[1]].value);
-    try std.testing.expectEqual(@as(f64, 1002.5), root.total);
+    try testing.expectEqualStrings("hot", with_class.class_name.?);
+    try testing.expectEqual(@as(usize, 4), with_class.props.len);
+    try testing.expectEqualStrings("fill", with_class.props[0].key);
+    try testing.expectEqualStrings("#102030", with_class.props[0].value);
+    try testing.expectEqual(@as(f64, 1000.5), model.nodes[with_class.children[0]].value);
+    try testing.expectEqual(@as(f64, 2), model.nodes[root.children[1]].value);
+    try testing.expectEqual(@as(f64, 1002.5), root.total);
 }
 
 test "parse errors are clean" {
     var state = testArena();
     defer state.deinit();
     const arena = state.allocator();
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, ""));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "flowchart LR\n"));
-    try std.testing.expectError(error.NoNodes, parse(arena, "treemap-beta\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "treemap-beta\nplain\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "treemap-beta\n\"open\n"));
-    try std.testing.expectError(error.InvalidNumber, parse(arena, "treemap-beta\n\"A\": abc\n"));
-    try std.testing.expectError(error.InvalidNumber, parse(arena, "treemap-beta\n\"A\": -5\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "treemap-beta\n\"A\": 5 junk\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "treemap-beta\nclassDef\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "treemap-beta\n\"A\":::\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, ""));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "flowchart LR\n"));
+    try testing.expectError(error.NoNodes, parse(arena, "treemap-beta\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "treemap-beta\nplain\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "treemap-beta\n\"open\n"));
+    try testing.expectError(error.InvalidNumber, parse(arena, "treemap-beta\n\"A\": abc\n"));
+    try testing.expectError(error.InvalidNumber, parse(arena, "treemap-beta\n\"A\": -5\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "treemap-beta\n\"A\": 5 junk\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "treemap-beta\nclassDef\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "treemap-beta\n\"A\":::\n"));
 }
 
 test "squarified areas follow leaf sums" {
@@ -1645,11 +1666,11 @@ test "squarified areas follow leaf sums" {
         }
         if (found == 2) break;
     }
-    try std.testing.expectEqual(@as(usize, 2), found);
-    try std.testing.expectApproxEqAbs(@as(f32, 400), heights[0], 0.5);
-    try std.testing.expectApproxEqAbs(@as(f32, 400), heights[1], 0.5);
+    try testing.expectEqual(@as(usize, 2), found);
+    try testing.expectApproxEqAbs(@as(f32, 400), heights[0], 0.5);
+    try testing.expectApproxEqAbs(@as(f32, 400), heights[1], 0.5);
     const ratio = widths[0] / widths[1];
-    try std.testing.expectApproxEqAbs(@as(f32, 30.0 / 40.0), ratio, 0.02);
+    try testing.expectApproxEqAbs(@as(f32, 30.0 / 40.0), ratio, 0.02);
 }
 
 test "all docs examples render deterministically with labels" {
@@ -1688,19 +1709,19 @@ test "all docs examples render deterministically with labels" {
         const arena = state.allocator();
         var buffer: [64 * 1024]u8 = undefined;
         const svg = try renderSvg(arena, stripFrontmatter(source), .{}, &buffer);
-        try std.testing.expectStringStartsWith(svg, "<svg ");
-        try std.testing.expectStringEndsWith(svg, "</g></svg>");
-        try std.testing.expect(mem.find(u8, svg, "NaN") == null);
-        try std.testing.expect(mem.find(u8, svg, "inf") == null);
+        try testing.expectStringStartsWith(svg, "<svg ");
+        try testing.expectStringEndsWith(svg, "</g></svg>");
+        try testing.expect(mem.find(u8, svg, "NaN") == null);
+        try testing.expect(mem.find(u8, svg, "inf") == null);
         for (needles) |needle| {
             if (mem.find(u8, svg, needle) == null) {
-                std.debug.print("missing '{s}' in:\n{s}\n", .{ needle, svg });
+                print("missing '{s}' in:\n{s}\n", .{ needle, svg });
                 return error.TestUnexpectedResult;
             }
         }
         var again: [64 * 1024]u8 = undefined;
         const second = try renderSvg(arena, stripFrontmatter(source), .{}, &again);
-        try std.testing.expectEqualStrings(svg, second);
+        try testing.expectEqualStrings(svg, second);
     }
 }
 
@@ -1708,43 +1729,43 @@ test "docs corpus has eight examples that all parse" {
     var state = testArena();
     defer state.deinit();
     const arena = state.allocator();
-    const data = try std.Io.Dir.cwd().readFileAlloc(
-        std.testing.io,
+    const data = try Io.Dir.cwd().readFileAlloc(
+        testing.io,
         "corpus/mermaid-12.1.0/docs/treemap-docs.json",
         arena,
         .limited(1 << 20),
     );
     const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, data, .{});
     const items = parsed.array.items;
-    try std.testing.expectEqual(@as(usize, 8), items.len);
+    try testing.expectEqual(@as(usize, 8), items.len);
     for (items) |item| {
         const model = try parse(arena, stripFrontmatter(item.string));
-        try std.testing.expect(model.nodes.len >= 1);
+        try testing.expect(model.nodes.len >= 1);
     }
 }
 
 fn checkFiniteItems(sc: scene.Scene) !void {
     const box = sc.view_box;
-    try std.testing.expect(box.isFinite());
-    try std.testing.expect(box.w > 0);
-    try std.testing.expect(box.h > 0);
+    try testing.expect(box.isFinite());
+    try testing.expect(box.w > 0);
+    try testing.expect(box.h > 0);
     for (sc.items) |item| {
         switch (item) {
             .rect => |rect| {
-                try std.testing.expect(rect.rect.isFinite());
-                try std.testing.expect(rect.rect.w >= 0);
-                try std.testing.expect(rect.rect.h >= 0);
-                try std.testing.expect(rect.rect.x >= box.x);
-                try std.testing.expect(rect.rect.y >= box.y);
-                try std.testing.expect(rect.rect.x + rect.rect.w <= box.x + box.w + 0.01);
-                try std.testing.expect(rect.rect.y + rect.rect.h <= box.y + box.h + 0.01);
+                try testing.expect(rect.rect.isFinite());
+                try testing.expect(rect.rect.w >= 0);
+                try testing.expect(rect.rect.h >= 0);
+                try testing.expect(rect.rect.x >= box.x);
+                try testing.expect(rect.rect.y >= box.y);
+                try testing.expect(rect.rect.x + rect.rect.w <= box.x + box.w + 0.01);
+                try testing.expect(rect.rect.y + rect.rect.h <= box.y + box.h + 0.01);
             },
             .text => |text| {
-                try std.testing.expect(text.pos.isFinite());
-                try std.testing.expect(text.pos.x >= box.x);
-                try std.testing.expect(text.pos.x <= box.x + box.w);
-                try std.testing.expect(text.pos.y >= box.y);
-                try std.testing.expect(text.pos.y <= box.y + box.h);
+                try testing.expect(text.pos.isFinite());
+                try testing.expect(text.pos.x >= box.x);
+                try testing.expect(text.pos.x <= box.x + box.w);
+                try testing.expect(text.pos.y >= box.y);
+                try testing.expect(text.pos.y <= box.y + box.h);
             },
             else => return error.TestUnexpectedResult,
         }
@@ -1771,9 +1792,9 @@ test "title and accessors reach the scene" {
     const source = "treemap-beta\ntitle My map\naccTitle: Accessible\n" ++
         "accDescr: Long description\n\"Only\": 5\n";
     const svg = try renderSvg(arena, source, .{}, &buffer);
-    try std.testing.expect(mem.find(u8, svg, "<title>Accessible</title>") != null);
-    try std.testing.expect(mem.find(u8, svg, "<desc>Long description</desc>") != null);
-    try std.testing.expect(mem.find(u8, svg, ">My map</text>") != null);
+    try testing.expect(mem.find(u8, svg, "<title>Accessible</title>") != null);
+    try testing.expect(mem.find(u8, svg, "<desc>Long description</desc>") != null);
+    try testing.expect(mem.find(u8, svg, ">My map</text>") != null);
 }
 
 test "comma leaf separator and root leaf parse" {
@@ -1781,10 +1802,10 @@ test "comma leaf separator and root leaf parse" {
     defer state.deinit();
     const arena = state.allocator();
     const model = try parse(arena, "treemap-beta\n\"Root\"\n    \"Leaf\", 4\n\"Lone\": 1.5\n");
-    try std.testing.expectEqual(@as(usize, 2), model.roots.len);
-    try std.testing.expectEqual(NodeKind.leaf, model.nodes[model.roots[1]].kind);
-    try std.testing.expectEqual(@as(f64, 1.5), model.nodes[model.roots[1]].value);
-    try std.testing.expectEqual(@as(f64, 4), model.nodes[model.nodes[0].children[0]].value);
+    try testing.expectEqual(@as(usize, 2), model.roots.len);
+    try testing.expectEqual(NodeKind.leaf, model.nodes[model.roots[1]].kind);
+    try testing.expectEqual(@as(f64, 1.5), model.nodes[model.roots[1]].value);
+    try testing.expectEqual(@as(f64, 4), model.nodes[model.nodes[0].children[0]].value);
 }
 
 test "tiny items fall back to the legend and keep every label" {
@@ -1799,12 +1820,12 @@ test "tiny items fall back to the legend and keep every label" {
     try source.appendSlice(arena, "    \"Dust\": 0.001\n");
     var buffer: [128 * 1024]u8 = undefined;
     const svg = try renderSvg(arena, source.items, .{}, &buffer);
-    try std.testing.expect(mem.find(u8, svg, "Tiny 0") != null);
-    try std.testing.expect(mem.find(u8, svg, "Dust: 0.001") != null);
+    try testing.expect(mem.find(u8, svg, "Tiny 0") != null);
+    try testing.expect(mem.find(u8, svg, "Dust: 0.001") != null);
     for (0..40) |index| {
         var needle_buf: [32]u8 = undefined;
         const needle = try mem.print(&needle_buf, "Tiny {d}", .{index});
-        try std.testing.expect(mem.find(u8, svg, needle) != null);
+        try testing.expect(mem.find(u8, svg, needle) != null);
     }
     const sc = try renderScene(arena, source.items, .{});
     try checkFiniteItems(sc);
@@ -1818,10 +1839,10 @@ test "class styles drive fills, strokes, and text colors" {
         "classDef dark fill:#102030,color:white,stroke:#ff0000,stroke-width:2px;\n";
     var buffer: [32 * 1024]u8 = undefined;
     const svg = try renderSvg(arena, source, .{}, &buffer);
-    try std.testing.expect(mem.find(u8, svg, "fill=\"#102030\"") != null);
-    try std.testing.expect(mem.find(u8, svg, "stroke=\"#ff0000\"") != null);
-    try std.testing.expect(mem.find(u8, svg, "stroke-width=\"2\"") != null);
-    try std.testing.expect(mem.find(u8, svg, "fill=\"#ffffff\"") != null);
+    try testing.expect(mem.find(u8, svg, "fill=\"#102030\"") != null);
+    try testing.expect(mem.find(u8, svg, "stroke=\"#ff0000\"") != null);
+    try testing.expect(mem.find(u8, svg, "stroke-width=\"2\"") != null);
+    try testing.expect(mem.find(u8, svg, "fill=\"#ffffff\"") != null);
 }
 
 test "generated hundred-item treemap renders" {

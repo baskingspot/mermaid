@@ -18,6 +18,7 @@ fn hex(rgb: u24) Color {
         .r = @intCast((rgb >> 16) & 0xFF),
         .g = @intCast((rgb >> 8) & 0xFF),
         .b = @intCast(rgb & 0xFF),
+        .a = 1.0,
     };
 }
 
@@ -109,13 +110,13 @@ fn parseHex(digits: []const u8) ?Color {
         const r = hexDigit(digits[0]) orelse return null;
         const g = hexDigit(digits[1]) orelse return null;
         const b = hexDigit(digits[2]) orelse return null;
-        return .{ .r = r * 17, .g = g * 17, .b = b * 17 };
+        return .{ .r = r * 17, .g = g * 17, .b = b * 17, .a = 1.0 };
     }
     if (digits.len == 6) {
         const r = hexPair(digits[0], digits[1]) orelse return null;
         const g = hexPair(digits[2], digits[3]) orelse return null;
         const b = hexPair(digits[4], digits[5]) orelse return null;
-        return .{ .r = r, .g = g, .b = b };
+        return .{ .r = r, .g = g, .b = b, .a = 1.0 };
     }
     return null;
 }
@@ -254,8 +255,8 @@ fn fromUnit(value: f32) u8 {
 const testing = std.testing;
 
 test "hex colors" {
-    try testing.expectEqual(Color{ .r = 0xFF, .g = 0x00, .b = 0x88 }, parse("#f08").?);
-    try testing.expectEqual(Color{ .r = 0xEC, .g = 0xEC, .b = 0xFF }, parse("#ECECFF").?);
+    try testing.expectEqual(Color{ .r = 0xFF, .g = 0x00, .b = 0x88, .a = 1.0 }, parse("#f08").?);
+    try testing.expectEqual(Color{ .r = 0xEC, .g = 0xEC, .b = 0xFF, .a = 1.0 }, parse("#ECECFF").?);
     try testing.expect(parse("#12") == null);
     try testing.expect(parse("#zzzzzz") == null);
 }

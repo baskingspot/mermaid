@@ -13,9 +13,12 @@
 //! alive while the model or a scene built from it is used.
 
 const std = @import("std");
+const assert = std.debug.assert;
+const Io = std.Io;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
+const testing = std.testing;
 
 const Options = @import("../options.zig").Options;
 const scene = @import("../scene.zig");
@@ -32,17 +35,29 @@ pub const Node = struct {
     node_id: []const u8,
     /// Label text with delimiters and quotes removed; `<br/>` and newlines stay.
     text: []const u8,
-    shape: Shape = .default,
-    /// Zero-based nesting depth; the root is 0.
-    depth: u32 = 0,
-    /// Index into `Model.nodes`, or `no_parent` for the root.
-    parent: u32 = no_parent,
-    icon: ?[]const u8 = null,
-    class: ?[]const u8 = null,
+    shape: Shape,
+    /// Zero-based n,
+    /// Index into `M,
+    icon: ?[]const u8,
+    class: ?[]const u8,
+    pub fn init(node_id: []const u8, text: []const u8) Node {
+        return .{
+            .node_id = node_id,
+            .text = text,
+            .shape = .default,
+            .depth = 0,
+            .parent = no_parent,
+            .icon = null,
+            .class = null,
+        };
+    }
 };
 
 pub const Model = struct {
-    nodes: []const Node = &.{},
+    nodes: []const Node,
+    pub const empty: Model = .{
+        .nodes = &.{},
+    };
 };
 
 /// Branch colors for the first-level sections. Mermaid derives these from the
@@ -396,6 +411,8 @@ pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
         .items = items,
         .background = th.background,
         .font_family = th.font_family,
+        .title = null,
+        .desc = null,
     };
 }
 
@@ -735,8 +752,8 @@ fn emitNodes(items: []scene.Item, ops: []scene.PathOp, frame: Frame, opts: Optio
         }
         item_index += writeNodeTexts(items[item_index..], i, frame, th);
     }
-    std.debug.assert(item_index == items.len);
-    std.debug.assert(op_index == ops.len);
+    assert(item_index == items.len);
+    assert(op_index == ops.len);
 }
 
 fn writeNodeTexts(items: []scene.Item, index: usize, frame: Frame, th: Theme) usize {
@@ -847,7 +864,7 @@ fn writeStar(ops: []scene.PathOp, rect: scene.Rect) void {
 }
 
 fn writePolygonOps(ops: []scene.PathOp, points: []const scene.Point) void {
-    std.debug.assert(ops.len == points.len + 1);
+    assert(ops.len == points.len + 1);
     ops[0] = .{ .move_to = points[0] };
     for (points[1..], 1..) |point, index| {
         ops[index] = .{ .line_to = point };
@@ -860,6 +877,7 @@ fn hex(rgb: u24) scene.Color {
         .r = @intCast((rgb >> 16) & 0xFF),
         .g = @intCast((rgb >> 8) & 0xFF),
         .b = @intCast(rgb & 0xFF),
+        .a = 1.0,
     };
 }
 
@@ -877,27 +895,27 @@ fn testStripFrontmatter(source: []const u8) []const u8 {
 
 fn expectInsidePoint(point: scene.Point, box: scene.Rect) !void {
     const epsilon: f32 = 0.01;
-    try std.testing.expect(point.isFinite());
-    try std.testing.expect(point.x >= box.x - epsilon);
-    try std.testing.expect(point.x <= box.x + box.w + epsilon);
-    try std.testing.expect(point.y >= box.y - epsilon);
-    try std.testing.expect(point.y <= box.y + box.h + epsilon);
+    try testing.expect(point.isFinite());
+    try testing.expect(point.x >= box.x - epsilon);
+    try testing.expect(point.x <= box.x + box.w + epsilon);
+    try testing.expect(point.y >= box.y - epsilon);
+    try testing.expect(point.y <= box.y + box.h + epsilon);
 }
 
 fn expectInsideRect(rect: scene.Rect, box: scene.Rect) !void {
     const epsilon: f32 = 0.01;
-    try std.testing.expect(rect.isFinite());
-    try std.testing.expect(rect.x >= box.x - epsilon);
-    try std.testing.expect(rect.y >= box.y - epsilon);
-    try std.testing.expect(rect.x + rect.w <= box.x + box.w + epsilon);
-    try std.testing.expect(rect.y + rect.h <= box.y + box.h + epsilon);
+    try testing.expect(rect.isFinite());
+    try testing.expect(rect.x >= box.x - epsilon);
+    try testing.expect(rect.y >= box.y - epsilon);
+    try testing.expect(rect.x + rect.w <= box.x + box.w + epsilon);
+    try testing.expect(rect.y + rect.h <= box.y + box.h + epsilon);
 }
 
 fn checkScene(sc: scene.Scene, opts: Options) !void {
     const box = sc.view_box;
-    try std.testing.expect(box.isFinite());
-    try std.testing.expect(box.w > 0);
-    try std.testing.expect(box.h > 0);
+    try testing.expect(box.isFinite());
+    try testing.expect(box.w > 0);
+    try testing.expect(box.h > 0);
     for (sc.items) |item| {
         switch (item) {
             .rect => |shape| try expectInsideRect(shape.rect, box),
@@ -935,11 +953,11 @@ fn expectTextInside(t: scene.Text, opts: Options, box: scene.Rect) !void {
         .middle => t.pos.x - width / 2.0,
         .end => t.pos.x - width,
     };
-    try std.testing.expect(left >= box.x - epsilon);
-    try std.testing.expect(left + width <= box.x + box.w + epsilon);
+    try testing.expect(left >= box.x - epsilon);
+    try testing.expect(left + width <= box.x + box.w + epsilon);
     const half_height = t.size * 0.6;
-    try std.testing.expect(t.pos.y - half_height >= box.y - epsilon);
-    try std.testing.expect(t.pos.y + half_height <= box.y + box.h + epsilon);
+    try testing.expect(t.pos.y - half_height >= box.y - epsilon);
+    try testing.expect(t.pos.y + half_height <= box.y + box.h + epsilon);
 }
 
 fn checkRenderedSvg(
@@ -951,49 +969,49 @@ fn checkRenderedSvg(
     const sc = try layout(arena, model, opts);
     try checkScene(sc, opts);
     const buffer = try arena.alloc(u8, 1 << 20);
-    var writer: std.Io.Writer = .fixed(buffer);
+    var writer: Io.Writer = .fixed(buffer);
     try svg_mod.write(&sc, &writer);
     const rendered = writer.buffered();
-    try std.testing.expectStringStartsWith(rendered, "<svg xmlns=");
-    try std.testing.expectStringEndsWith(rendered, "</svg>");
+    try testing.expectStringStartsWith(rendered, "<svg xmlns=");
+    try testing.expectStringEndsWith(rendered, "</svg>");
     for (model.nodes) |node| {
         const lines = try splitLabel(arena, node.text);
         for (lines) |line| {
             if (line.len == 0) continue;
-            try std.testing.expect(mem.find(u8, rendered, line) != null);
+            try testing.expect(mem.find(u8, rendered, line) != null);
         }
     }
     const again = try renderScene(arena, source, opts);
     const buffer2 = try arena.alloc(u8, 1 << 20);
-    var writer2: std.Io.Writer = .fixed(buffer2);
+    var writer2: Io.Writer = .fixed(buffer2);
     try svg_mod.write(&again, &writer2);
-    try std.testing.expectEqualStrings(rendered, writer2.buffered());
+    try testing.expectEqualStrings(rendered, writer2.buffered());
 }
 
 test "every mindmap docs example parses, renders, and is deterministic" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const docs_json = try std.Io.Dir.cwd().readFileAlloc(
-        std.testing.io,
+    const docs_json = try Io.Dir.cwd().readFileAlloc(
+        testing.io,
         "corpus/mermaid-12.1.0/docs/mindmap-docs.json",
         arena,
         .limited(1 << 20),
     );
     const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, docs_json, .{});
     const examples = parsed.array.items;
-    try std.testing.expectEqual(@as(usize, 13), examples.len);
+    try testing.expectEqual(@as(usize, 13), examples.len);
     for (examples) |example| {
         try checkRenderedSvg(arena, testStripFrontmatter(example.string), .{});
     }
 }
 
 test "docs examples expose shapes, decorations, and tree structure" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const docs_json = try std.Io.Dir.cwd().readFileAlloc(
-        std.testing.io,
+    const docs_json = try Io.Dir.cwd().readFileAlloc(
+        testing.io,
         "corpus/mermaid-12.1.0/docs/mindmap-docs.json",
         arena,
         .limited(1 << 20),
@@ -1008,119 +1026,119 @@ test "docs examples expose shapes, decorations, and tree structure" {
 
     // Example 0: the full feature tour.
     const big = models.items[0];
-    try std.testing.expectEqual(@as(usize, 15), big.nodes.len);
-    try std.testing.expectEqualStrings("root", big.nodes[0].node_id);
-    try std.testing.expectEqualStrings("mindmap", big.nodes[0].text);
-    try std.testing.expectEqual(Shape.circle, big.nodes[0].shape);
-    try std.testing.expectEqual(@as(u32, 0), big.nodes[0].depth);
-    try std.testing.expectEqualStrings("Origins", big.nodes[1].text);
-    try std.testing.expectEqual(@as(u32, 1), big.nodes[1].depth);
-    try std.testing.expectEqualStrings("fa fa-book", big.nodes[2].icon.?);
+    try testing.expectEqual(@as(usize, 15), big.nodes.len);
+    try testing.expectEqualStrings("root", big.nodes[0].node_id);
+    try testing.expectEqualStrings("mindmap", big.nodes[0].text);
+    try testing.expectEqual(Shape.circle, big.nodes[0].shape);
+    try testing.expectEqual(@as(u32, 0), big.nodes[0].depth);
+    try testing.expectEqualStrings("Origins", big.nodes[1].text);
+    try testing.expectEqual(@as(u32, 1), big.nodes[1].depth);
+    try testing.expectEqualStrings("fa fa-book", big.nodes[2].icon.?);
     const br_lines = try splitLabel(arena, big.nodes[6].text);
-    try std.testing.expectEqual(@as(usize, 2), br_lines.len);
-    try std.testing.expectEqualStrings("On effectiveness", br_lines[0]);
-    try std.testing.expectEqualStrings("and features", br_lines[1]);
-    try std.testing.expectEqual(@as(u32, 2), big.nodes[6].depth);
+    try testing.expectEqual(@as(usize, 2), br_lines.len);
+    try testing.expectEqualStrings("On effectiveness", br_lines[0]);
+    try testing.expectEqualStrings("and features", br_lines[1]);
+    try testing.expectEqual(@as(u32, 2), big.nodes[6].depth);
     var deepest: u32 = 0;
     for (big.nodes) |node| deepest = @max(deepest, node.depth);
-    try std.testing.expectEqual(@as(u32, 4), deepest);
+    try testing.expectEqual(@as(u32, 4), deepest);
 
     // Example 1: Root -> A -> B, C.
     const chain = models.items[1];
-    try std.testing.expectEqual(@as(usize, 4), chain.nodes.len);
-    try std.testing.expectEqual(@as(u32, 1), chain.nodes[1].depth);
-    try std.testing.expectEqual(@as(u32, 2), chain.nodes[2].depth);
-    try std.testing.expectEqual(@as(u32, 2), chain.nodes[3].depth);
-    try std.testing.expectEqual(@as(u32, 1), chain.nodes[3].parent);
+    try testing.expectEqual(@as(usize, 4), chain.nodes.len);
+    try testing.expectEqual(@as(u32, 1), chain.nodes[1].depth);
+    try testing.expectEqual(@as(u32, 2), chain.nodes[2].depth);
+    try testing.expectEqual(@as(u32, 2), chain.nodes[3].depth);
+    try testing.expectEqual(@as(u32, 1), chain.nodes[3].parent);
 
     // Examples 2-8: one shape per example.
     const shapes = [_]Shape{
         .rect, .rounded_rect, .circle, .bang, .cloud, .hexagon, .default,
     };
     for (shapes, 2..) |shape, index| {
-        try std.testing.expectEqual(@as(usize, 1), models.items[index].nodes.len);
-        try std.testing.expectEqual(shape, models.items[index].nodes[0].shape);
+        try testing.expectEqual(@as(usize, 1), models.items[index].nodes.len);
+        try testing.expectEqual(shape, models.items[index].nodes[0].shape);
     }
-    try std.testing.expectEqualStrings("id", models.items[2].nodes[0].node_id);
-    try std.testing.expectEqualStrings("I am a square", models.items[2].nodes[0].text);
-    try std.testing.expectEqualStrings("I am the default shape", models.items[8].nodes[0].text);
+    try testing.expectEqualStrings("id", models.items[2].nodes[0].node_id);
+    try testing.expectEqualStrings("I am a square", models.items[2].nodes[0].text);
+    try testing.expectEqualStrings("I am the default shape", models.items[8].nodes[0].text);
 
     // Example 9: icons decorate the preceding node.
     const icons = models.items[9];
-    try std.testing.expectEqualStrings("fa fa-book", icons.nodes[1].icon.?);
-    try std.testing.expectEqualStrings("mdi mdi-skull-outline", icons.nodes[2].icon.?);
+    try testing.expectEqualStrings("fa fa-book", icons.nodes[1].icon.?);
+    try testing.expectEqualStrings("mdi mdi-skull-outline", icons.nodes[2].icon.?);
 
     // Example 10: class decoration with spaces.
     const classes = models.items[10];
-    try std.testing.expectEqualStrings("urgent large", classes.nodes[1].class.?);
-    try std.testing.expectEqualStrings("A", classes.nodes[1].text);
+    try testing.expectEqualStrings("urgent large", classes.nodes[1].class.?);
+    try testing.expectEqualStrings("A", classes.nodes[1].text);
 
     // Example 11: indentation jump attaches C to A, not B.
     const jump = models.items[11];
-    try std.testing.expectEqual(@as(usize, 4), jump.nodes.len);
-    try std.testing.expectEqualStrings("B", jump.nodes[2].text);
-    try std.testing.expectEqualStrings("C", jump.nodes[3].text);
-    try std.testing.expectEqual(@as(u32, 2), jump.nodes[3].depth);
-    try std.testing.expectEqual(@as(u32, 1), jump.nodes[3].parent);
+    try testing.expectEqual(@as(usize, 4), jump.nodes.len);
+    try testing.expectEqualStrings("B", jump.nodes[2].text);
+    try testing.expectEqualStrings("C", jump.nodes[3].text);
+    try testing.expectEqual(@as(u32, 2), jump.nodes[3].depth);
+    try testing.expectEqual(@as(u32, 1), jump.nodes[3].parent);
 
     // Example 12: backtick markdown labels span lines and keep newlines.
     const markdown = models.items[12];
-    try std.testing.expectEqual(@as(usize, 3), markdown.nodes.len);
-    try std.testing.expectEqualStrings("id1", markdown.nodes[0].node_id);
-    try std.testing.expect(mem.find(u8, markdown.nodes[0].text, "\na second line\n") != null);
-    try std.testing.expect(mem.find(u8, markdown.nodes[0].text, "🤓") != null);
-    try std.testing.expectEqualStrings("id3", markdown.nodes[2].node_id);
-    try std.testing.expectEqualStrings("Regular labels still works", markdown.nodes[2].text);
+    try testing.expectEqual(@as(usize, 3), markdown.nodes.len);
+    try testing.expectEqualStrings("id1", markdown.nodes[0].node_id);
+    try testing.expect(mem.find(u8, markdown.nodes[0].text, "\na second line\n") != null);
+    try testing.expect(mem.find(u8, markdown.nodes[0].text, "🤓") != null);
+    try testing.expectEqualStrings("id3", markdown.nodes[2].node_id);
+    try testing.expectEqualStrings("Regular labels still works", markdown.nodes[2].text);
 }
 
 test "comments, blank lines, and trailing comments are tolerated" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const source = "\n \nmindmap\n  root(Root)\n    Child(Child)\n      a(a)\n\n" ++
         "      %% This is a comment\n      b[New Stuff] %% trailing\n";
     const model = try parse(arena, source);
-    try std.testing.expectEqual(@as(usize, 4), model.nodes.len);
-    try std.testing.expectEqualStrings("Root", model.nodes[0].text);
-    try std.testing.expectEqualStrings("a", model.nodes[2].text);
-    try std.testing.expectEqualStrings("New Stuff", model.nodes[3].text);
-    try std.testing.expectEqual(@as(u32, 1), model.nodes[3].parent);
+    try testing.expectEqual(@as(usize, 4), model.nodes.len);
+    try testing.expectEqualStrings("Root", model.nodes[0].text);
+    try testing.expectEqualStrings("a", model.nodes[2].text);
+    try testing.expectEqualStrings("New Stuff", model.nodes[3].text);
+    try testing.expectEqual(@as(u32, 1), model.nodes[3].parent);
 }
 
 test "malformed input returns clean errors" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, ""));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "flowchart LR\nA\n"));
-    try std.testing.expectError(error.EmptyMindmap, parse(arena, "mindmap\n"));
-    try std.testing.expectError(error.EmptyMindmap, parse(arena, "mindmap\n%% only a comment\n"));
-    try std.testing.expectError(
+    try testing.expectError(error.InvalidSyntax, parse(arena, ""));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "flowchart LR\nA\n"));
+    try testing.expectError(error.EmptyMindmap, parse(arena, "mindmap\n"));
+    try testing.expectError(error.EmptyMindmap, parse(arena, "mindmap\n%% only a comment\n"));
+    try testing.expectError(
         error.MultipleRoots,
         parse(arena, "mindmap\n    root\n    fakeRoot\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.MultipleRoots,
         parse(arena, "mindmap\n          root\n        fakeRoot\n    wrong\n"),
     );
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "mindmap\n    root[unclosed\n"));
-    try std.testing.expectError(
+    try testing.expectError(error.InvalidSyntax, parse(arena, "mindmap\n    root[unclosed\n"));
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "mindmap\n    root[ok] extra\n"),
     );
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "mindmap\n    root[\"open\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "mindmap\n    root[`md\n"));
-    try std.testing.expectError(
+    try testing.expectError(error.InvalidSyntax, parse(arena, "mindmap\n    root[\"open\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "mindmap\n    root[`md\n"));
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "mindmap\n    root\n    ::icon(no\n"),
     );
-    try std.testing.expectError(error.InvalidModel, layout(arena, .{
+    try testing.expectError(error.InvalidModel, layout(arena, .{
         .nodes = &.{.{ .node_id = "root", .text = "root", .parent = 0 }},
     }, .{}));
 }
 
 test "generated 100-node mindmap renders within bounds" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     var source: std.ArrayList(u8) = .empty;
@@ -1133,15 +1151,15 @@ test "generated 100-node mindmap renders within bounds" {
         try source.appendSlice(arena, line);
     }
     const model = try parse(arena, source.items);
-    try std.testing.expectEqual(@as(usize, 101), model.nodes.len);
+    try testing.expectEqual(@as(usize, 101), model.nodes.len);
     const sc = try layout(arena, model, .{});
     try checkScene(sc, .{});
     const buffer = try arena.alloc(u8, 1 << 20);
-    var writer: std.Io.Writer = .fixed(buffer);
+    var writer: Io.Writer = .fixed(buffer);
     try svg_mod.write(&sc, &writer);
     const rendered = writer.buffered();
-    try std.testing.expect(mem.find(u8, rendered, ">node 0 label</text>") != null);
-    try std.testing.expect(mem.find(u8, rendered, ">node 99 label</text>") != null);
+    try testing.expect(mem.find(u8, rendered, ">node 0 label</text>") != null);
+    try testing.expect(mem.find(u8, rendered, ">node 99 label</text>") != null);
     const again = try renderScene(arena, source.items, .{});
-    try std.testing.expectEqual(sc.items.len, again.items.len);
+    try testing.expectEqual(sc.items.len, again.items.len);
 }

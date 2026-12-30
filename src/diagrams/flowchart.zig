@@ -10,8 +10,10 @@
 //! arena alive while the model, scene, or SVG bytes are in use.
 
 const std = @import("std");
+const Io = std.Io;
 const mem = std.mem;
 const Allocator = mem.Allocator;
+const testing = std.testing;
 
 const options_mod = @import("../options.zig");
 const Options = options_mod.Options;
@@ -42,13 +44,13 @@ pub fn renderScene(arena: Allocator, text: []const u8, opts: Options) !scene.Sce
 
 fn renderFixed(arena: Allocator, source: []const u8, opts: Options, buffer: []u8) ![]const u8 {
     const sc = try renderScene(arena, source, opts);
-    var writer: std.Io.Writer = .fixed(buffer);
+    var writer: Io.Writer = .fixed(buffer);
     try svg.write(&sc, &writer);
     return writer.buffered();
 }
 
 test "simple chain renders text and deterministic bytes" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const source = "flowchart LR\n  A[Alpha] --> B[Beta]\n";
@@ -56,11 +58,11 @@ test "simple chain renders text and deterministic bytes" {
     var second: [4096]u8 = undefined;
     const a = try renderFixed(arena, source, .{}, &first);
     const b = try renderFixed(arena, source, .{}, &second);
-    try std.testing.expectEqualStrings(a, b);
-    try std.testing.expect(mem.find(u8, a, ">Alpha</text>") != null);
-    try std.testing.expect(mem.find(u8, a, ">Beta</text>") != null);
-    try std.testing.expect(mem.find(u8, a, "NaN") == null);
-    try std.testing.expect(mem.find(u8, a, "-0.0") == null);
+    try testing.expectEqualStrings(a, b);
+    try testing.expect(mem.find(u8, a, ">Alpha</text>") != null);
+    try testing.expect(mem.find(u8, a, ">Beta</text>") != null);
+    try testing.expect(mem.find(u8, a, "NaN") == null);
+    try testing.expect(mem.find(u8, a, "-0.0") == null);
 }
 
 fn stripDoc(arena: Allocator, src: []const u8) ![]const u8 {
@@ -97,24 +99,24 @@ fn viewBoxOf(svg_bytes: []const u8) ?ViewBox {
 fn checkScene(arena: Allocator, source: []const u8, opts: Options) ![]const u8 {
     const parsed = try parse(arena, source);
     const sc = try layout(arena, &parsed, opts);
-    try std.testing.expect(sc.view_box.isFinite());
-    try std.testing.expect(sc.view_box.w > 0);
-    try std.testing.expect(sc.view_box.h > 0);
+    try testing.expect(sc.view_box.isFinite());
+    try testing.expect(sc.view_box.w > 0);
+    try testing.expect(sc.view_box.h > 0);
     for (sc.items) |item| {
-        if (item == .text) try std.testing.expect(item.text.text.len > 0);
+        if (item == .text) try testing.expect(item.text.text.len > 0);
     }
-    var out: std.Io.Writer.Allocating = .init(arena);
+    var out: Io.Writer.Allocating = .init(arena);
     try svg.write(&sc, &out.writer);
     const bytes = out.written();
-    try std.testing.expectStringStartsWith(bytes, "<svg ");
-    try std.testing.expectStringEndsWith(bytes, "</svg>");
-    try std.testing.expect(mem.find(u8, bytes, "NaN") == null);
-    try std.testing.expect(mem.find(u8, bytes, "Infinity") == null);
-    try std.testing.expect(mem.find(u8, bytes, "=-0") == null);
-    try std.testing.expect(mem.find(u8, bytes, "-0.0") == null);
+    try testing.expectStringStartsWith(bytes, "<svg ");
+    try testing.expectStringEndsWith(bytes, "</svg>");
+    try testing.expect(mem.find(u8, bytes, "NaN") == null);
+    try testing.expect(mem.find(u8, bytes, "Infinity") == null);
+    try testing.expect(mem.find(u8, bytes, "=-0") == null);
+    try testing.expect(mem.find(u8, bytes, "-0.0") == null);
     const vb = viewBoxOf(bytes) orelse return error.TestUnexpectedResult;
-    try std.testing.expect(std.math.isFinite(vb.x) and std.math.isFinite(vb.y));
-    try std.testing.expect(vb.w > 0 and vb.h > 0);
+    try testing.expect(std.math.isFinite(vb.x) and std.math.isFinite(vb.y));
+    try testing.expect(vb.w > 0 and vb.h > 0);
     return bytes;
 }
 
@@ -237,10 +239,10 @@ fn labelAppears(
 }
 
 test "official flowchart files render valid deterministic SVG with labels" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const io = std.testing.io;
+    const io = testing.io;
     const Case = struct { file: []const u8, labels: []const []const u8 };
     const cases = [_]Case{
         .{ .file = "corpus/official/flowchart_basic.mmd", .labels = &.{
@@ -283,23 +285,23 @@ test "official flowchart files render valid deterministic SVG with labels" {
         } },
     };
     for (cases) |case| {
-        const source = try std.Io.Dir.cwd().readFileAlloc(io, case.file, arena, .limited(1 << 20));
+        const source = try Io.Dir.cwd().readFileAlloc(io, case.file, arena, .limited(1 << 20));
         const bytes = try checkScene(arena, source, .{});
         const again = try checkScene(arena, source, .{});
-        try std.testing.expectEqualStrings(bytes, again);
+        try testing.expectEqualStrings(bytes, again);
         const hay = try textHaystack(arena, bytes);
         for (case.labels) |label| {
-            try std.testing.expect(mem.find(u8, hay, label) != null);
+            try testing.expect(mem.find(u8, hay, label) != null);
         }
     }
 }
 
 test "all 114 docs examples render deterministically with visible labels" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const io = std.testing.io;
-    const raw = try std.Io.Dir.cwd().readFileAlloc(
+    const io = testing.io;
+    const raw = try Io.Dir.cwd().readFileAlloc(
         io,
         "corpus/mermaid-12.1.0/docs/flowchart-docs.json",
         arena,
@@ -307,7 +309,7 @@ test "all 114 docs examples render deterministically with visible labels" {
     );
     const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, raw, .{});
     const docs = parsed.array.items;
-    try std.testing.expectEqual(@as(usize, 114), docs.len);
+    try testing.expectEqual(@as(usize, 114), docs.len);
     for (docs, 0..) |doc, index| {
         const source = try stripDoc(arena, doc.string);
         const bytes = try checkScene(arena, source, .{});
@@ -319,20 +321,20 @@ test "all 114 docs examples render deterministically with visible labels" {
             // hidden members of collapsed subgraphs are replaced by the group.
             if (m.subgraph_index.get(v.id) != null) continue;
             if (hiddenInCollapsed(&m, v.id)) continue;
-            try std.testing.expect(try labelAppears(hay, v.text, v.label_type, arena));
+            try testing.expect(try labelAppears(hay, v.text, v.label_type, arena));
         }
         if (index == 0 or index == 3 or index == 21 or index == 68 or index == 80 or
             index == 91 or index == 95 or index == 99 or index == 100 or index == 101 or
             index == 102 or index == 107 or index == 108)
         {
             const again = try checkScene(arena, source, .{});
-            try std.testing.expectEqualStrings(bytes, again);
+            try testing.expectEqualStrings(bytes, again);
         }
     }
 }
 
 test "directions keep labels upright and geometry finite" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const dirs = [_][]const u8{ "TB", "BT", "LR", "RL" };
@@ -343,22 +345,22 @@ test "directions keep labels upright and geometry finite" {
         );
         const bytes = try checkScene(arena, source, .{});
         const hay = try textHaystack(arena, bytes);
-        try std.testing.expect(mem.find(u8, hay, "Start") != null);
-        try std.testing.expect(mem.find(u8, hay, "Choice") != null);
-        try std.testing.expect(mem.find(u8, hay, "End") != null);
-        try std.testing.expect(mem.find(u8, hay, "go") != null);
-        try std.testing.expect(mem.find(u8, bytes, "<path ") != null);
+        try testing.expect(mem.find(u8, hay, "Start") != null);
+        try testing.expect(mem.find(u8, hay, "Choice") != null);
+        try testing.expect(mem.find(u8, hay, "End") != null);
+        try testing.expect(mem.find(u8, hay, "go") != null);
+        try testing.expect(mem.find(u8, bytes, "<path ") != null);
         const vb = viewBoxOf(bytes).?;
         if (mem.eql(u8, dir, "LR") or mem.eql(u8, dir, "RL")) {
-            try std.testing.expect(vb.w > vb.h);
+            try testing.expect(vb.w > vb.h);
         } else {
-            try std.testing.expect(vb.h > vb.w);
+            try testing.expect(vb.h > vb.w);
         }
     }
 }
 
 test "core layout edge cases: cycles, long edges, self loops, parallel edges" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const sources = [_][]const u8{
@@ -377,26 +379,26 @@ test "core layout edge cases: cycles, long edges, self loops, parallel edges" {
     }
     const labeled = try checkScene(arena, sources[5], .{});
     const hay = try textHaystack(arena, labeled);
-    try std.testing.expect(mem.find(u8, hay, "first") != null);
-    try std.testing.expect(mem.find(u8, hay, "second") != null);
-    try std.testing.expect(mem.find(u8, hay, "dotted") != null);
-    try std.testing.expect(mem.find(u8, labeled, "fill-opacity=\"0.5\"") != null);
+    try testing.expect(mem.find(u8, hay, "first") != null);
+    try testing.expect(mem.find(u8, hay, "second") != null);
+    try testing.expect(mem.find(u8, hay, "dotted") != null);
+    try testing.expect(mem.find(u8, labeled, "fill-opacity=\"0.5\"") != null);
     const invisible = try checkScene(arena, sources[6], .{});
-    try std.testing.expect(mem.find(u8, invisible, "stroke-dasharray") == null);
+    try testing.expect(mem.find(u8, invisible, "stroke-dasharray") == null);
 }
 
 test "malformed input returns a clean error" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    try std.testing.expectError(
+    try testing.expectError(
         error.SyntaxError,
         renderScene(arena, "flowchart LR\n  A[unclosed\n", .{}),
     );
 }
 
 test "collapsed and nested subgraphs" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const collapsed = "flowchart TD\n" ++
@@ -407,10 +409,10 @@ test "collapsed and nested subgraphs" {
     const collapsed_svg = try checkScene(arena, collapsed, .{});
     {
         const hay = try textHaystack(arena, collapsed_svg);
-        try std.testing.expect(mem.find(u8, hay, "My Group") != null);
-        try std.testing.expect(mem.find(u8, hay, "\nA\n") == null);
-        try std.testing.expect(mem.find(u8, hay, "\nB\n") == null);
-        try std.testing.expect(mem.find(u8, hay, "\nC\n") == null);
+        try testing.expect(mem.find(u8, hay, "My Group") != null);
+        try testing.expect(mem.find(u8, hay, "\nA\n") == null);
+        try testing.expect(mem.find(u8, hay, "\nB\n") == null);
+        try testing.expect(mem.find(u8, hay, "\nC\n") == null);
     }
     const nested = "flowchart TB\n" ++
         "  subgraph Outer\n" ++
@@ -426,16 +428,16 @@ test "collapsed and nested subgraphs" {
         "Outer", "Inner", "Empty", "x1", "x2", "y1", "y2", "start", "finish",
     };
     for (nested_labels) |label| {
-        try std.testing.expect(mem.find(u8, hay, label) != null);
+        try testing.expect(mem.find(u8, hay, label) != null);
     }
-    try std.testing.expect(mem.find(u8, nested_svg, "fill=\"#ffffde\"") != null);
+    try testing.expect(mem.find(u8, nested_svg, "fill=\"#ffffde\"") != null);
 }
 
 test "generated 100-node 100-edge diagram is deterministic and finite" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    var out: std.Io.Writer.Allocating = .init(arena);
+    var out: Io.Writer.Allocating = .init(arena);
     try out.writer.writeAll("flowchart TB\n");
     for (0..49) |i| {
         try out.writer.print("  n{d} --> n{d}\n", .{ i, i + 1 });
@@ -446,7 +448,7 @@ test "generated 100-node 100-edge diagram is deterministic and finite" {
     try out.writer.writeAll("  n99 --> n0\n");
     const bytes = try checkScene(arena, out.written(), .{});
     const again = try checkScene(arena, out.written(), .{});
-    try std.testing.expectEqualStrings(bytes, again);
+    try testing.expectEqualStrings(bytes, again);
     const hay = try textHaystack(arena, bytes);
-    try std.testing.expect(mem.find(u8, hay, "fan 99") != null);
+    try testing.expect(mem.find(u8, hay, "fan 99") != null);
 }

@@ -18,6 +18,7 @@
 //! lives in `arena`; the model borrows `text` and the scene borrows arena storage.
 
 const std = @import("std");
+const Io = std.Io;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
@@ -106,30 +107,61 @@ pub const Kind = enum {
 pub const Element = struct {
     alias: []const u8,
     label: []const u8,
-    descr: []const u8 = "",
-    techn: ?[]const u8 = null,
-    tags: ?[]const u8 = null,
-    sprite: ?[]const u8 = null,
-    link: ?[]const u8 = null,
-    parent: ?u32 = null,
+    descr: []const u8,
+    techn: ?[]const u8,
+    tags: ?[]const u8,
+    sprite: ?[]const u8,
+    link: ?[]const u8,
+    parent: ?u32,
     kind: Kind,
-    fill_color: ?scene.Color = null,
-    stroke_color: ?scene.Color = null,
-    text_color: ?scene.Color = null,
+    fill_color: ?scene.Color,
+    stroke_color: ?scene.Color,
+    text_color: ?scene.Color,
+    pub fn init(alias: []const u8, label: []const u8, kind: Kind) Element {
+        return .{
+            .alias = alias,
+            .label = label,
+            .kind = kind,
+            .descr = "",
+            .techn = null,
+            .tags = null,
+            .sprite = null,
+            .link = null,
+            .parent = null,
+            .fill_color = null,
+            .stroke_color = null,
+            .text_color = null,
+        };
+    }
 };
 
 pub const Boundary = struct {
     alias: []const u8,
     label: []const u8,
-    type_text: []const u8 = "",
-    descr: []const u8 = "",
-    tags: ?[]const u8 = null,
-    link: ?[]const u8 = null,
-    parent: ?u32 = null,
-    deployment: bool = false,
-    fill_color: ?scene.Color = null,
-    stroke_color: ?scene.Color = null,
-    text_color: ?scene.Color = null,
+    type_text: []const u8,
+    descr: []const u8,
+    tags: ?[]const u8,
+    link: ?[]const u8,
+    parent: ?u32,
+    deployment: bool,
+    fill_color: ?scene.Color,
+    stroke_color: ?scene.Color,
+    text_color: ?scene.Color,
+    pub fn init(alias: []const u8, label: []const u8) Boundary {
+        return .{
+            .alias = alias,
+            .label = label,
+            .type_text = "",
+            .descr = "",
+            .tags = null,
+            .link = null,
+            .parent = null,
+            .deployment = false,
+            .fill_color = null,
+            .stroke_color = null,
+            .text_color = null,
+        };
+    }
 };
 
 pub const RelKind = enum {
@@ -146,29 +178,57 @@ pub const RelKind = enum {
 pub const Rel = struct {
     from: []const u8,
     to: []const u8,
-    label: []const u8 = "",
-    techn: []const u8 = "",
-    descr: []const u8 = "",
-    sprite: ?[]const u8 = null,
-    tags: ?[]const u8 = null,
-    link: ?[]const u8 = null,
-    kind: RelKind = .rel,
-    offset_x: i32 = 0,
-    offset_y: i32 = 0,
-    line_color: ?scene.Color = null,
-    text_color: ?scene.Color = null,
+    label: []const u8,
+    techn: []const u8,
+    descr: []const u8,
+    sprite: ?[]const u8,
+    tags: ?[]const u8,
+    link: ?[]const u8,
+    kind: RelKind,
+    offset_x: i32,
+    offset_y: i32,
+    line_color: ?scene.Color,
+    text_color: ?scene.Color,
+    pub fn init(from: []const u8, to: []const u8) Rel {
+        return .{
+            .from = from,
+            .to = to,
+            .label = "",
+            .techn = "",
+            .descr = "",
+            .sprite = null,
+            .tags = null,
+            .link = null,
+            .kind = .rel,
+            .offset_x = 0,
+            .offset_y = 0,
+            .line_color = null,
+            .text_color = null,
+        };
+    }
 };
 
 pub const Model = struct {
-    c4_type: []const u8 = "",
-    title: ?[]const u8 = null,
-    acc_title: ?[]const u8 = null,
-    acc_descr: ?[]const u8 = null,
-    shapes: []const Element = &.{},
-    boundaries: []const Boundary = &.{},
-    rels: []const Rel = &.{},
-    shape_in_row: u32 = default_shape_in_row,
-    boundary_in_row: u32 = default_boundary_in_row,
+    c4_type: []const u8,
+    title: ?[]const u8,
+    acc_title: ?[]const u8,
+    acc_descr: ?[]const u8,
+    shapes: []const Element,
+    boundaries: []const Boundary,
+    rels: []const Rel,
+    shape_in_row: u32,
+    boundary_in_row: u32,
+    pub const empty: Model = .{
+        .c4_type = "",
+        .title = null,
+        .acc_title = null,
+        .acc_descr = null,
+        .shapes = &.{},
+        .boundaries = &.{},
+        .rels = &.{},
+        .shape_in_row = default_shape_in_row,
+        .boundary_in_row = default_boundary_in_row,
+    };
 };
 
 // ---------------------------------------------------------------------------
@@ -293,7 +353,7 @@ const Parser = struct {
     stack: std.ArrayList(u32) = .empty,
     pending_boundary: ?u32 = null,
     header_seen: bool = false,
-    model: Model = .{},
+    model: Model = .empty,
 
     fn currentParent(self: *const Parser) ?u32 {
         if (self.stack.items.len == 0) return null;
@@ -936,6 +996,7 @@ fn rgbColor(rgb: u24) scene.Color {
         .r = @intCast((rgb >> 16) & 0xFF),
         .g = @intCast((rgb >> 8) & 0xFF),
         .b = @intCast(rgb & 0xFF),
+        .a = 1.0,
     };
 }
 
@@ -944,7 +1005,7 @@ fn parseHexColor(hex: []const u8) ?scene.Color {
         const r = hexDigit(hex[0]) orelse return null;
         const g = hexDigit(hex[1]) orelse return null;
         const b = hexDigit(hex[2]) orelse return null;
-        return .{ .r = r * 17, .g = g * 17, .b = b * 17 };
+        return .{ .r = r * 17, .g = g * 17, .b = b * 17, .a = 1.0 };
     }
     if (hex.len == 6) {
         const r1 = hexDigit(hex[0]) orelse return null;
@@ -953,7 +1014,7 @@ fn parseHexColor(hex: []const u8) ?scene.Color {
         const g2 = hexDigit(hex[3]) orelse return null;
         const b1 = hexDigit(hex[4]) orelse return null;
         const b2 = hexDigit(hex[5]) orelse return null;
-        return .{ .r = r1 * 16 + r2, .g = g1 * 16 + g2, .b = b1 * 16 + b2 };
+        return .{ .r = r1 * 16 + r2, .g = g1 * 16 + g2, .b = b1 * 16 + b2, .a = 1.0 };
     }
     return null;
 }
@@ -2546,7 +2607,7 @@ fn stripCommentLines(arena: Allocator, source: []const u8) ![]const u8 {
 
 fn renderSvg(arena: Allocator, source: []const u8) ![]const u8 {
     const sc = try renderScene(arena, source, .{});
-    var out: std.Io.Writer.Allocating = .init(arena);
+    var out: Io.Writer.Allocating = .init(arena);
     try svg.write(&sc, &out.writer);
     return out.written();
 }
@@ -2619,7 +2680,7 @@ fn textHaystack(arena: Allocator, sc: *const scene.Scene) ![]const u8 {
 }
 
 fn loadDocs(arena: Allocator, path: []const u8) ![]const []const u8 {
-    const docs_json = try std.Io.Dir.cwd().readFileAlloc(
+    const docs_json = try Io.Dir.cwd().readFileAlloc(
         testing.io,
         path,
         arena,

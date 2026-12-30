@@ -16,6 +16,8 @@
 
 const std = @import("std");
 const ascii = std.ascii;
+const assert = std.debug.assert;
+const Io = std.Io;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
@@ -63,13 +65,26 @@ pub const SeriesKind = enum { bar, line };
 
 pub const DataPoint = struct {
     value: f64,
-    label: []const u8 = "",
+    label: []const u8,
+    pub fn init(value: f64) DataPoint {
+        return .{
+            .value = value,
+            .label = "",
+        };
+    }
 };
 
 pub const Series = struct {
-    title: []const u8 = "",
+    title: []const u8,
     kind: SeriesKind,
     points: []const DataPoint,
+    pub fn init(kind: SeriesKind, points: []const DataPoint) Series {
+        return .{
+            .kind = kind,
+            .points = points,
+            .title = "",
+        };
+    }
 };
 
 pub const Orientation = enum { vertical, horizontal };
@@ -81,19 +96,33 @@ pub const XAxis = union(enum) {
 };
 
 pub const YAxis = struct {
-    title: []const u8 = "",
-    min: ?f64 = null,
-    max: ?f64 = null,
+    title: []const u8,
+    min: ?f64,
+    max: ?f64,
+    pub const empty: YAxis = .{
+        .title = "",
+        .min = null,
+        .max = null,
+    };
 };
 
 pub const Model = struct {
-    title: ?[]const u8 = null,
-    acc_title: ?[]const u8 = null,
-    acc_descr: ?[]const u8 = null,
-    orientation: Orientation = .vertical,
-    x_axis: XAxis = .{ .unset = .{} },
-    y_axis: YAxis = .{},
-    series: []const Series = &.{},
+    title: ?[]const u8,
+    acc_title: ?[]const u8,
+    acc_descr: ?[]const u8,
+    orientation: Orientation,
+    x_axis: XAxis,
+    y_axis: YAxis,
+    series: []const Series,
+    pub const empty: Model = .{
+        .title = null,
+        .acc_title = null,
+        .acc_descr = null,
+        .orientation = .vertical,
+        .x_axis = .{ .unset = .{} },
+        .y_axis = YAxis.empty,
+        .series = &.{},
+    };
 };
 
 // ---------------------------------------------------------------------------
@@ -121,7 +150,7 @@ const AxisRange = struct {
 
 const Parser = struct {
     arena: Allocator,
-    model: Model = .{},
+    model: Model = .empty,
     series: std.ArrayList(Series) = .empty,
     lines: LineIterator,
 
@@ -725,7 +754,7 @@ const Layout = struct {
             const from = self.categoryAxisPoint(mark.frac);
             op = pushSegment(ops, op, from, self.catTickEnd(from));
         }
-        std.debug.assert(op == ops.len);
+        assert(op == ops.len);
         self.add(.{ .path = .{ .ops = ops, .paint = .{
             .stroke = th.line_color,
             .stroke_width = th.stroke_width,
@@ -1493,6 +1522,7 @@ fn hex(rgb: u24) scene.Color {
         .r = @intCast((rgb >> 16) & 0xFF),
         .g = @intCast((rgb >> 8) & 0xFF),
         .b = @intCast(rgb & 0xFF),
+        .a = 1.0,
     };
 }
 
@@ -1689,7 +1719,7 @@ fn stripFrontmatter(source: []const u8) []const u8 {
 
 fn renderSvg(arena: Allocator, source: []const u8, opts: Options) ![]const u8 {
     const sc = try renderScene(arena, source, opts);
-    var out: std.Io.Writer.Allocating = .init(arena);
+    var out: Io.Writer.Allocating = .init(arena);
     try svg_mod.write(&sc, &out.writer);
     return out.written();
 }
@@ -1780,7 +1810,7 @@ test "renders all 8 docs examples" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const docs_json = try std.Io.Dir.cwd().readFileAlloc(
+    const docs_json = try Io.Dir.cwd().readFileAlloc(
         testing.io,
         "corpus/mermaid-12.1.0/docs/xychart-docs.json",
         arena,

@@ -22,9 +22,13 @@
 //! sorting is bytewise, and no hash-map iteration reaches the output.
 
 const std = @import("std");
+const assert = std.debug.assert;
+const print = std.debug.print;
+const Io = std.Io;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
+const testing = std.testing;
 
 const options = @import("../options.zig");
 const Options = options.Options;
@@ -95,10 +99,16 @@ pub const Style = struct {
 };
 
 pub const Model = struct {
-    title: ?[]const u8 = null,
-    subsets: []const Subset = &.{},
-    text_nodes: []const TextNode = &.{},
-    styles: []const Style = &.{},
+    title: ?[]const u8,
+    subsets: []const Subset,
+    text_nodes: []const TextNode,
+    styles: []const Style,
+    pub const empty: Model = .{
+        .title = null,
+        .subsets = &.{},
+        .text_nodes = &.{},
+        .styles = &.{},
+    };
 };
 
 // ---------------------------------------------------------------------------
@@ -1260,13 +1270,14 @@ fn emitScene(
     emitCircles(items, &index, circles, regions, info.names, scale, frame);
     emitBackdrops(items, &index, regions, boxes, scale, frame);
     emitTexts(items, &index, regions, boxes, scale, frame, opts);
-    std.debug.assert(index == total);
+    assert(index == total);
     return .{
         .view_box = .{ .x = 0, .y = 0, .w = frame.width, .h = frame.height },
         .items = items,
         .background = th.background,
         .font_family = th.font_family,
         .title = model.title,
+        .desc = null,
     };
 }
 
@@ -1420,7 +1431,7 @@ fn inkOn(background: scene.Color, fallback: scene.Color) scene.Color {
     const g = (@as(f32, @floatFromInt(background.g)) * alpha + 255.0 * (1 - alpha)) / 255.0;
     const b = (@as(f32, @floatFromInt(background.b)) * alpha + 255.0 * (1 - alpha)) / 255.0;
     const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
-    if (luminance < 0.45) return .{ .r = 0xFF, .g = 0xFF, .b = 0xFF };
+    if (luminance < 0.45) return .{ .r = 0xFF, .g = 0xFF, .b = 0xFF, .a = 1.0 };
     return fallback;
 }
 
@@ -1432,6 +1443,7 @@ fn hex(rgb: u24) scene.Color {
         .r = @intCast((rgb >> 16) & 0xFF),
         .g = @intCast((rgb >> 8) & 0xFF),
         .b = @intCast(rgb & 0xFF),
+        .a = 1.0,
     };
 }
 
@@ -1608,12 +1620,12 @@ fn stripFrontmatter(source: []const u8) []const u8 {
 }
 
 fn testArena() std.heap.ArenaAllocator {
-    return .init(std.testing.allocator);
+    return .init(testing.allocator);
 }
 
 fn renderSvg(arena: Allocator, source: []const u8, opts: Options, buffer: []u8) ![]const u8 {
     const sc = try renderScene(arena, source, opts);
-    var writer: std.Io.Writer = .fixed(buffer);
+    var writer: Io.Writer = .fixed(buffer);
     try svg_mod.write(&sc, &writer);
     return writer.buffered();
 }
@@ -1623,14 +1635,14 @@ test "parse respects venn grammar defaults" {
     defer state.deinit();
     const arena = state.allocator();
     const model = try parse(arena, "venn-beta\n  title foo bar\n  set A\n  set B\n  union A,B\n");
-    try std.testing.expectEqualStrings("foo bar", model.title.?);
-    try std.testing.expectEqual(@as(usize, 3), model.subsets.len);
-    try std.testing.expectEqual(@as(f64, 10), model.subsets[0].size);
-    try std.testing.expectEqual(@as(f64, 10), model.subsets[1].size);
-    try std.testing.expectEqual(@as(f64, 2.5), model.subsets[2].size);
-    try std.testing.expect(model.subsets[2].label == null);
-    try std.testing.expectEqualStrings("A", model.subsets[2].sets[0]);
-    try std.testing.expectEqualStrings("B", model.subsets[2].sets[1]);
+    try testing.expectEqualStrings("foo bar", model.title.?);
+    try testing.expectEqual(@as(usize, 3), model.subsets.len);
+    try testing.expectEqual(@as(f64, 10), model.subsets[0].size);
+    try testing.expectEqual(@as(f64, 10), model.subsets[1].size);
+    try testing.expectEqual(@as(f64, 2.5), model.subsets[2].size);
+    try testing.expect(model.subsets[2].label == null);
+    try testing.expectEqualStrings("A", model.subsets[2].sets[0]);
+    try testing.expectEqualStrings("B", model.subsets[2].sets[1]);
 }
 
 test "parse labels, sizes, quoted identifiers, and styles" {
@@ -1651,26 +1663,26 @@ test "parse labels, sizes, quoted identifiers, and styles" {
         "  style A fill:rgba(255, 0, 128, 0.5)\n" ++
         "  style A1 color:red\n";
     const model = try parse(arena, source);
-    try std.testing.expectEqual(@as(usize, 6), model.subsets.len);
-    try std.testing.expectEqualStrings("Alpha", model.subsets[0].label.?);
-    try std.testing.expectEqual(@as(f64, 20), model.subsets[0].size);
-    try std.testing.expectEqualStrings("B B", model.subsets[1].sets[0]);
-    try std.testing.expectEqualStrings("Gamma", model.subsets[2].label.?);
-    try std.testing.expectEqualStrings("AB", model.subsets[3].label.?);
-    try std.testing.expectEqual(@as(f64, 5.3), model.subsets[3].size);
-    try std.testing.expectEqualStrings("A", model.subsets[4].sets[0]);
-    try std.testing.expectEqualStrings("B B", model.subsets[4].sets[1]);
-    try std.testing.expectEqualStrings("C", model.subsets[4].sets[2]);
-    try std.testing.expectEqualStrings("spaced", model.subsets[5].label.?);
-    try std.testing.expectEqual(@as(usize, 1), model.text_nodes.len);
-    try std.testing.expectEqualStrings("A1", model.text_nodes[0].id);
-    try std.testing.expectEqualStrings("foo bar", model.text_nodes[0].label.?);
-    try std.testing.expectEqual(@as(usize, 4), model.styles.len);
-    try std.testing.expectEqual(@as(usize, 2), model.styles[0].props.len);
-    try std.testing.expectEqualStrings("fill", model.styles[0].props[0].key);
-    try std.testing.expectEqualStrings("#ff6b6b", model.styles[0].props[0].value);
-    try std.testing.expectEqualStrings("rgb(255, 0, 128)", model.styles[1].props[0].value);
-    try std.testing.expectEqualStrings("rgba(255, 0, 128, 0.5)", model.styles[2].props[0].value);
+    try testing.expectEqual(@as(usize, 6), model.subsets.len);
+    try testing.expectEqualStrings("Alpha", model.subsets[0].label.?);
+    try testing.expectEqual(@as(f64, 20), model.subsets[0].size);
+    try testing.expectEqualStrings("B B", model.subsets[1].sets[0]);
+    try testing.expectEqualStrings("Gamma", model.subsets[2].label.?);
+    try testing.expectEqualStrings("AB", model.subsets[3].label.?);
+    try testing.expectEqual(@as(f64, 5.3), model.subsets[3].size);
+    try testing.expectEqualStrings("A", model.subsets[4].sets[0]);
+    try testing.expectEqualStrings("B B", model.subsets[4].sets[1]);
+    try testing.expectEqualStrings("C", model.subsets[4].sets[2]);
+    try testing.expectEqualStrings("spaced", model.subsets[5].label.?);
+    try testing.expectEqual(@as(usize, 1), model.text_nodes.len);
+    try testing.expectEqualStrings("A1", model.text_nodes[0].id);
+    try testing.expectEqualStrings("foo bar", model.text_nodes[0].label.?);
+    try testing.expectEqual(@as(usize, 4), model.styles.len);
+    try testing.expectEqual(@as(usize, 2), model.styles[0].props.len);
+    try testing.expectEqualStrings("fill", model.styles[0].props[0].key);
+    try testing.expectEqualStrings("#ff6b6b", model.styles[0].props[0].value);
+    try testing.expectEqualStrings("rgb(255, 0, 128)", model.styles[1].props[0].value);
+    try testing.expectEqualStrings("rgba(255, 0, 128, 0.5)", model.styles[2].props[0].value);
 }
 
 test "parse indented text nodes and errors" {
@@ -1680,28 +1692,28 @@ test "parse indented text nodes and errors" {
     const source = "venn-beta\n  set A[\"Frontend\"]\n    text A1\n    text A2\n" ++
         "  set B\n    text B1\n  union A,B\n    text AB1[\"shared note\"]\n";
     const model = try parse(arena, source);
-    try std.testing.expectEqual(@as(usize, 4), model.text_nodes.len);
-    try std.testing.expectEqualStrings("A", model.text_nodes[0].sets[0]);
-    try std.testing.expect(model.text_nodes[0].label == null);
-    try std.testing.expectEqualStrings("shared note", model.text_nodes[3].label.?);
-    try std.testing.expectEqualStrings("A", model.text_nodes[3].sets[0]);
-    try std.testing.expectEqualStrings("B", model.text_nodes[3].sets[1]);
+    try testing.expectEqual(@as(usize, 4), model.text_nodes.len);
+    try testing.expectEqualStrings("A", model.text_nodes[0].sets[0]);
+    try testing.expect(model.text_nodes[0].label == null);
+    try testing.expectEqualStrings("shared note", model.text_nodes[3].label.?);
+    try testing.expectEqualStrings("A", model.text_nodes[3].sets[0]);
+    try testing.expectEqualStrings("B", model.text_nodes[3].sets[1]);
 
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, ""));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "flowchart LR\n"));
-    try std.testing.expectError(error.NoSets, parse(arena, "venn-beta\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "venn-beta\n  set A,B\n"));
-    try std.testing.expectError(error.UnionTooFew, parse(arena, "venn-beta\n  union A\n"));
-    try std.testing.expectError(
+    try testing.expectError(error.InvalidSyntax, parse(arena, ""));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "flowchart LR\n"));
+    try testing.expectError(error.NoSets, parse(arena, "venn-beta\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "venn-beta\n  set A,B\n"));
+    try testing.expectError(error.UnionTooFew, parse(arena, "venn-beta\n  union A\n"));
+    try testing.expectError(
         error.UnknownSet,
         parse(arena, "venn-beta\n  set Foo\n  union Foo,Buz\n"),
     );
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "venn-beta\n  text X\n"));
-    try std.testing.expectError(
+    try testing.expectError(error.InvalidSyntax, parse(arena, "venn-beta\n  text X\n"));
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "venn-beta\n  set A\n  style A fill\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.InvalidNumber,
         parse(arena, "venn-beta\n  set A:abc\n"),
     );
@@ -1724,19 +1736,19 @@ test "parse renders docs examples with expected labels" {
         const arena = state.allocator();
         var buffer: [32 * 1024]u8 = undefined;
         const svg = try renderSvg(arena, stripFrontmatter(source), .{}, &buffer);
-        try std.testing.expectStringStartsWith(svg, "<svg ");
-        try std.testing.expectStringEndsWith(svg, "</g></svg>");
-        try std.testing.expect(mem.find(u8, svg, "NaN") == null);
-        try std.testing.expect(mem.find(u8, svg, "inf") == null);
+        try testing.expectStringStartsWith(svg, "<svg ");
+        try testing.expectStringEndsWith(svg, "</g></svg>");
+        try testing.expect(mem.find(u8, svg, "NaN") == null);
+        try testing.expect(mem.find(u8, svg, "inf") == null);
         for (needles) |needle| {
             if (mem.find(u8, svg, needle) == null) {
-                std.debug.print("missing '{s}' in:\n{s}\n", .{ needle, svg });
+                print("missing '{s}' in:\n{s}\n", .{ needle, svg });
                 return error.TestUnexpectedResult;
             }
         }
         var again: [32 * 1024]u8 = undefined;
         const second = try renderSvg(arena, stripFrontmatter(source), .{}, &again);
-        try std.testing.expectEqualStrings(svg, second);
+        try testing.expectEqualStrings(svg, second);
     }
 }
 
@@ -1744,18 +1756,18 @@ test "docs corpus has eight examples that all parse" {
     var state = testArena();
     defer state.deinit();
     const arena = state.allocator();
-    const data = try std.Io.Dir.cwd().readFileAlloc(
-        std.testing.io,
+    const data = try Io.Dir.cwd().readFileAlloc(
+        testing.io,
         "corpus/mermaid-12.1.0/docs/venn-docs.json",
         arena,
         .limited(1 << 20),
     );
     const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, data, .{});
     const items = parsed.array.items;
-    try std.testing.expectEqual(@as(usize, 8), items.len);
+    try testing.expectEqual(@as(usize, 8), items.len);
     for (items) |item| {
         const model = try parse(arena, stripFrontmatter(item.string));
-        try std.testing.expect(model.subsets.len >= 1);
+        try testing.expect(model.subsets.len >= 1);
     }
 }
 
@@ -1768,66 +1780,66 @@ test "styles drive circle fill and label colors" {
         "  style A1 color:red\n";
     var buffer: [32 * 1024]u8 = undefined;
     const svg = try renderSvg(arena, source, .{}, &buffer);
-    try std.testing.expect(mem.find(u8, svg, "fill=\"#102030\"") != null);
-    try std.testing.expect(mem.find(u8, svg, "fill=\"#ffd700\"") != null);
-    try std.testing.expect(mem.find(u8, svg, "fill=\"#00ff00\"") != null);
+    try testing.expect(mem.find(u8, svg, "fill=\"#102030\"") != null);
+    try testing.expect(mem.find(u8, svg, "fill=\"#ffd700\"") != null);
+    try testing.expect(mem.find(u8, svg, "fill=\"#00ff00\"") != null);
     const sc = try renderScene(arena, source, .{});
     var found_dark_text = false;
     for (sc.items) |item| {
         if (item == .text) {
             if (mem.eql(u8, item.text.text, "Alpha")) {
-                try std.testing.expectEqual(@as(u8, 0xFF), item.text.color.r);
+                try testing.expectEqual(@as(u8, 0xFF), item.text.color.r);
                 found_dark_text = true;
             }
         }
     }
-    try std.testing.expect(found_dark_text);
+    try testing.expect(found_dark_text);
 }
 
 test "color parser handles hex, functions, and names" {
-    try std.testing.expectEqual(@as(u8, 0x11), parseColor("#123").?.r);
-    try std.testing.expectEqual(@as(u8, 0x22), parseColor("#123").?.g);
-    try std.testing.expectEqual(@as(u8, 0x33), parseColor("#123").?.b);
-    try std.testing.expectEqual(@as(u8, 0xAB), parseColor("#aBcDeF").?.r);
-    try std.testing.expectEqual(@as(f32, 1.0), parseColor("gold").?.a);
-    try std.testing.expectEqual(@as(u8, 0xFF), parseColor("red").?.r);
+    try testing.expectEqual(@as(u8, 0x11), parseColor("#123").?.r);
+    try testing.expectEqual(@as(u8, 0x22), parseColor("#123").?.g);
+    try testing.expectEqual(@as(u8, 0x33), parseColor("#123").?.b);
+    try testing.expectEqual(@as(u8, 0xAB), parseColor("#aBcDeF").?.r);
+    try testing.expectEqual(@as(f32, 1.0), parseColor("gold").?.a);
+    try testing.expectEqual(@as(u8, 0xFF), parseColor("red").?.r);
     const rgba = parseColor("rgba(255, 0, 128, 0.5)").?;
-    try std.testing.expectEqual(@as(u8, 255), rgba.r);
-    try std.testing.expectEqual(@as(u8, 0), rgba.g);
-    try std.testing.expectEqual(@as(u8, 128), rgba.b);
-    try std.testing.expectEqual(@as(f32, 0.5), rgba.a);
-    try std.testing.expect(parseColor("not-a-color") == null);
-    try std.testing.expect(parseColor("#12") == null);
-    try std.testing.expect(parseColor("rgb(1, 2)") == null);
+    try testing.expectEqual(@as(u8, 255), rgba.r);
+    try testing.expectEqual(@as(u8, 0), rgba.g);
+    try testing.expectEqual(@as(u8, 128), rgba.b);
+    try testing.expectEqual(@as(f32, 0.5), rgba.a);
+    try testing.expect(parseColor("not-a-color") == null);
+    try testing.expect(parseColor("#12") == null);
+    try testing.expect(parseColor("rgb(1, 2)") == null);
 }
 
 fn checkFiniteItems(sc: scene.Scene) !void {
     const box = sc.view_box;
-    try std.testing.expect(box.isFinite());
-    try std.testing.expect(box.w > 0);
-    try std.testing.expect(box.h > 0);
+    try testing.expect(box.isFinite());
+    try testing.expect(box.w > 0);
+    try testing.expect(box.h > 0);
     for (sc.items) |item| {
         switch (item) {
             .rect => |rect| {
-                try std.testing.expect(rect.rect.isFinite());
-                try std.testing.expect(rect.rect.x >= box.x);
-                try std.testing.expect(rect.rect.y >= box.y);
-                try std.testing.expect(rect.rect.x + rect.rect.w <= box.x + box.w + 0.01);
-                try std.testing.expect(rect.rect.y + rect.rect.h <= box.y + box.h + 0.01);
+                try testing.expect(rect.rect.isFinite());
+                try testing.expect(rect.rect.x >= box.x);
+                try testing.expect(rect.rect.y >= box.y);
+                try testing.expect(rect.rect.x + rect.rect.w <= box.x + box.w + 0.01);
+                try testing.expect(rect.rect.y + rect.rect.h <= box.y + box.h + 0.01);
             },
             .ellipse => |ellipse| {
-                try std.testing.expect(ellipse.rect.isFinite());
-                try std.testing.expect(ellipse.rect.x >= box.x);
-                try std.testing.expect(ellipse.rect.y >= box.y);
-                try std.testing.expect(ellipse.rect.x + ellipse.rect.w <= box.x + box.w + 0.01);
-                try std.testing.expect(ellipse.rect.y + ellipse.rect.h <= box.y + box.h + 0.01);
+                try testing.expect(ellipse.rect.isFinite());
+                try testing.expect(ellipse.rect.x >= box.x);
+                try testing.expect(ellipse.rect.y >= box.y);
+                try testing.expect(ellipse.rect.x + ellipse.rect.w <= box.x + box.w + 0.01);
+                try testing.expect(ellipse.rect.y + ellipse.rect.h <= box.y + box.h + 0.01);
             },
             .text => |text| {
-                try std.testing.expect(text.pos.isFinite());
-                try std.testing.expect(text.pos.x >= box.x);
-                try std.testing.expect(text.pos.x <= box.x + box.w);
-                try std.testing.expect(text.pos.y >= box.y);
-                try std.testing.expect(text.pos.y <= box.y + box.h);
+                try testing.expect(text.pos.isFinite());
+                try testing.expect(text.pos.x >= box.x);
+                try testing.expect(text.pos.x <= box.x + box.w);
+                try testing.expect(text.pos.y >= box.y);
+                try testing.expect(text.pos.y <= box.y + box.h);
             },
             .path => return error.TestUnexpectedResult,
         }
@@ -1873,9 +1885,9 @@ test "fifty sets with overlapping unions stay finite" {
         if (item == .text) text_count += 1;
         if (item == .ellipse) ellipse_count += 1;
     }
-    try std.testing.expectEqual(@as(usize, 50), ellipse_count);
+    try testing.expectEqual(@as(usize, 50), ellipse_count);
     // 1 title + 50 set labels + 49 union labels.
-    try std.testing.expectEqual(@as(usize, 100), text_count);
+    try testing.expectEqual(@as(usize, 100), text_count);
 }
 
 test "single set and empty text edge cases" {
@@ -1884,7 +1896,7 @@ test "single set and empty text edge cases" {
     const arena = state.allocator();
     var buffer: [8192]u8 = undefined;
     const svg = try renderSvg(arena, "venn-beta\n  set Only[\"Only Set\"]\n", .{}, &buffer);
-    try std.testing.expect(mem.find(u8, svg, ">Only Set</text>") != null);
-    try std.testing.expect(mem.find(u8, svg, "<ellipse ") != null);
-    try std.testing.expectError(error.NoSets, renderScene(arena, "venn-beta\n", .{}));
+    try testing.expect(mem.find(u8, svg, ">Only Set</text>") != null);
+    try testing.expect(mem.find(u8, svg, "<ellipse ") != null);
+    try testing.expectError(error.NoSets, renderScene(arena, "venn-beta\n", .{}));
 }

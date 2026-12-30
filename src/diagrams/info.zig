@@ -13,8 +13,10 @@
 //! while the model or a scene built from it is used.
 
 const std = @import("std");
+const Io = std.Io;
 const mem = std.mem;
 const Allocator = mem.Allocator;
+const testing = std.testing;
 
 const options = @import("../options.zig");
 const Options = options.Options;
@@ -36,12 +38,16 @@ const show_lines = [_][]const u8{
 };
 
 pub const Model = struct {
-    /// Optional `title` line; shown as a subtitle above the version line.
-    title: ?[]const u8 = null,
-    acc_title: ?[]const u8 = null,
-    acc_descr: ?[]const u8 = null,
-    /// `info showInfo`: show the extra renderer detail lines.
-    show_info: bool = false,
+    /// Optional `title` lin,
+    acc_title: ?[]const u8,
+    acc_descr: ?[]const u8,
+    /// `info showInfo`:,
+    pub const empty: Model = .{
+        .title = null,
+        .acc_title = null,
+        .acc_descr = null,
+        .show_info = false,
+    };
 };
 
 const LineIterator = struct {
@@ -58,7 +64,7 @@ const LineIterator = struct {
 };
 
 pub fn parse(arena: Allocator, text: []const u8) !Model {
-    var model: Model = .{};
+    var model: Model = .empty;
     var lines: LineIterator = .{ .rest = text };
     var header_seen = false;
 
@@ -350,38 +356,38 @@ pub fn renderScene(arena: Allocator, text: []const u8, opts: Options) !scene.Sce
 }
 
 fn renderSvg(source: []const u8, opts: Options, buffer: []u8) ![]const u8 {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const sc = try renderScene(arena_state.allocator(), source, opts);
-    var writer: std.Io.Writer = .fixed(buffer);
+    var writer: Io.Writer = .fixed(buffer);
     try svg_mod.write(&sc, &writer);
     return writer.buffered();
 }
 
 test "parse docs examples" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const docs_json = try std.Io.Dir.cwd().readFileAlloc(
-        std.testing.io,
+    const docs_json = try Io.Dir.cwd().readFileAlloc(
+        testing.io,
         "corpus/mermaid-12.1.0/docs/info-docs.json",
         arena,
         .limited(1 << 20),
     );
     const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, docs_json, .{});
     const items = parsed.array.items;
-    try std.testing.expectEqual(@as(usize, 2), items.len);
+    try testing.expectEqual(@as(usize, 2), items.len);
 
     const plain = try parse(arena, items[0].string);
-    try std.testing.expect(!plain.show_info);
-    try std.testing.expect(plain.title == null);
+    try testing.expect(!plain.show_info);
+    try testing.expect(plain.title == null);
     const shown = try parse(arena, items[1].string);
-    try std.testing.expect(shown.show_info);
-    try std.testing.expect(shown.title == null);
+    try testing.expect(shown.show_info);
+    try testing.expect(shown.title == null);
 }
 
 test "parse title and accessibility lines" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const model = try parse(
@@ -394,29 +400,29 @@ test "parse title and accessibility lines" {
             "  line two\n" ++
             "}\n",
     );
-    try std.testing.expect(model.show_info);
-    try std.testing.expectEqualStrings("My Info", model.title.?);
-    try std.testing.expectEqualStrings("Info Title", model.acc_title.?);
-    try std.testing.expectEqualStrings("line one\nline two", model.acc_descr.?);
+    try testing.expect(model.show_info);
+    try testing.expectEqualStrings("My Info", model.title.?);
+    try testing.expectEqualStrings("Info Title", model.acc_title.?);
+    try testing.expectEqualStrings("line one\nline two", model.acc_descr.?);
 
     const next_line = try parse(arena, "info\tshowInfo\n");
-    try std.testing.expect(next_line.show_info);
+    try testing.expect(next_line.show_info);
     const descr = try parse(arena, "info\naccDescr: one  line\n");
-    try std.testing.expectEqualStrings("one line", descr.acc_descr.?);
+    try testing.expectEqualStrings("one line", descr.acc_descr.?);
     const block_one_line = try parse(arena, "info\naccDescr { single }\n");
-    try std.testing.expectEqualStrings("single", block_one_line.acc_descr.?);
+    try testing.expectEqualStrings("single", block_one_line.acc_descr.?);
 }
 
 test "parse errors" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, ""));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "flowchart LR\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "info unsupported\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "info showInfo extra\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "info\nbogus\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "info\naccDescr {\n  open\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, ""));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "flowchart LR\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "info unsupported\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "info showInfo extra\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "info\nbogus\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "info\naccDescr {\n  open\n"));
 }
 
 test "render docs examples, showInfo variant differs" {
@@ -428,55 +434,55 @@ test "render docs examples, showInfo variant differs" {
     const base = try renderSvg("info\n", .{}, &plain);
     var plain_again_buf: [4096]u8 = undefined;
     const base_again = try renderSvg("info\n", .{}, &plain_again_buf);
-    try std.testing.expectEqualStrings(shown, again);
-    try std.testing.expectEqualStrings(base, base_again);
-    try std.testing.expect(mem.find(u8, shown, ">Info</text>") != null);
-    try std.testing.expect(mem.find(u8, shown, ">Mermaid v12.1.0</text>") != null);
-    try std.testing.expect(mem.find(u8, shown, ">Diagram type: info</text>") != null);
-    try std.testing.expect(mem.find(u8, shown, ">Renderer: baskingspot/mermaid</text>") != null);
-    try std.testing.expect(mem.find(u8, base, ">Info</text>") != null);
-    try std.testing.expect(mem.find(u8, base, ">Mermaid v12.1.0</text>") != null);
-    try std.testing.expect(mem.find(u8, base, "Diagram type") == null);
-    try std.testing.expect(mem.find(u8, shown, "NaN") == null);
-    try std.testing.expect(mem.find(u8, shown, "-0\"") == null);
+    try testing.expectEqualStrings(shown, again);
+    try testing.expectEqualStrings(base, base_again);
+    try testing.expect(mem.find(u8, shown, ">Info</text>") != null);
+    try testing.expect(mem.find(u8, shown, ">Mermaid v12.1.0</text>") != null);
+    try testing.expect(mem.find(u8, shown, ">Diagram type: info</text>") != null);
+    try testing.expect(mem.find(u8, shown, ">Renderer: baskingspot/mermaid</text>") != null);
+    try testing.expect(mem.find(u8, base, ">Info</text>") != null);
+    try testing.expect(mem.find(u8, base, ">Mermaid v12.1.0</text>") != null);
+    try testing.expect(mem.find(u8, base, "Diagram type") == null);
+    try testing.expect(mem.find(u8, shown, "NaN") == null);
+    try testing.expect(mem.find(u8, shown, "-0\"") == null);
 }
 
 test "scene is finite and inside the view box" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const sc = try renderScene(arena, "info showInfo\n", .{});
     const box = sc.view_box;
-    try std.testing.expect(box.isFinite());
-    try std.testing.expect(box.w > 0);
-    try std.testing.expect(box.h > 0);
-    try std.testing.expectEqualStrings("Info", sc.title.?);
+    try testing.expect(box.isFinite());
+    try testing.expect(box.w > 0);
+    try testing.expect(box.h > 0);
+    try testing.expectEqualStrings("Info", sc.title.?);
     for (sc.items) |item| {
         switch (item) {
             .rect => |rect| {
-                try std.testing.expect(rect.rect.isFinite());
-                try std.testing.expect(rect.rect.x >= box.x);
-                try std.testing.expect(rect.rect.y >= box.y);
-                try std.testing.expect(rect.rect.x + rect.rect.w <= box.x + box.w);
-                try std.testing.expect(rect.rect.y + rect.rect.h <= box.y + box.h);
+                try testing.expect(rect.rect.isFinite());
+                try testing.expect(rect.rect.x >= box.x);
+                try testing.expect(rect.rect.y >= box.y);
+                try testing.expect(rect.rect.x + rect.rect.w <= box.x + box.w);
+                try testing.expect(rect.rect.y + rect.rect.h <= box.y + box.h);
             },
             .text => |t| {
-                try std.testing.expect(t.pos.isFinite());
-                try std.testing.expect(t.pos.x >= box.x);
-                try std.testing.expect(t.pos.x <= box.x + box.w);
-                try std.testing.expect(t.pos.y >= box.y);
-                try std.testing.expect(t.pos.y <= box.y + box.h);
+                try testing.expect(t.pos.isFinite());
+                try testing.expect(t.pos.x >= box.x);
+                try testing.expect(t.pos.x <= box.x + box.w);
+                try testing.expect(t.pos.y >= box.y);
+                try testing.expect(t.pos.y <= box.y + box.h);
             },
             .path => |path| {
                 for (path.ops) |op| {
                     switch (op) {
-                        .move_to => |p| try std.testing.expect(p.isFinite()),
-                        .line_to => |p| try std.testing.expect(p.isFinite()),
+                        .move_to => |p| try testing.expect(p.isFinite()),
+                        .line_to => |p| try testing.expect(p.isFinite()),
                         else => {},
                     }
                 }
             },
-            .ellipse => |ellipse| try std.testing.expect(ellipse.rect.isFinite()),
+            .ellipse => |ellipse| try testing.expect(ellipse.rect.isFinite()),
         }
     }
 }

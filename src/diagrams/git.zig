@@ -28,10 +28,13 @@
 
 const std = @import("std");
 const ArrayList = std.ArrayList;
+const print = std.debug.print;
+const Io = std.Io;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
 const StringMap = std.StringHashMapUnmanaged;
+const testing = std.testing;
 
 const options = @import("../options.zig");
 const Options = options.Options;
@@ -63,14 +66,20 @@ pub const Direction = enum { lr, tb, bt };
 pub const CommitType = enum { normal, reverse, highlight, merge, cherry_pick };
 
 pub const Config = struct {
-    main_branch_name: []const u8 = "main",
-    main_branch_order: i32 = 0,
-    show_branches: bool = true,
-    show_commit_label: bool = true,
-    /// Parsed for completeness; scene text has no rotation so layout draws
-    /// labels level.
-    rotate_commit_label: bool = true,
-    parallel_commits: bool = false,
+    main_branch_name: []const u8,
+    main_branch_order: i32,
+    show_branches: bool,
+    show_commit_label: bool,
+    /// Parsed for completeness; scene t,
+    parallel_commits: bool,
+    pub const empty: Config = .{
+        .main_branch_name = "main",
+        .main_branch_order = 0,
+        .show_branches = true,
+        .show_commit_label = true,
+        .rotate_commit_label = true,
+        .parallel_commits = false,
+    };
 };
 
 pub const no_parent: u32 = math.maxInt(u32);
@@ -82,28 +91,50 @@ pub const Branch = struct {
 
 pub const Commit = struct {
     id: []const u8,
-    message: []const u8 = "",
-    tags: []const []const u8 = &.{},
-    /// Effective symbol type for normal commits; merges and cherry-picks keep
-    /// their own kind here and put an explicit `type` in `custom_type`.
-    kind: CommitType = .normal,
-    custom_type: ?CommitType = null,
-    has_custom_id: bool = false,
-    branch: u32 = 0,
-    seq: u32 = 0,
-    parents: [2]u32 = .{ no_parent, no_parent },
-    parent_count: u2 = 0,
+    message: []const u8,
+    tags: []const []const u8,
+    /// Effective symbol type f,
+    custom_type: ?CommitType,
+    has_custom_id: bool,
+    branch: u32,
+    seq: u32,
+    parents: [2]u32,
+    parent_count: u2,
+    pub fn init(id: []const u8) Commit {
+        return .{
+            .id = id,
+            .message = "",
+            .tags = &.{},
+            .kind = .normal,
+            .custom_type = null,
+            .has_custom_id = false,
+            .branch = 0,
+            .seq = 0,
+            .parents = .{ no_parent, no_parent },
+            .parent_count = 0,
+        };
+    }
 };
 
 pub const Model = struct {
-    title: ?[]const u8 = null,
-    acc_title: ?[]const u8 = null,
-    acc_descr: ?[]const u8 = null,
-    direction: Direction = .lr,
-    config: Config = .{},
-    branches: []const Branch = &.{},
-    commits: []const Commit = &.{},
-    main_branch: u32 = 0,
+    title: ?[]const u8,
+    acc_title: ?[]const u8,
+    acc_descr: ?[]const u8,
+    direction: Direction,
+    config: Config,
+    branches: []const Branch,
+    commits: []const Commit,
+    main_branch: u32,
+    pub const empty: Model = .{
+        .title = null,
+        .acc_title = null,
+        .acc_descr = null,
+        .direction = .lr,
+        .config = Config.empty,
+        .branches = &.{},
+        .commits = &.{},
+        .main_branch = 0,
+    };
 };
 
 const Lines = struct {
@@ -379,7 +410,7 @@ const ParseState = struct {
     arena: Allocator,
     text: []const u8,
     pos: usize = 0,
-    model: Model = .{},
+    model: Model = .empty,
     branches: ArrayList(Branch) = .empty,
     branch_heads: ArrayList(u32) = .empty,
     commits: ArrayList(Commit) = .empty,
@@ -457,7 +488,7 @@ const ParseState = struct {
     }
 
     fn parseFrontmatterBody(self: *ParseState, body: []const u8) Error!void {
-        var config: Config = .{};
+        var config: Config = .empty;
         var title: ?[]const u8 = null;
         var indent_config: i32 = -1;
         var indent_git: i32 = -1;
@@ -924,14 +955,14 @@ const line_height_ratio: f32 = 1.2;
 /// Mermaid's default `git0`..`git7` colors (hsl hues 240, 60, 80, 210, 180,
 /// 150, 300, 0 at 100% saturation and ~46% lightness), converted to RGB.
 const branch_palette = [_]scene.Color{
-    .{ .r = 0x00, .g = 0x00, .b = 0xEC },
-    .{ .r = 0xDE, .g = 0xDE, .b = 0x00 },
-    .{ .r = 0x9D, .g = 0xEC, .b = 0x00 },
-    .{ .r = 0x00, .g = 0x76, .b = 0xEC },
-    .{ .r = 0x00, .g = 0xEC, .b = 0xEC },
-    .{ .r = 0x00, .g = 0xEC, .b = 0x76 },
-    .{ .r = 0xEC, .g = 0x00, .b = 0xEC },
-    .{ .r = 0xEC, .g = 0x00, .b = 0x00 },
+    .{ .r = 0x00, .g = 0x00, .b = 0xEC, .a = 1.0 },
+    .{ .r = 0xDE, .g = 0xDE, .b = 0x00, .a = 1.0 },
+    .{ .r = 0x9D, .g = 0xEC, .b = 0x00, .a = 1.0 },
+    .{ .r = 0x00, .g = 0x76, .b = 0xEC, .a = 1.0 },
+    .{ .r = 0x00, .g = 0xEC, .b = 0xEC, .a = 1.0 },
+    .{ .r = 0x00, .g = 0xEC, .b = 0x76, .a = 1.0 },
+    .{ .r = 0xEC, .g = 0x00, .b = 0xEC, .a = 1.0 },
+    .{ .r = 0xEC, .g = 0x00, .b = 0x00, .a = 1.0 },
 };
 
 const branch_light_ink = [_]bool{ true, false, false, true, false, false, false, false };
@@ -942,9 +973,9 @@ fn branchColor(lane: u32) scene.Color {
 
 fn branchInk(lane: u32) scene.Color {
     if (branch_light_ink[lane % branch_light_ink.len]) {
-        return .{ .r = 0xFF, .g = 0xFF, .b = 0xFF };
+        return .{ .r = 0xFF, .g = 0xFF, .b = 0xFF, .a = 1.0 };
     }
-    return .{ .r = 0x00, .g = 0x00, .b = 0x00 };
+    return .{ .r = 0x00, .g = 0x00, .b = 0x00, .a = 1.0 };
 }
 
 fn laneKey(model: *const Model, branch: u32) f64 {
@@ -1576,8 +1607,8 @@ pub fn renderScene(arena: Allocator, text: []const u8, opts: Options) Error!scen
 }
 
 fn loadDocs(arena: Allocator) ![]const []const u8 {
-    const data = try std.Io.Dir.cwd().readFileAlloc(
-        std.testing.io,
+    const data = try Io.Dir.cwd().readFileAlloc(
+        testing.io,
         "corpus/mermaid-12.1.0/docs/git-docs.json",
         arena,
         .limited(1 << 20),
@@ -1624,31 +1655,31 @@ fn stripDoc(arena: Allocator, input: []const u8) Error![]const u8 {
 
 fn renderSvg(arena: Allocator, source: []const u8, opts: Options) ![]const u8 {
     const sc = try renderScene(arena, source, opts);
-    var out: std.Io.Writer.Allocating = .init(arena);
+    var out: Io.Writer.Allocating = .init(arena);
     try svg_mod.write(&sc, &out.writer);
     return out.written();
 }
 
 fn checkInside(point: scene.Point, box: scene.Rect) !void {
     const tolerance: f32 = 0.01;
-    try std.testing.expect(point.isFinite());
-    try std.testing.expect(point.x >= box.x - tolerance);
-    try std.testing.expect(point.x <= box.x + box.w + tolerance);
-    try std.testing.expect(point.y >= box.y - tolerance);
-    try std.testing.expect(point.y <= box.y + box.h + tolerance);
+    try testing.expect(point.isFinite());
+    try testing.expect(point.x >= box.x - tolerance);
+    try testing.expect(point.x <= box.x + box.w + tolerance);
+    try testing.expect(point.y >= box.y - tolerance);
+    try testing.expect(point.y <= box.y + box.h + tolerance);
 }
 
 fn checkRectInside(rect: scene.Rect, box: scene.Rect) !void {
-    try std.testing.expect(rect.isFinite());
+    try testing.expect(rect.isFinite());
     try checkInside(.{ .x = rect.x, .y = rect.y }, box);
     try checkInside(.{ .x = rect.x + rect.w, .y = rect.y + rect.h }, box);
 }
 
 fn checkScene(sc: scene.Scene) !void {
     const box = sc.view_box;
-    try std.testing.expect(box.isFinite());
-    try std.testing.expect(box.w > 0);
-    try std.testing.expect(box.h > 0);
+    try testing.expect(box.isFinite());
+    try testing.expect(box.w > 0);
+    try testing.expect(box.h > 0);
     for (sc.items) |item| switch (item) {
         .rect => |rect| try checkRectInside(rect.rect, box),
         .ellipse => |ellipse| try checkRectInside(ellipse.rect, box),
@@ -1666,8 +1697,8 @@ fn checkScene(sc: scene.Scene) !void {
                     try checkInside(cubic.to, box);
                 },
                 .arc_to => |arc| {
-                    try std.testing.expect(math.isFinite(arc.rx));
-                    try std.testing.expect(math.isFinite(arc.ry));
+                    try testing.expect(math.isFinite(arc.rx));
+                    try testing.expect(math.isFinite(arc.ry));
                     try checkInside(arc.to, box);
                 },
                 .close => {},
@@ -1701,40 +1732,40 @@ fn hasKind(model: Model, kind: CommitType, id: []const u8) bool {
 }
 
 test "render smoke" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const sc = try renderScene(arena, "gitGraph\n commit\n", .{});
     try checkScene(sc);
     const svg = try renderSvg(arena, "gitGraph\n commit\n", .{});
-    try std.testing.expectStringStartsWith(svg, "<svg ");
-    try std.testing.expectStringEndsWith(svg, "</g></svg>");
+    try testing.expectStringStartsWith(svg, "<svg ");
+    try testing.expectStringEndsWith(svg, "</g></svg>");
 }
 
 test "parses all 35 docs examples raw and stripped" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const docs = try loadDocs(arena);
-    try std.testing.expectEqual(@as(usize, 35), docs.len);
+    try testing.expectEqual(@as(usize, 35), docs.len);
     for (docs, 0..) |raw, index| {
         const raw_model = parse(arena, raw) catch |err| {
-            std.debug.print("raw docs[{d}] failed: {s}\n", .{ index, @errorName(err) });
+            print("raw docs[{d}] failed: {s}\n", .{ index, @errorName(err) });
             return err;
         };
         const stripped = try stripDoc(arena, raw);
         const stripped_model = parse(arena, stripped) catch |err| {
-            std.debug.print("stripped docs[{d}] failed: {s}\n", .{ index, @errorName(err) });
+            print("stripped docs[{d}] failed: {s}\n", .{ index, @errorName(err) });
             return err;
         };
         for ([_]Model{ raw_model, stripped_model }) |model| {
-            try std.testing.expect(model.branches.len >= 1);
-            try std.testing.expect(model.commits.len >= 1);
+            try testing.expect(model.branches.len >= 1);
+            try testing.expect(model.commits.len >= 1);
             for (model.commits, 0..) |commit, commit_index| {
-                try std.testing.expectEqual(@as(u32, @intCast(commit_index)), commit.seq);
-                try std.testing.expect(commit.branch < model.branches.len);
+                try testing.expectEqual(@as(u32, @intCast(commit_index)), commit.seq);
+                try testing.expect(commit.branch < model.branches.len);
                 for (commit.parents[0..commit.parent_count]) |parent| {
-                    try std.testing.expect(parent < commit_index);
+                    try testing.expect(parent < commit_index);
                 }
             }
         }
@@ -1742,11 +1773,11 @@ test "parses all 35 docs examples raw and stripped" {
 }
 
 test "renders all 35 docs examples raw and stripped deterministically" {
-    const gpa = std.testing.allocator;
+    const gpa = testing.allocator;
     var doc_arena: std.heap.ArenaAllocator = .init(gpa);
     defer doc_arena.deinit();
     const docs = try loadDocs(doc_arena.allocator());
-    try std.testing.expectEqual(@as(usize, 35), docs.len);
+    try testing.expectEqual(@as(usize, 35), docs.len);
     for (docs, 0..) |raw, index| {
         var first_arena_state: std.heap.ArenaAllocator = .init(gpa);
         defer first_arena_state.deinit();
@@ -1759,7 +1790,7 @@ test "renders all 35 docs examples raw and stripped deterministically" {
             defer second_arena_state.deinit();
             const second_arena = second_arena_state.allocator();
             const scene_one = renderScene(first_arena, source, .{}) catch |err| {
-                std.debug.print("render docs[{d}] variant {d}: {s}\n", .{
+                print("render docs[{d}] variant {d}: {s}\n", .{
                     index, variant, @errorName(err),
                 });
                 return err;
@@ -1767,24 +1798,24 @@ test "renders all 35 docs examples raw and stripped deterministically" {
             try checkScene(scene_one);
             const scene_two = try renderScene(second_arena, source, .{});
             try checkScene(scene_two);
-            var out_one: std.Io.Writer.Allocating = .init(first_arena);
+            var out_one: Io.Writer.Allocating = .init(first_arena);
             try svg_mod.write(&scene_one, &out_one.writer);
-            var out_two: std.Io.Writer.Allocating = .init(second_arena);
+            var out_two: Io.Writer.Allocating = .init(second_arena);
             try svg_mod.write(&scene_two, &out_two.writer);
             const svg_one = out_one.written();
             const svg_two = out_two.written();
-            try std.testing.expectEqualStrings(svg_one, svg_two);
-            try std.testing.expectStringStartsWith(svg_one, "<svg ");
-            try std.testing.expectStringEndsWith(svg_one, "</g></svg>");
-            try std.testing.expect(mem.find(u8, svg_one, "NaN") == null);
-            try std.testing.expect(mem.find(u8, svg_one, "inf") == null);
-            try std.testing.expect(mem.find(u8, svg_one, "-0\"") == null);
+            try testing.expectEqualStrings(svg_one, svg_two);
+            try testing.expectStringStartsWith(svg_one, "<svg ");
+            try testing.expectStringEndsWith(svg_one, "</g></svg>");
+            try testing.expect(mem.find(u8, svg_one, "NaN") == null);
+            try testing.expect(mem.find(u8, svg_one, "inf") == null);
+            try testing.expect(mem.find(u8, svg_one, "-0\"") == null);
         }
     }
 }
 
 test "docs spot checks: ids, types, tags, merge, cherry-pick" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const docs = try loadDocs(arena);
@@ -1792,130 +1823,130 @@ test "docs spot checks: ids, types, tags, merge, cherry-pick" {
     {
         const source = try stripDoc(arena, docs[2]);
         const model = try parse(arena, source);
-        try std.testing.expectEqual(@as(usize, 3), model.commits.len);
-        try std.testing.expectEqualStrings("Alpha", model.commits[0].id);
-        try std.testing.expectEqualStrings("Beta", model.commits[1].id);
-        try std.testing.expectEqualStrings("Gamma", model.commits[2].id);
+        try testing.expectEqual(@as(usize, 3), model.commits.len);
+        try testing.expectEqualStrings("Alpha", model.commits[0].id);
+        try testing.expectEqualStrings("Beta", model.commits[1].id);
+        try testing.expectEqualStrings("Gamma", model.commits[2].id);
         const sc = try renderScene(arena, source, .{});
-        try std.testing.expect(hasText(sc, "Alpha"));
-        try std.testing.expect(hasText(sc, "Beta"));
-        try std.testing.expect(hasText(sc, "Gamma"));
-        try std.testing.expect(hasText(sc, "main"));
+        try testing.expect(hasText(sc, "Alpha"));
+        try testing.expect(hasText(sc, "Beta"));
+        try testing.expect(hasText(sc, "Gamma"));
+        try testing.expect(hasText(sc, "main"));
     }
     {
         const source = try stripDoc(arena, docs[3]);
         const model = try parse(arena, source);
-        try std.testing.expectEqual(@as(usize, 6), model.commits.len);
-        try std.testing.expectEqual(CommitType.normal, model.commits[0].kind);
-        try std.testing.expectEqual(CommitType.normal, model.commits[1].kind);
-        try std.testing.expectEqual(CommitType.reverse, model.commits[2].kind);
-        try std.testing.expectEqual(CommitType.normal, model.commits[3].kind);
-        try std.testing.expectEqual(CommitType.highlight, model.commits[4].kind);
-        try std.testing.expectEqual(CommitType.normal, model.commits[5].kind);
-        try std.testing.expectEqualStrings("Reverse", model.commits[2].id);
-        try std.testing.expectEqualStrings("Highlight", model.commits[4].id);
+        try testing.expectEqual(@as(usize, 6), model.commits.len);
+        try testing.expectEqual(CommitType.normal, model.commits[0].kind);
+        try testing.expectEqual(CommitType.normal, model.commits[1].kind);
+        try testing.expectEqual(CommitType.reverse, model.commits[2].kind);
+        try testing.expectEqual(CommitType.normal, model.commits[3].kind);
+        try testing.expectEqual(CommitType.highlight, model.commits[4].kind);
+        try testing.expectEqual(CommitType.normal, model.commits[5].kind);
+        try testing.expectEqualStrings("Reverse", model.commits[2].id);
+        try testing.expectEqualStrings("Highlight", model.commits[4].id);
     }
     {
         const source = try stripDoc(arena, docs[4]);
         const model = try parse(arena, source);
-        try std.testing.expectEqual(@as(usize, 7), model.commits.len);
-        try std.testing.expectEqualStrings("v1.0.0", model.commits[1].tags[0]);
-        try std.testing.expectEqual(CommitType.reverse, model.commits[3].kind);
-        try std.testing.expectEqualStrings("RC_1", model.commits[3].tags[0]);
-        try std.testing.expectEqual(CommitType.highlight, model.commits[5].kind);
-        try std.testing.expectEqualStrings("8.8.4", model.commits[5].tags[0]);
+        try testing.expectEqual(@as(usize, 7), model.commits.len);
+        try testing.expectEqualStrings("v1.0.0", model.commits[1].tags[0]);
+        try testing.expectEqual(CommitType.reverse, model.commits[3].kind);
+        try testing.expectEqualStrings("RC_1", model.commits[3].tags[0]);
+        try testing.expectEqual(CommitType.highlight, model.commits[5].kind);
+        try testing.expectEqualStrings("8.8.4", model.commits[5].tags[0]);
         const sc = try renderScene(arena, source, .{});
-        try std.testing.expect(hasText(sc, "v1.0.0"));
-        try std.testing.expect(hasText(sc, "RC_1"));
-        try std.testing.expect(hasText(sc, "8.8.4"));
-        try std.testing.expect(hasText(sc, "Normal"));
-        try std.testing.expect(hasText(sc, "Reverse"));
-        try std.testing.expect(hasText(sc, "Highlight"));
+        try testing.expect(hasText(sc, "v1.0.0"));
+        try testing.expect(hasText(sc, "RC_1"));
+        try testing.expect(hasText(sc, "8.8.4"));
+        try testing.expect(hasText(sc, "Normal"));
+        try testing.expect(hasText(sc, "Reverse"));
+        try testing.expect(hasText(sc, "Highlight"));
     }
     {
         const source = try stripDoc(arena, docs[7]);
         const model = try parse(arena, source);
-        try std.testing.expectEqual(@as(usize, 2), model.branches.len);
-        try std.testing.expectEqualStrings("develop", model.branches[1].name);
-        try std.testing.expectEqual(@as(usize, 10), model.commits.len);
+        try testing.expectEqual(@as(usize, 2), model.branches.len);
+        try testing.expectEqualStrings("develop", model.branches[1].name);
+        try testing.expectEqual(@as(usize, 10), model.commits.len);
         const merge_commit = model.commits[7];
-        try std.testing.expectEqual(CommitType.merge, merge_commit.kind);
-        try std.testing.expectEqual(@as(u2, 2), merge_commit.parent_count);
-        try std.testing.expectEqual(@as(u32, 6), merge_commit.parents[0]);
-        try std.testing.expectEqual(@as(u32, 4), merge_commit.parents[1]);
+        try testing.expectEqual(CommitType.merge, merge_commit.kind);
+        try testing.expectEqual(@as(u2, 2), merge_commit.parent_count);
+        try testing.expectEqual(@as(u32, 6), merge_commit.parents[0]);
+        try testing.expectEqual(@as(u32, 4), merge_commit.parents[1]);
         const sc = try renderScene(arena, source, .{});
-        try std.testing.expect(hasText(sc, "main"));
-        try std.testing.expect(hasText(sc, "develop"));
-        try std.testing.expect(hasText(sc, "7"));
+        try testing.expect(hasText(sc, "main"));
+        try testing.expect(hasText(sc, "develop"));
+        try testing.expect(hasText(sc, "7"));
     }
     {
         const source = try stripDoc(arena, docs[9]);
         const model = try parse(arena, source);
-        try std.testing.expectEqual(@as(usize, 9), model.commits.len);
-        try std.testing.expect(hasKind(model, .merge, "MERGE"));
+        try testing.expectEqual(@as(usize, 9), model.commits.len);
+        try testing.expect(hasKind(model, .merge, "MERGE"));
         var picked: ?Commit = null;
         for (model.commits) |commit| {
             if (commit.kind == .cherry_pick) picked = commit;
         }
-        try std.testing.expect(picked != null);
+        try testing.expect(picked != null);
         const cherry = picked.?;
-        try std.testing.expectEqualStrings("cherry-pick:MERGE|parent:B", cherry.tags[0]);
-        try std.testing.expectEqualStrings("release", model.branches[cherry.branch].name);
+        try testing.expectEqualStrings("cherry-pick:MERGE|parent:B", cherry.tags[0]);
+        try testing.expectEqualStrings("release", model.branches[cherry.branch].name);
         const sc = try renderScene(arena, source, .{});
-        try std.testing.expect(hasText(sc, "cherry-pick:MERGE|parent:B"));
-        try std.testing.expect(hasText(sc, "MERGE"));
-        try std.testing.expect(hasText(sc, "release"));
+        try testing.expect(hasText(sc, "cherry-pick:MERGE|parent:B"));
+        try testing.expect(hasText(sc, "MERGE"));
+        try testing.expect(hasText(sc, "release"));
     }
     {
         const source = try stripDoc(arena, docs[8]);
         const model = try parse(arena, source);
-        try std.testing.expectEqual(@as(usize, 10), model.commits.len);
+        try testing.expectEqual(@as(usize, 10), model.commits.len);
         var merge_commit: ?Commit = null;
         for (model.commits) |commit| {
             if (mem.eql(u8, commit.id, "customID")) merge_commit = commit;
         }
-        try std.testing.expect(merge_commit != null);
+        try testing.expect(merge_commit != null);
         const custom = merge_commit.?;
-        try std.testing.expectEqual(CommitType.merge, custom.kind);
-        try std.testing.expectEqual(CommitType.reverse, custom.custom_type.?);
-        try std.testing.expectEqualStrings("customTag", custom.tags[0]);
+        try testing.expectEqual(CommitType.merge, custom.kind);
+        try testing.expectEqual(CommitType.reverse, custom.custom_type.?);
+        try testing.expectEqualStrings("customTag", custom.tags[0]);
         const sc = try renderScene(arena, source, .{});
-        try std.testing.expect(hasText(sc, "customID"));
-        try std.testing.expect(hasText(sc, "customTag"));
+        try testing.expect(hasText(sc, "customID"));
+        try testing.expect(hasText(sc, "customTag"));
     }
 }
 
 test "docs config variants: frontmatter main branch, order, parallel" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const docs = try loadDocs(arena);
 
     {
         const model = try parse(arena, docs[0]);
-        try std.testing.expectEqualStrings("Example Git diagram", model.title.?);
+        try testing.expectEqualStrings("Example Git diagram", model.title.?);
         const stripped = try stripDoc(arena, docs[0]);
         const stripped_model = try parse(arena, stripped);
-        try std.testing.expect(stripped_model.title == null);
+        try testing.expect(stripped_model.title == null);
         const sc = try renderScene(arena, docs[0], .{});
-        try std.testing.expect(hasText(sc, "Example Git diagram"));
+        try testing.expect(hasText(sc, "Example Git diagram"));
     }
     {
         const raw_model = try parse(arena, docs[14]);
-        try std.testing.expectEqualStrings("MetroLine1", raw_model.config.main_branch_name);
-        try std.testing.expectEqual(@as(usize, 3), raw_model.branches.len);
-        try std.testing.expectEqualStrings("MetroLine1", raw_model.branches[0].name);
-        try std.testing.expectEqualStrings("MetroLine2", raw_model.branches[1].name);
-        try std.testing.expectEqualStrings("MetroLine3", raw_model.branches[2].name);
-        try std.testing.expectEqual(@as(usize, 16), raw_model.commits.len);
+        try testing.expectEqualStrings("MetroLine1", raw_model.config.main_branch_name);
+        try testing.expectEqual(@as(usize, 3), raw_model.branches.len);
+        try testing.expectEqualStrings("MetroLine1", raw_model.branches[0].name);
+        try testing.expectEqualStrings("MetroLine2", raw_model.branches[1].name);
+        try testing.expectEqualStrings("MetroLine3", raw_model.branches[2].name);
+        try testing.expectEqual(@as(usize, 16), raw_model.commits.len);
         const stripped = try stripDoc(arena, docs[14]);
         const stripped_model = try parse(arena, stripped);
-        try std.testing.expectEqual(@as(usize, 16), stripped_model.commits.len);
+        try testing.expectEqual(@as(usize, 16), stripped_model.commits.len);
         const sc = try renderScene(arena, stripped, .{});
         try checkScene(sc);
-        try std.testing.expect(hasText(sc, "MetroLine1"));
-        try std.testing.expect(hasText(sc, "MetroLine2"));
-        try std.testing.expect(hasText(sc, "MetroLine3"));
+        try testing.expect(hasText(sc, "MetroLine1"));
+        try testing.expect(hasText(sc, "MetroLine2"));
+        try testing.expect(hasText(sc, "MetroLine3"));
     }
     {
         const raw_model = try parse(arena, docs[15]);
@@ -1924,47 +1955,47 @@ test "docs config variants: frontmatter main branch, order, parallel" {
         const test3_pos = findTextPos(raw_sc, "test3").?;
         const test2_pos = findTextPos(raw_sc, "test2").?;
         const test1_pos = findTextPos(raw_sc, "test1").?;
-        try std.testing.expect(main_pos.y < test3_pos.y);
-        try std.testing.expect(test3_pos.y < test2_pos.y);
-        try std.testing.expect(test2_pos.y < test1_pos.y);
+        try testing.expect(main_pos.y < test3_pos.y);
+        try testing.expect(test3_pos.y < test2_pos.y);
+        try testing.expect(test2_pos.y < test1_pos.y);
     }
     {
         const raw_model = try parse(arena, docs[16]);
-        try std.testing.expectEqual(@as(i32, 2), raw_model.config.main_branch_order);
+        try testing.expectEqual(@as(i32, 2), raw_model.config.main_branch_order);
         const raw_sc = try layout(arena, raw_model, .{});
         const test2_pos = findTextPos(raw_sc, "test2").?;
         const test3_pos = findTextPos(raw_sc, "test3").?;
         const test4_pos = findTextPos(raw_sc, "test4").?;
         const main_pos = findTextPos(raw_sc, "main").?;
         const test1_pos = findTextPos(raw_sc, "test1").?;
-        try std.testing.expect(test2_pos.y < test3_pos.y);
-        try std.testing.expect(test3_pos.y < test4_pos.y);
-        try std.testing.expect(test4_pos.y < main_pos.y);
-        try std.testing.expect(main_pos.y < test1_pos.y);
+        try testing.expect(test2_pos.y < test3_pos.y);
+        try testing.expect(test3_pos.y < test4_pos.y);
+        try testing.expect(test4_pos.y < main_pos.y);
+        try testing.expect(main_pos.y < test1_pos.y);
     }
     {
         const serial_model = try parse(arena, docs[20]);
         const parallel_model = try parse(arena, docs[21]);
-        try std.testing.expect(!serial_model.config.parallel_commits);
-        try std.testing.expect(parallel_model.config.parallel_commits);
+        try testing.expect(!serial_model.config.parallel_commits);
+        try testing.expect(parallel_model.config.parallel_commits);
         const serial_sc = try layout(arena, serial_model, .{});
         const parallel_sc = try layout(arena, parallel_model, .{});
-        try std.testing.expect(parallel_sc.view_box.w < serial_sc.view_box.w);
+        try testing.expect(parallel_sc.view_box.w < serial_sc.view_box.w);
         try checkScene(parallel_sc);
     }
 }
 
 test "docs directions LR, TB, BT" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const docs = try loadDocs(arena);
     const lr_model = try parse(arena, docs[17]);
-    try std.testing.expectEqual(Direction.lr, lr_model.direction);
+    try testing.expectEqual(Direction.lr, lr_model.direction);
     const tb_model = try parse(arena, docs[18]);
-    try std.testing.expectEqual(Direction.tb, tb_model.direction);
+    try testing.expectEqual(Direction.tb, tb_model.direction);
     const bt_model = try parse(arena, docs[19]);
-    try std.testing.expectEqual(Direction.bt, bt_model.direction);
+    try testing.expectEqual(Direction.bt, bt_model.direction);
     const lr_sc = try layout(arena, lr_model, .{});
     const tb_sc = try layout(arena, tb_model, .{});
     const bt_sc = try layout(arena, bt_model, .{});
@@ -1973,22 +2004,22 @@ test "docs directions LR, TB, BT" {
     try checkScene(bt_sc);
     const lr0 = findTextPos(lr_sc, "0").?;
     const lr1 = findTextPos(lr_sc, "1").?;
-    try std.testing.expect(lr1.x > lr0.x);
-    try std.testing.expectEqual(lr0.y, lr1.y);
+    try testing.expect(lr1.x > lr0.x);
+    try testing.expectEqual(lr0.y, lr1.y);
     const tb0 = findTextPos(tb_sc, "0").?;
     const tb1 = findTextPos(tb_sc, "1").?;
-    try std.testing.expect(tb1.y > tb0.y);
-    try std.testing.expectEqual(tb0.x, tb1.x);
+    try testing.expect(tb1.y > tb0.y);
+    try testing.expectEqual(tb0.x, tb1.x);
     const bt0 = findTextPos(bt_sc, "0").?;
     const bt1 = findTextPos(bt_sc, "1").?;
-    try std.testing.expect(bt1.y < bt0.y);
-    try std.testing.expectEqual(bt0.x, bt1.x);
-    try std.testing.expect(tb_sc.view_box.h > tb_sc.view_box.w);
-    try std.testing.expectEqual(tb_sc.view_box.h, bt_sc.view_box.h);
+    try testing.expect(bt1.y < bt0.y);
+    try testing.expectEqual(bt0.x, bt1.x);
+    try testing.expect(tb_sc.view_box.h > tb_sc.view_box.w);
+    try testing.expectEqual(tb_sc.view_box.h, bt_sc.view_box.h);
 }
 
 test "cherry-pick custom tags, parents, and errors" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const base = "gitGraph\n" ++
@@ -2008,11 +2039,11 @@ test "cherry-pick custom tags, parents, and errors" {
         for (model.commits) |commit| {
             if (commit.kind == .cherry_pick) {
                 found = true;
-                try std.testing.expectEqualStrings("MyTag", commit.tags[0]);
-                try std.testing.expectEqual(@as(u2, 2), commit.parent_count);
+                try testing.expectEqualStrings("MyTag", commit.tags[0]);
+                try testing.expectEqual(@as(u2, 2), commit.parent_count);
             }
         }
-        try std.testing.expect(found);
+        try testing.expect(found);
     }
     {
         const source = base ++ "  cherry-pick id: \"M\" parent: \"B\" tag: \"\"\n";
@@ -2021,100 +2052,100 @@ test "cherry-pick custom tags, parents, and errors" {
         for (model.commits) |commit| {
             if (commit.kind == .cherry_pick) {
                 found = true;
-                try std.testing.expectEqual(@as(usize, 0), commit.tags.len);
+                try testing.expectEqual(@as(usize, 0), commit.tags.len);
             }
         }
-        try std.testing.expect(found);
+        try testing.expect(found);
     }
-    try std.testing.expectError(
+    try testing.expectError(
         error.CherryPickMergeNeedsParent,
         parse(arena, base ++ "  cherry-pick id: \"M\"\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.CherryPickInvalidParent,
         parse(arena, base ++ "  cherry-pick id: \"M\" parent: \"A\"\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.CherryPickSourceMissing,
         parse(arena, "gitGraph\n commit id: \"A\"\n cherry-pick id: \"nope\"\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.CherryPickSourceMissing,
         parse(arena, "gitGraph\n commit\n cherry-pick\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.CherryPickAlreadyOnBranch,
         parse(arena, "gitGraph\n commit id: \"a\"\n cherry-pick id: \"a\"\n"),
     );
     const no_commit_source = "gitGraph\n branch b\n commit id: \"a\"\n" ++
         " checkout main\n cherry-pick id: \"a\"\n";
-    try std.testing.expectError(
+    try testing.expectError(
         error.CherryPickCurrentNoCommits,
         parse(arena, no_commit_source),
     );
 }
 
 test "parser errors and unknown checkout divergence" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    try std.testing.expectError(error.SyntaxError, parse(arena, ""));
-    try std.testing.expectError(error.SyntaxError, parse(arena, "commit\n"));
-    try std.testing.expectError(error.SyntaxError, parse(arena, "gitGraph bogus\n"));
-    try std.testing.expectError(error.SyntaxError, parse(arena, "gitGraph\n commit bogus\n"));
-    try std.testing.expectError(error.SyntaxError, parse(arena, "gitGraph\n commit id:\"open\n"));
-    try std.testing.expectError(error.SyntaxError, parse(arena, "gitGraph\n commit type:BOGUS\n"));
-    try std.testing.expectError(error.SyntaxError, parse(arena, "gitGraph\n branch title.\n"));
+    try testing.expectError(error.SyntaxError, parse(arena, ""));
+    try testing.expectError(error.SyntaxError, parse(arena, "commit\n"));
+    try testing.expectError(error.SyntaxError, parse(arena, "gitGraph bogus\n"));
+    try testing.expectError(error.SyntaxError, parse(arena, "gitGraph\n commit bogus\n"));
+    try testing.expectError(error.SyntaxError, parse(arena, "gitGraph\n commit id:\"open\n"));
+    try testing.expectError(error.SyntaxError, parse(arena, "gitGraph\n commit type:BOGUS\n"));
+    try testing.expectError(error.SyntaxError, parse(arena, "gitGraph\n branch title.\n"));
     const bad_frontmatter = "---\ntitle: x\ngitGraph\n commit\n";
-    try std.testing.expectError(error.InvalidFrontMatter, parse(arena, bad_frontmatter));
-    try std.testing.expectError(error.SyntaxError, parse(arena, "gitGraph\n accDescr {\n  open\n"));
-    try std.testing.expectError(
+    try testing.expectError(error.InvalidFrontMatter, parse(arena, bad_frontmatter));
+    try testing.expectError(error.SyntaxError, parse(arena, "gitGraph\n accDescr {\n  open\n"));
+    try testing.expectError(
         error.BranchExists,
         parse(arena, "gitGraph\n commit\n branch testBranch\n branch testBranch\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.BranchExists,
         parse(arena, "gitGraph\n commit\n branch b\n commit\n branch main\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.MergeSelf,
         parse(arena, "gitGraph\n commit\n branch b\n merge b\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.MergeUnknownBranch,
         parse(arena, "gitGraph\n commit\n merge nope\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.MergeCurrentNoCommits,
         parse(arena, "gitGraph\n merge testBranch\n commit\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.MergeOtherNoCommits,
         parse(arena, "gitGraph\n branch test1\n checkout main\n commit\n merge test1\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.MergeSameHead,
         parse(arena, "gitGraph\n commit\n branch testBranch\n checkout main\n merge testBranch\n"),
     );
     const duplicate_merge_id = "gitGraph\n commit id:\"1-111\"\n branch b\n" ++
         " commit\n checkout main\n merge b id:\"1-111\"\n";
-    try std.testing.expectError(
+    try testing.expectError(
         error.MergeIdExists,
         parse(arena, duplicate_merge_id),
     );
 
     // Divergence: checkout/switch of a missing branch creates it.
     const model = try parse(arena, "gitGraph\n commit\n checkout ghost\n commit\n");
-    try std.testing.expectEqual(@as(usize, 2), model.branches.len);
-    try std.testing.expectEqualStrings("ghost", model.branches[1].name);
-    try std.testing.expectEqual(@as(usize, 2), model.commits.len);
-    try std.testing.expectEqual(@as(u32, 1), model.commits[1].branch);
+    try testing.expectEqual(@as(usize, 2), model.branches.len);
+    try testing.expectEqualStrings("ghost", model.branches[1].name);
+    try testing.expectEqual(@as(usize, 2), model.commits.len);
+    try testing.expectEqual(@as(u32, 1), model.commits[1].branch);
     const switch_model = try parse(arena, "gitGraph\n commit\n switch ghost\n");
-    try std.testing.expectEqual(@as(usize, 2), switch_model.branches.len);
+    try testing.expectEqual(@as(usize, 2), switch_model.branches.len);
 }
 
 test "edge cases, escaping, accessibility, and comments" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const empty_sources = [_][]const u8{
@@ -2132,14 +2163,14 @@ test "edge cases, escaping, accessibility, and comments" {
         const sc = try renderScene(arena, source, .{});
         try checkScene(sc);
         const svg = try renderSvg(arena, source, .{});
-        try std.testing.expectStringStartsWith(svg, "<svg ");
-        try std.testing.expect(mem.find(u8, svg, "NaN") == null);
+        try testing.expectStringStartsWith(svg, "<svg ");
+        try testing.expect(mem.find(u8, svg, "NaN") == null);
     }
     {
         const sc = try renderScene(arena, "gitGraph\n branch a\n branch \"b c\"\n", .{});
-        try std.testing.expect(hasText(sc, "main"));
-        try std.testing.expect(hasText(sc, "a"));
-        try std.testing.expect(hasText(sc, "b c"));
+        try testing.expect(hasText(sc, "main"));
+        try testing.expect(hasText(sc, "a"));
+        try testing.expect(hasText(sc, "b c"));
     }
     {
         const source = "gitGraph\n" ++
@@ -2150,18 +2181,18 @@ test "edge cases, escaping, accessibility, and comments" {
             "  branch \"</text><script>\"\n" ++
             "  commit\n";
         const model = try parse(arena, source);
-        try std.testing.expectEqualStrings("History", model.acc_title.?);
-        try std.testing.expectEqualStrings("Two branches", model.acc_descr.?);
-        try std.testing.expectEqualStrings("History title", model.title.?);
+        try testing.expectEqualStrings("History", model.acc_title.?);
+        try testing.expectEqualStrings("Two branches", model.acc_descr.?);
+        try testing.expectEqualStrings("History title", model.title.?);
         const sc = try renderScene(arena, source, .{});
-        try std.testing.expectEqualStrings("History", sc.title.?);
-        try std.testing.expectEqualStrings("Two branches", sc.desc.?);
-        try std.testing.expect(hasText(sc, "History title"));
+        try testing.expectEqualStrings("History", sc.title.?);
+        try testing.expectEqualStrings("Two branches", sc.desc.?);
+        try testing.expect(hasText(sc, "History title"));
         const svg = try renderSvg(arena, source, .{});
-        try std.testing.expect(mem.find(u8, svg, "<script") == null);
-        try std.testing.expect(mem.find(u8, svg, "<img") == null);
-        try std.testing.expect(mem.find(u8, svg, "&lt;script&gt;") != null);
-        try std.testing.expect(mem.find(u8, svg, "&lt;img src=x&gt;") != null);
+        try testing.expect(mem.find(u8, svg, "<script") == null);
+        try testing.expect(mem.find(u8, svg, "<img") == null);
+        try testing.expect(mem.find(u8, svg, "&lt;script&gt;") != null);
+        try testing.expect(mem.find(u8, svg, "&lt;img src=x&gt;") != null);
     }
     {
         const source = "gitGraph:\n" ++
@@ -2172,8 +2203,8 @@ test "edge cases, escaping, accessibility, and comments" {
             "  }\n" ++
             "  commit\n";
         const model = try parse(arena, source);
-        try std.testing.expectEqualStrings("This is a title", model.acc_title.?);
-        try std.testing.expectEqualStrings(
+        try testing.expectEqualStrings("This is a title", model.acc_title.?);
+        try testing.expectEqualStrings(
             "This is a description\nusing multiple lines",
             model.acc_descr.?,
         );
@@ -2182,20 +2213,20 @@ test "edge cases, escaping, accessibility, and comments" {
         const source = "gitGraph\n commit\n branch title.v2\n commit\n" ++
             " branch titles\n checkout titles\n commit\n branch title/x\n commit\n";
         const model = try parse(arena, source);
-        try std.testing.expectEqual(@as(usize, 4), model.branches.len);
-        try std.testing.expectEqualStrings("title.v2", model.branches[1].name);
-        try std.testing.expectEqualStrings("titles", model.branches[2].name);
-        try std.testing.expectEqualStrings("title/x", model.branches[3].name);
+        try testing.expectEqual(@as(usize, 4), model.branches.len);
+        try testing.expectEqualStrings("title.v2", model.branches[1].name);
+        try testing.expectEqualStrings("titles", model.branches[2].name);
+        try testing.expectEqualStrings("title/x", model.branches[3].name);
     }
     {
         const source = "gitGraph:\n commit\n branch azAZ_-./test\n branch 1.0.1\n" ++
             " branch branch01\n branch checkout02\n branch cherry-pick03\n" ++
             " branch branch/example-branch\n branch merge/test_merge\n branch A\n";
         const model = try parse(arena, source);
-        try std.testing.expectEqual(@as(usize, 9), model.branches.len);
-        try std.testing.expectEqualStrings("azAZ_-./test", model.branches[1].name);
-        try std.testing.expectEqualStrings("1.0.1", model.branches[2].name);
-        try std.testing.expectEqualStrings("A", model.branches[8].name);
+        try testing.expectEqual(@as(usize, 9), model.branches.len);
+        try testing.expectEqualStrings("azAZ_-./test", model.branches[1].name);
+        try testing.expectEqualStrings("1.0.1", model.branches[2].name);
+        try testing.expectEqualStrings("A", model.branches[8].name);
         const sc = try renderScene(arena, source, .{});
         try checkScene(sc);
     }
@@ -2203,26 +2234,26 @@ test "edge cases, escaping, accessibility, and comments" {
         const source = "gitGraph\n commit\n branch \"branch\"\n checkout \"branch\"\n" ++
             " commit\n checkout main\n merge \"branch\"\n";
         const model = try parse(arena, source);
-        try std.testing.expectEqual(@as(usize, 3), model.commits.len);
-        try std.testing.expectEqual(@as(usize, 2), model.branches.len);
-        try std.testing.expectEqualStrings("branch", model.branches[1].name);
-        try std.testing.expectEqual(CommitType.merge, model.commits[2].kind);
-        try std.testing.expectEqualStrings("branch", model.branches[model.commits[1].branch].name);
+        try testing.expectEqual(@as(usize, 3), model.commits.len);
+        try testing.expectEqual(@as(usize, 2), model.branches.len);
+        try testing.expectEqualStrings("branch", model.branches[1].name);
+        try testing.expectEqual(CommitType.merge, model.commits[2].kind);
+        try testing.expectEqualStrings("branch", model.branches[model.commits[1].branch].name);
     }
     {
         const source = "gitGraph\n" ++
             "  commit \"hello\" tag:\"a\" tag:\"b\"\n" ++
             "  commit msg:\"world\" type:REVERSE\n";
         const model = try parse(arena, source);
-        try std.testing.expectEqualStrings("hello", model.commits[0].message);
-        try std.testing.expectEqual(@as(usize, 2), model.commits[0].tags.len);
-        try std.testing.expectEqualStrings("a", model.commits[0].tags[0]);
-        try std.testing.expectEqualStrings("b", model.commits[0].tags[1]);
-        try std.testing.expectEqualStrings("world", model.commits[1].message);
-        try std.testing.expectEqual(CommitType.reverse, model.commits[1].kind);
+        try testing.expectEqualStrings("hello", model.commits[0].message);
+        try testing.expectEqual(@as(usize, 2), model.commits[0].tags.len);
+        try testing.expectEqualStrings("a", model.commits[0].tags[0]);
+        try testing.expectEqualStrings("b", model.commits[0].tags[1]);
+        try testing.expectEqualStrings("world", model.commits[1].message);
+        try testing.expectEqual(CommitType.reverse, model.commits[1].kind);
         const sc = try renderScene(arena, source, .{});
-        try std.testing.expect(hasText(sc, "a"));
-        try std.testing.expect(hasText(sc, "b"));
+        try testing.expect(hasText(sc, "a"));
+        try testing.expect(hasText(sc, "b"));
         try checkScene(sc);
     }
     {
@@ -2230,13 +2261,13 @@ test "edge cases, escaping, accessibility, and comments" {
             "    showCommitLabel: false\n---\ngitGraph\n commit id:\"A\" tag:\"t\"\n" ++
             " branch b\n commit\n";
         const model = try parse(arena, source);
-        try std.testing.expect(!model.config.show_branches);
-        try std.testing.expect(!model.config.show_commit_label);
+        try testing.expect(!model.config.show_branches);
+        try testing.expect(!model.config.show_commit_label);
         const sc = try renderScene(arena, source, .{});
-        try std.testing.expect(!hasText(sc, "main"));
-        try std.testing.expect(!hasText(sc, "b"));
-        try std.testing.expect(!hasText(sc, "A"));
-        try std.testing.expect(hasText(sc, "t"));
+        try testing.expect(!hasText(sc, "main"));
+        try testing.expect(!hasText(sc, "b"));
+        try testing.expect(!hasText(sc, "A"));
+        try testing.expect(hasText(sc, "t"));
         try checkScene(sc);
     }
     {
@@ -2244,7 +2275,7 @@ test "edge cases, escaping, accessibility, and comments" {
             "---\ngitGraph\n";
         const sc = try renderScene(arena, source, .{});
         try checkScene(sc);
-        try std.testing.expectEqual(@as(usize, 0), sc.items.len);
+        try testing.expectEqual(@as(usize, 0), sc.items.len);
     }
 }
 
@@ -2269,28 +2300,28 @@ fn buildLargeSource(arena: Allocator) ![]const u8 {
 }
 
 test "generated larger graph: 20 branches and 200+ commits" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const source = try buildLargeSource(arena);
     const model = try parse(arena, source);
-    try std.testing.expectEqual(@as(usize, 21), model.branches.len);
-    try std.testing.expectEqual(@as(usize, 201), model.commits.len);
+    try testing.expectEqual(@as(usize, 21), model.branches.len);
+    try testing.expectEqual(@as(usize, 201), model.commits.len);
     const sc = try renderScene(arena, source, .{});
     try checkScene(sc);
-    try std.testing.expect(hasText(sc, "b19"));
-    try std.testing.expect(hasText(sc, "m19"));
-    try std.testing.expect(hasText(sc, "main"));
+    try testing.expect(hasText(sc, "b19"));
+    try testing.expect(hasText(sc, "m19"));
+    try testing.expect(hasText(sc, "main"));
     const svg = try renderSvg(arena, source, .{});
-    try std.testing.expectStringStartsWith(svg, "<svg ");
-    try std.testing.expectStringEndsWith(svg, "</g></svg>");
-    try std.testing.expect(mem.find(u8, svg, "NaN") == null);
-    try std.testing.expect(mem.find(u8, svg, "inf") == null);
+    try testing.expectStringStartsWith(svg, "<svg ");
+    try testing.expectStringEndsWith(svg, "</g></svg>");
+    try testing.expect(mem.find(u8, svg, "NaN") == null);
+    try testing.expect(mem.find(u8, svg, "inf") == null);
 
-    var other_arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var other_arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer other_arena_state.deinit();
     const other_arena = other_arena_state.allocator();
     const source_copy = try buildLargeSource(other_arena);
     const other_svg = try renderSvg(other_arena, source_copy, .{});
-    try std.testing.expectEqualStrings(svg, other_svg);
+    try testing.expectEqualStrings(svg, other_svg);
 }

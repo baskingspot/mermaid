@@ -18,6 +18,8 @@
 
 const std = @import("std");
 const ascii = std.ascii;
+const print = std.debug.print;
+const Io = std.Io;
 const mem = std.mem;
 const Allocator = mem.Allocator;
 
@@ -29,9 +31,14 @@ pub const Error = error{ SyntaxError, OutOfMemory };
 
 /// Optional approximate error location for callers that want context.
 pub const Diagnostics = struct {
-    line: u32 = 0,
-    column: u32 = 0,
-    message: []const u8 = "",
+    line: u32,
+    column: u32,
+    message: []const u8,
+    pub const empty: Diagnostics = .{
+        .line = 0,
+        .column = 0,
+        .message = "",
+    };
 };
 
 /// Parses preprocessed sequence diagram text. All returned slices borrow
@@ -117,7 +124,7 @@ const Scanner = struct {
     pending: ?PendingEvent = null,
     created_actors: std.ArrayList(model.ActorPosition) = .empty,
     destroyed_actors: std.ArrayList(model.ActorPosition) = .empty,
-    autonumber: model.Autonumber = .{},
+    autonumber: model.Autonumber = .empty,
     title: ?[]const u8 = null,
     acc_title: ?[]const u8 = null,
     acc_descr: ?[]const u8 = null,
@@ -1581,7 +1588,7 @@ const testing = std.testing;
 
 fn parseForTest(arena: Allocator, text: []const u8) !model.Model {
     return parse(arena, text) catch |err| {
-        std.debug.print("parse failed ({s}) for input:\n{s}\n", .{ @errorName(err), text });
+        print("parse failed ({s}) for input:\n{s}\n", .{ @errorName(err), text });
         return err;
     };
 }
@@ -1990,7 +1997,7 @@ test "autonumber grammar, fixed-point hundredths and summary" {
     const tenths = try parseForTest(arena, "sequenceDiagram\nautonumber 10.1 .1");
     try testing.expectEqual(@as(u64, 1010), tenths.autonumber.start.hundredths);
     try testing.expectEqual(@as(u64, 10), tenths.autonumber.step.hundredths);
-    var aw: std.Io.Writer.Allocating = try .initCapacity(arena, 32);
+    var aw: Io.Writer.Allocating = try .initCapacity(arena, 32);
     defer aw.deinit();
     try tenths.autonumber.start.format(&aw.writer);
     try testing.expectEqualStrings("10.1", aw.written());
@@ -2699,7 +2706,7 @@ test "parses all 38 corpus docs examples and spot-checks features" {
     var state = testArena();
     defer state.deinit();
     const arena = state.allocator();
-    const docs_json = try std.Io.Dir.cwd().readFileAlloc(
+    const docs_json = try Io.Dir.cwd().readFileAlloc(
         testing.io,
         "corpus/mermaid-12.1.0/docs/sequence-docs.json",
         arena,
@@ -2890,7 +2897,7 @@ test "large generated diagram with 240 messages parses" {
     var state = testArena();
     defer state.deinit();
     const arena = state.allocator();
-    var aw: std.Io.Writer.Allocating = try .initCapacity(arena, 16 * 1024);
+    var aw: Io.Writer.Allocating = try .initCapacity(arena, 16 * 1024);
     defer aw.deinit();
     try aw.writer.writeAll("sequenceDiagram\nautonumber\n");
     var i: u32 = 0;
@@ -2919,7 +2926,7 @@ test "diagnostics report approximate location" {
     var state = testArena();
     defer state.deinit();
     const arena = state.allocator();
-    var diag: Diagnostics = .{};
+    var diag: Diagnostics = .empty;
     try testing.expectError(error.SyntaxError, parseWithDiagnostics(
         arena,
         "sequenceDiagram\nA->>B: hi\nloop x\n",
@@ -2928,7 +2935,7 @@ test "diagnostics report approximate location" {
     try testing.expect(diag.line >= 1);
     try testing.expect(diag.message.len > 0);
 
-    diag = .{};
+    diag = .empty;
     const ok = try parseWithDiagnostics(arena, "sequenceDiagram\nA->>B: hi", &diag);
     try testing.expectEqual(@as(usize, 1), ok.stmts.len);
     try testing.expectEqual(@as(u32, 0), diag.line);

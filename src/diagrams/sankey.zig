@@ -31,6 +31,8 @@
 //! bands carry no `<title>` tooltip because `scene.Item` has no tooltip field.
 
 const std = @import("std");
+const assert = std.debug.assert;
+const Io = std.Io;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
@@ -75,6 +77,7 @@ fn hex(rgb: u24) scene.Color {
         .r = @intCast((rgb >> 16) & 0xFF),
         .g = @intCast((rgb >> 8) & 0xFF),
         .b = @intCast(rgb & 0xFF),
+        .a = 1.0,
     };
 }
 
@@ -89,11 +92,18 @@ pub const Link = struct {
 };
 
 pub const Model = struct {
-    title: ?[]const u8 = null,
-    acc_title: ?[]const u8 = null,
-    acc_descr: ?[]const u8 = null,
-    nodes: []const Node = &.{},
-    links: []const Link = &.{},
+    title: ?[]const u8,
+    acc_title: ?[]const u8,
+    acc_descr: ?[]const u8,
+    nodes: []const Node,
+    links: []const Link,
+    pub const empty: Model = .{
+        .title = null,
+        .acc_title = null,
+        .acc_descr = null,
+        .nodes = &.{},
+        .links = &.{},
+    };
 };
 
 const ParsedField = struct {
@@ -109,7 +119,7 @@ const ParsedRow = struct {
 };
 
 pub fn parse(arena: Allocator, text: []const u8) !Model {
-    var model: Model = .{};
+    var model: Model = .empty;
     const trimmed = mem.trimStart(u8, text, " \t\r\n");
     const header_end = mem.findScalar(u8, trimmed, '\n') orelse trimmed.len;
     const header = mem.trim(u8, trimmed[0..header_end], " \t\r");
@@ -1116,7 +1126,7 @@ fn buildScene(
     item_index = try emitLinks(items, ops, item_index, &ctx);
     item_index = try emitNodes(items, item_index, &ctx);
     item_index = try emitLabels(items, item_index, &ctx);
-    std.debug.assert(item_index == items.len);
+    assert(item_index == items.len);
     return .{
         .view_box = .{
             .x = 0,
@@ -1160,7 +1170,7 @@ fn testClean(arena: Allocator, source: []const u8) ![]const u8 {
 }
 
 fn readDocs(arena: Allocator) ![]const std.json.Value {
-    const bytes = try std.Io.Dir.cwd().readFileAlloc(
+    const bytes = try Io.Dir.cwd().readFileAlloc(
         testing.io,
         "corpus/mermaid-12.1.0/docs/sankey-docs.json",
         arena,
@@ -1172,7 +1182,7 @@ fn readDocs(arena: Allocator) ![]const std.json.Value {
 
 fn renderBytes(arena: Allocator, source: []const u8, opts: Options) ![]const u8 {
     const sc = try renderScene(arena, source, opts);
-    var out: std.Io.Writer.Allocating = .init(arena);
+    var out: Io.Writer.Allocating = .init(arena);
     try svg_mod.write(&sc, &out.writer);
     return out.written();
 }

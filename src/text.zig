@@ -11,6 +11,7 @@ const std = @import("std");
 const mem = std.mem;
 const testing = std.testing;
 
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
 pub const Style = packed struct {
     bold: bool = false,
     italic: bool = false,
@@ -58,6 +59,7 @@ const mono_wide_width: u32 = 1200;
 /// CSS `font-size="smaller"` divisor for sub- and superscript text.
 const smaller: f32 = 1.2;
 
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
 pub const TextMeasurer = struct {
     ctx: ?*anyopaque = null,
     measureFn: *const fn (ctx: ?*anyopaque, text: []const u8, size: f32, style: Style) f32 =

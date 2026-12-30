@@ -4,10 +4,12 @@
 //! point; it owns no memory.
 
 const std = @import("std");
+const testing = std.testing;
 
 const text = @import("text.zig");
 const theme = @import("theme.zig");
 
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
 pub const Limits = struct {
     /// Pele's source cap: inputs larger than this are rejected before parsing.
     max_source_bytes: usize = 50_000,
@@ -16,6 +18,7 @@ pub const Limits = struct {
     max_edges: usize = 5000,
 };
 
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
 pub const Options = struct {
     measurer: text.TextMeasurer = .{},
     theme: theme.Theme = .{},
@@ -24,9 +27,9 @@ pub const Options = struct {
 
 test "defaults" {
     const opts: Options = .{};
-    try std.testing.expectEqual(@as(usize, 50_000), opts.limits.max_source_bytes);
-    try std.testing.expectEqual(@as(usize, 4_000_000), opts.limits.max_output_bytes);
-    try std.testing.expectEqual(@as(usize, 5000), opts.limits.max_edges);
-    try std.testing.expectEqual(@as(f32, 16), opts.theme.font_size);
-    try std.testing.expectEqual(@as(f32, 61.344), opts.measurer.width("Decision", 16, .{}));
+    try testing.expectEqual(@as(usize, 50_000), opts.limits.max_source_bytes);
+    try testing.expectEqual(@as(usize, 4_000_000), opts.limits.max_output_bytes);
+    try testing.expectEqual(@as(usize, 5000), opts.limits.max_edges);
+    try testing.expectEqual(@as(f32, 16), opts.theme.font_size);
+    try testing.expectEqual(@as(f32, 61.344), opts.measurer.width("Decision", 16, .{}));
 }

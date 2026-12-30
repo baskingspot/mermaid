@@ -9,64 +9,77 @@
 const std = @import("std");
 const mem = std.mem;
 const Allocator = mem.Allocator;
+const testing = std.testing;
 
 const scene = @import("../../scene.zig");
 const Color = scene.Color;
 const theme_mod = @import("../../theme.zig");
 
 pub const Style = struct {
-    fill: ?Color = null,
-    fill_none: bool = false,
-    stroke: ?Color = null,
-    stroke_none: bool = false,
-    stroke_width: ?f32 = null,
+    fill: ?Color,
+    fill_none: bool,
+    stroke: ?Color,
+    stroke_none: bool,
+    stroke_width: ?f32,
     /// Null means unspecified; an empty slice means `stroke-dasharray:none`.
-    dash: ?[]const f32 = null,
-    text_color: ?Color = null,
-    font_size: ?f32 = null,
-    opacity: ?f32 = null,
+    dash: ?[]const f32,
+    text_color: ?Color,
+    font_size: ?f32,
+    opacity: ?f32,
+
+    pub const empty: Style = .{
+        .fill = null,
+        .fill_none = false,
+        .stroke = null,
+        .stroke_none = false,
+        .stroke_width = null,
+        .dash = null,
+        .text_color = null,
+        .font_size = null,
+        .opacity = null,
+    };
 };
 
 const named_colors: std.StaticStringMap(Color) = .initComptime(.{
-    .{ "red", Color{ .r = 0xFF, .g = 0x00, .b = 0x00 } },
-    .{ "black", Color{ .r = 0x00, .g = 0x00, .b = 0x00 } },
-    .{ "white", Color{ .r = 0xFF, .g = 0xFF, .b = 0xFF } },
-    .{ "blue", Color{ .r = 0x00, .g = 0x00, .b = 0xFF } },
-    .{ "green", Color{ .r = 0x00, .g = 0x80, .b = 0x00 } },
-    .{ "lime", Color{ .r = 0x00, .g = 0xFF, .b = 0x00 } },
-    .{ "yellow", Color{ .r = 0xFF, .g = 0xFF, .b = 0x00 } },
-    .{ "orange", Color{ .r = 0xFF, .g = 0xA5, .b = 0x00 } },
-    .{ "purple", Color{ .r = 0x80, .g = 0x00, .b = 0x80 } },
-    .{ "pink", Color{ .r = 0xFF, .g = 0xC0, .b = 0xCB } },
-    .{ "gray", Color{ .r = 0x80, .g = 0x80, .b = 0x80 } },
-    .{ "grey", Color{ .r = 0x80, .g = 0x80, .b = 0x80 } },
-    .{ "silver", Color{ .r = 0xC0, .g = 0xC0, .b = 0xC0 } },
-    .{ "cyan", Color{ .r = 0x00, .g = 0xFF, .b = 0xFF } },
-    .{ "aqua", Color{ .r = 0x00, .g = 0xFF, .b = 0xFF } },
-    .{ "magenta", Color{ .r = 0xFF, .g = 0x00, .b = 0xFF } },
-    .{ "fuchsia", Color{ .r = 0xFF, .g = 0x00, .b = 0xFF } },
-    .{ "navy", Color{ .r = 0x00, .g = 0x00, .b = 0x80 } },
-    .{ "teal", Color{ .r = 0x00, .g = 0x80, .b = 0x80 } },
-    .{ "maroon", Color{ .r = 0x80, .g = 0x00, .b = 0x00 } },
-    .{ "olive", Color{ .r = 0x80, .g = 0x80, .b = 0x00 } },
-    .{ "brown", Color{ .r = 0xA5, .g = 0x2A, .b = 0x2A } },
-    .{ "gold", Color{ .r = 0xFF, .g = 0xD7, .b = 0x00 } },
-    .{ "indigo", Color{ .r = 0x4B, .g = 0x00, .b = 0x82 } },
-    .{ "violet", Color{ .r = 0xEE, .g = 0x82, .b = 0xEE } },
-    .{ "coral", Color{ .r = 0xFF, .g = 0x7F, .b = 0x50 } },
-    .{ "salmon", Color{ .r = 0xFA, .g = 0x80, .b = 0x72 } },
-    .{ "darkred", Color{ .r = 0x8B, .g = 0x00, .b = 0x00 } },
-    .{ "darkblue", Color{ .r = 0x00, .g = 0x00, .b = 0x8B } },
-    .{ "darkgreen", Color{ .r = 0x00, .g = 0x64, .b = 0x00 } },
-    .{ "lightblue", Color{ .r = 0xAD, .g = 0xD8, .b = 0xE6 } },
-    .{ "lightgreen", Color{ .r = 0x90, .g = 0xEE, .b = 0x90 } },
+    .{ "red", Color{ .r = 0xFF, .g = 0x00, .b = 0x00, .a = 1.0 } },
+    .{ "black", Color{ .r = 0x00, .g = 0x00, .b = 0x00, .a = 1.0 } },
+    .{ "white", Color{ .r = 0xFF, .g = 0xFF, .b = 0xFF, .a = 1.0 } },
+    .{ "blue", Color{ .r = 0x00, .g = 0x00, .b = 0xFF, .a = 1.0 } },
+    .{ "green", Color{ .r = 0x00, .g = 0x80, .b = 0x00, .a = 1.0 } },
+    .{ "lime", Color{ .r = 0x00, .g = 0xFF, .b = 0x00, .a = 1.0 } },
+    .{ "yellow", Color{ .r = 0xFF, .g = 0xFF, .b = 0x00, .a = 1.0 } },
+    .{ "orange", Color{ .r = 0xFF, .g = 0xA5, .b = 0x00, .a = 1.0 } },
+    .{ "purple", Color{ .r = 0x80, .g = 0x00, .b = 0x80, .a = 1.0 } },
+    .{ "pink", Color{ .r = 0xFF, .g = 0xC0, .b = 0xCB, .a = 1.0 } },
+    .{ "gray", Color{ .r = 0x80, .g = 0x80, .b = 0x80, .a = 1.0 } },
+    .{ "grey", Color{ .r = 0x80, .g = 0x80, .b = 0x80, .a = 1.0 } },
+    .{ "silver", Color{ .r = 0xC0, .g = 0xC0, .b = 0xC0, .a = 1.0 } },
+    .{ "cyan", Color{ .r = 0x00, .g = 0xFF, .b = 0xFF, .a = 1.0 } },
+    .{ "aqua", Color{ .r = 0x00, .g = 0xFF, .b = 0xFF, .a = 1.0 } },
+    .{ "magenta", Color{ .r = 0xFF, .g = 0x00, .b = 0xFF, .a = 1.0 } },
+    .{ "fuchsia", Color{ .r = 0xFF, .g = 0x00, .b = 0xFF, .a = 1.0 } },
+    .{ "navy", Color{ .r = 0x00, .g = 0x00, .b = 0x80, .a = 1.0 } },
+    .{ "teal", Color{ .r = 0x00, .g = 0x80, .b = 0x80, .a = 1.0 } },
+    .{ "maroon", Color{ .r = 0x80, .g = 0x00, .b = 0x00, .a = 1.0 } },
+    .{ "olive", Color{ .r = 0x80, .g = 0x80, .b = 0x00, .a = 1.0 } },
+    .{ "brown", Color{ .r = 0xA5, .g = 0x2A, .b = 0x2A, .a = 1.0 } },
+    .{ "gold", Color{ .r = 0xFF, .g = 0xD7, .b = 0x00, .a = 1.0 } },
+    .{ "indigo", Color{ .r = 0x4B, .g = 0x00, .b = 0x82, .a = 1.0 } },
+    .{ "violet", Color{ .r = 0xEE, .g = 0x82, .b = 0xEE, .a = 1.0 } },
+    .{ "coral", Color{ .r = 0xFF, .g = 0x7F, .b = 0x50, .a = 1.0 } },
+    .{ "salmon", Color{ .r = 0xFA, .g = 0x80, .b = 0x72, .a = 1.0 } },
+    .{ "darkred", Color{ .r = 0x8B, .g = 0x00, .b = 0x00, .a = 1.0 } },
+    .{ "darkblue", Color{ .r = 0x00, .g = 0x00, .b = 0x8B, .a = 1.0 } },
+    .{ "darkgreen", Color{ .r = 0x00, .g = 0x64, .b = 0x00, .a = 1.0 } },
+    .{ "lightblue", Color{ .r = 0xAD, .g = 0xD8, .b = 0xE6, .a = 1.0 } },
+    .{ "lightgreen", Color{ .r = 0x90, .g = 0xEE, .b = 0x90, .a = 1.0 } },
     .{ "transparent", Color{ .r = 0x00, .g = 0x00, .b = 0x00, .a = 0 } },
 });
 
 /// Parse and apply Mermaid style declaration strings in order. Later
 /// declarations override earlier ones.
 pub fn parse(arena: Allocator, decls: []const []const u8, base_font_size: f32) !Style {
-    var result: Style = .{};
+    var result: Style = .empty;
     try apply(arena, &result, decls, base_font_size);
     return result;
 }
@@ -380,7 +393,7 @@ pub fn textColor(style: Style, fallback: Color) Color {
 }
 
 test "parse declarations" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     var style = try parse(arena, &.{
@@ -388,22 +401,22 @@ test "parse declarations" {
         "color:#fff;stroke-dasharray:5 5",
         "font-size:50%",
     }, 16);
-    try std.testing.expect(style.fill != null);
-    try std.testing.expectEqual(@as(u8, 0xFF), style.fill.?.r);
-    try std.testing.expectEqual(@as(u8, 0x99), style.fill.?.g);
-    try std.testing.expectEqual(@as(u8, 0xFF), style.fill.?.b);
-    try std.testing.expectEqual(@as(u8, 0x33), style.stroke.?.r);
-    try std.testing.expectEqual(@as(f32, 4), style.stroke_width.?);
-    try std.testing.expectEqual(@as(u8, 0xFF), style.text_color.?.r);
-    try std.testing.expectEqual(@as(usize, 2), style.dash.?.len);
-    try std.testing.expectEqual(@as(f32, 8), style.font_size.?);
+    try testing.expect(style.fill != null);
+    try testing.expectEqual(@as(u8, 0xFF), style.fill.?.r);
+    try testing.expectEqual(@as(u8, 0x99), style.fill.?.g);
+    try testing.expectEqual(@as(u8, 0xFF), style.fill.?.b);
+    try testing.expectEqual(@as(u8, 0x33), style.stroke.?.r);
+    try testing.expectEqual(@as(f32, 4), style.stroke_width.?);
+    try testing.expectEqual(@as(u8, 0xFF), style.text_color.?.r);
+    try testing.expectEqual(@as(usize, 2), style.dash.?.len);
+    try testing.expectEqual(@as(f32, 8), style.font_size.?);
     try apply(arena, &style, &.{"fill:none"}, 16);
-    try std.testing.expect(style.fill_none);
-    try std.testing.expect(style.fill == null);
+    try testing.expect(style.fill_none);
+    try testing.expect(style.fill == null);
 }
 
 test "border shorthand and rgb colors" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const style = try parse(arena, &.{
@@ -412,18 +425,18 @@ test "border shorthand and rgb colors" {
         "opacity:0.5",
         "unknown:whatever",
     }, 16);
-    try std.testing.expectEqual(@as(u8, 0x00), style.fill.?.r);
-    try std.testing.expectEqual(@as(u8, 0xFF), style.fill.?.g);
-    try std.testing.expectEqual(@as(f32, 1.5), style.stroke_width.?);
-    try std.testing.expectEqual(@as(u8, 255), style.stroke.?.r);
-    try std.testing.expectEqual(@as(f32, 0.5), style.opacity.?);
-    try std.testing.expectEqual(@as(u8, 0xAA), parseColor("#abc").?.r);
-    try std.testing.expectEqual(@as(u8, 0x00), parseColor("red").?.g);
-    try std.testing.expect(parseColor("notacolor") == null);
+    try testing.expectEqual(@as(u8, 0x00), style.fill.?.r);
+    try testing.expectEqual(@as(u8, 0xFF), style.fill.?.g);
+    try testing.expectEqual(@as(f32, 1.5), style.stroke_width.?);
+    try testing.expectEqual(@as(u8, 255), style.stroke.?.r);
+    try testing.expectEqual(@as(f32, 0.5), style.opacity.?);
+    try testing.expectEqual(@as(u8, 0xAA), parseColor("#abc").?.r);
+    try testing.expectEqual(@as(u8, 0x00), parseColor("red").?.g);
+    try testing.expect(parseColor("notacolor") == null);
 }
 
 test "malformed values are ignored" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const style = try parse(arena, &.{
@@ -436,16 +449,16 @@ test "malformed values are ignored" {
         "opacity:not",
         "fill:nope",
     }, 16);
-    try std.testing.expect(style.fill == null);
-    try std.testing.expect(!style.fill_none);
-    try std.testing.expect(style.dash != null);
-    try std.testing.expectEqual(@as(usize, 2), style.dash.?.len);
+    try testing.expect(style.fill == null);
+    try testing.expect(!style.fill_none);
+    try testing.expect(style.dash != null);
+    try testing.expectEqual(@as(usize, 2), style.dash.?.len);
 }
 
 test "paint defaults follow theme" {
     const t: theme_mod.Theme = .{};
     const paint = nodePaint(t, .{});
-    try std.testing.expectEqual(t.primary_color.r, paint.fill.?.r);
-    try std.testing.expectEqual(t.primary_border.b, paint.stroke.?.b);
-    try std.testing.expectEqual(@as(f32, 1), paint.stroke_width);
+    try testing.expectEqual(t.primary_color.r, paint.fill.?.r);
+    try testing.expectEqual(t.primary_border.b, paint.stroke.?.b);
+    try testing.expectEqual(@as(f32, 1), paint.stroke_width);
 }

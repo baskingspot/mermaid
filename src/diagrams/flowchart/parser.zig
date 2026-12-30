@@ -18,6 +18,8 @@
 
 const std = @import("std");
 const ArrayList = std.ArrayList;
+const print = std.debug.print;
+const Io = std.Io;
 const mem = std.mem;
 const Allocator = mem.Allocator;
 const StringMap = std.StringHashMapUnmanaged;
@@ -45,6 +47,7 @@ const Vertex = model.Vertex;
 /// Default Mermaid/Pele edge cap. Exceeding it returns `error.EdgeLimitExceeded`.
 pub const max_edges_default: u32 = 5000;
 
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
 pub const Options = struct {
     max_edges: u32 = max_edges_default,
 };
@@ -60,10 +63,16 @@ pub const Error = error{
 /// Optional diagnostics for failures. `message` (when allocated) lives in the
 /// parser arena. `offset` is a byte offset; `line` and `column` are 1-based.
 pub const Diagnostics = struct {
-    offset: u32 = 0,
-    line: u32 = 1,
-    column: u32 = 1,
-    message: []const u8 = "",
+    offset: u32,
+    line: u32,
+    column: u32,
+    message: []const u8,
+    pub const empty: Diagnostics = .{
+        .offset = 0,
+        .line = 1,
+        .column = 1,
+        .message = "",
+    };
 };
 
 /// Parse preprocessed flowchart text into an arena-owned model.
@@ -1841,13 +1850,12 @@ const Parser = struct {
             const sg = &self.subgraphs.items[idx];
             sg.nodes = try concatStrings(self.arena, sg.nodes, kept.items);
         } else {
-            const sg: Subgraph = .{
-                .id = id,
-                .title = frame.title,
-                .label_type = frame.title_label_type,
-                .nodes = try kept.toOwnedSlice(self.arena),
-                .dir = frame.dir_raw,
-            };
+            var sg: Subgraph = .empty;
+            sg.id = id;
+            sg.title = frame.title;
+            sg.label_type = frame.title_label_type;
+            sg.nodes = try kept.toOwnedSlice(self.arena);
+            sg.dir = frame.dir_raw;
             const idx: u32 = @intCast(self.subgraphs.items.len);
             try self.subgraphs.append(self.arena, sg);
             try self.subgraph_index.put(self.arena, id, idx);
@@ -2230,15 +2238,14 @@ const Parser = struct {
             const counter: u32 = if (count == 0) 0 else count + 1;
             id = try syntheticEdgeId(self.arena, start, end, counter);
         }
-        var edge: Edge = .{
-            .id = id,
-            .is_user_defined_id = user_defined,
-            .start = start,
-            .end = end,
-            .kind = info.kind,
-            .stroke = info.stroke,
-            .length = info.length,
-        };
+        var edge: Edge = .empty;
+        edge.id = id;
+        edge.is_user_defined_id = user_defined;
+        edge.start = start;
+        edge.end = end;
+        edge.kind = info.kind;
+        edge.stroke = info.stroke;
+        edge.length = info.length;
         if (info.text) |label_text| {
             edge.text = unquoteTrim(label_text.text);
             edge.label_type = label_text.label_type;
@@ -2580,7 +2587,11 @@ const Parser = struct {
                 idx = existing;
             } else {
                 idx = @intCast(self.classes.items.len);
-                try self.classes.append(self.arena, .{ .id = id });
+                try self.classes.append(self.arena, .{
+                    .id = id,
+                    .styles = &.{},
+                    .text_styles = &.{},
+                });
                 try self.class_index.put(self.arena, id, idx);
             }
             const class_def = &self.classes.items[idx];
@@ -2671,13 +2682,12 @@ const Parser = struct {
             const initial_text = if (label) |l| unquoteTrim(l.text) else id;
             const label_type: LabelType = if (label) |l| l.label_type else .text;
             const shape: Shape = if (legacy_type) |t| shapeFromSyntax(t) else .rect;
-            const vertex: Vertex = .{
-                .id = id,
-                .text = initial_text,
-                .label_type = label_type,
-                .legacy_type = legacy_type,
-                .shape = shape,
-            };
+            var vertex: Vertex = .empty;
+            vertex.id = id;
+            vertex.text = initial_text;
+            vertex.label_type = label_type;
+            vertex.legacy_type = legacy_type;
+            vertex.shape = shape;
             try self.vertices.append(self.arena, vertex);
             try self.vertex_index.put(self.arena, id, idx);
         }
@@ -3282,7 +3292,7 @@ fn stripFrontmatterAndComments(arena: Allocator, input: []const u8) Error![]cons
 }
 
 test "docs corpus parses" {
-    const data = try std.Io.Dir.cwd().readFileAlloc(
+    const data = try Io.Dir.cwd().readFileAlloc(
         testing.io,
         "corpus/mermaid-12.1.0/docs/flowchart-docs.json",
         testing.allocator,
@@ -3299,9 +3309,9 @@ test "docs corpus parses" {
         defer arena_state.deinit();
         const arena = arena_state.allocator();
         const clean = try stripFrontmatterAndComments(arena, item.string);
-        var diag: Diagnostics = .{};
+        var diag: Diagnostics = .empty;
         _ = parseWithDiagnostics(arena, clean, &diag) catch |err| {
-            std.debug.print("docs[{d}] FAIL {s}: {s}\n", .{ idx, @errorName(err), diag.message });
+            print("docs[{d}] FAIL {s}: {s}\n", .{ idx, @errorName(err), diag.message });
             failed += 1;
         };
     }
@@ -3309,9 +3319,9 @@ test "docs corpus parses" {
 }
 
 fn testParse(arena: Allocator, src: []const u8) !Model {
-    var diag: Diagnostics = .{};
+    var diag: Diagnostics = .empty;
     return parseWithDiagnostics(arena, src, &diag) catch |err| {
-        std.debug.print(
+        print(
             "\nparse failed: {s} at {d}:{d} ({s})\nsource:\n{s}\n",
             .{ @errorName(err), diag.line, diag.column, diag.message, src },
         );
@@ -3327,7 +3337,7 @@ fn containsString(items: []const []const u8, needle: []const u8) bool {
 }
 
 fn expectParseError(arena: Allocator, src: []const u8, expected_err: Error) !Diagnostics {
-    var diag: Diagnostics = .{};
+    var diag: Diagnostics = .empty;
     const result = parseWithDiagnostics(arena, src, &diag);
     try testing.expectError(expected_err, result);
     return diag;
@@ -5351,7 +5361,7 @@ fn parseCorpusDoc(arena: Allocator, items: []const std.json.Value, idx: usize) !
 }
 
 test "docs corpus spot checks" {
-    const data = try std.Io.Dir.cwd().readFileAlloc(
+    const data = try Io.Dir.cwd().readFileAlloc(
         testing.io,
         "corpus/mermaid-12.1.0/docs/flowchart-docs.json",
         testing.allocator,

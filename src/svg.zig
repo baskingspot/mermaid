@@ -1,6 +1,6 @@
 //! Serializes a `scene.Scene` to deterministic SVG bytes.
 //!
-//! No allocator: every byte goes through the caller's `std.Io.Writer`. Numbers
+//! No allocator: every byte goes through the caller's `Io.Writer`. Numbers
 //! are fixed-point with at most three decimal places, trailing zeros trimmed,
 //! and never `-0`. Non-finite geometry fails with `error.InvalidGeometry`.
 //! Attribute order is fixed so identical scenes always produce identical
@@ -9,6 +9,7 @@
 const std = @import("std");
 const Io = std.Io;
 const math = std.math;
+const testing = std.testing;
 
 const scene = @import("scene.zig");
 
@@ -364,47 +365,54 @@ fn numberText(value: f32, buffer: []u8) ![]const u8 {
 
 test "number formatting" {
     var buffer: [64]u8 = undefined;
-    try std.testing.expectEqualStrings("0", try numberText(0, &buffer));
-    try std.testing.expectEqualStrings("0", try numberText(-0.0, &buffer));
-    try std.testing.expectEqualStrings("100", try numberText(100, &buffer));
-    try std.testing.expectEqualStrings("1.5", try numberText(1.5, &buffer));
-    try std.testing.expectEqualStrings("0.001", try numberText(0.001, &buffer));
-    try std.testing.expectEqualStrings("123.457", try numberText(123.4567, &buffer));
-    try std.testing.expectEqualStrings("-2.5", try numberText(-2.5, &buffer));
-    try std.testing.expectEqualStrings("0", try numberText(0.0004, &buffer));
-    try std.testing.expectEqualStrings("0", try numberText(-0.0004, &buffer));
-    try std.testing.expectEqualStrings("0.25", try numberText(0.25, &buffer));
-    try std.testing.expectEqualStrings("0.005", try numberText(0.005, &buffer));
-    try std.testing.expectEqualStrings("2", try numberText(1.9999, &buffer));
-    try std.testing.expectEqualStrings("-12.346", try numberText(-12.3456, &buffer));
-    try std.testing.expectEqualStrings("42.688", try numberText(42.688, &buffer));
-    try std.testing.expectEqualStrings(
+    try testing.expectEqualStrings("0", try numberText(0, &buffer));
+    try testing.expectEqualStrings("0", try numberText(-0.0, &buffer));
+    try testing.expectEqualStrings("100", try numberText(100, &buffer));
+    try testing.expectEqualStrings("1.5", try numberText(1.5, &buffer));
+    try testing.expectEqualStrings("0.001", try numberText(0.001, &buffer));
+    try testing.expectEqualStrings("123.457", try numberText(123.4567, &buffer));
+    try testing.expectEqualStrings("-2.5", try numberText(-2.5, &buffer));
+    try testing.expectEqualStrings("0", try numberText(0.0004, &buffer));
+    try testing.expectEqualStrings("0", try numberText(-0.0004, &buffer));
+    try testing.expectEqualStrings("0.25", try numberText(0.25, &buffer));
+    try testing.expectEqualStrings("0.005", try numberText(0.005, &buffer));
+    try testing.expectEqualStrings("2", try numberText(1.9999, &buffer));
+    try testing.expectEqualStrings("-12.346", try numberText(-12.3456, &buffer));
+    try testing.expectEqualStrings("42.688", try numberText(42.688, &buffer));
+    try testing.expectEqualStrings(
         "100000000000000000000",
         try numberText(1e20, &buffer),
     );
-    try std.testing.expectError(error.InvalidGeometry, numberText(math.nan(f32), &buffer));
-    try std.testing.expectError(error.InvalidGeometry, numberText(math.inf(f32), &buffer));
-    try std.testing.expectError(error.InvalidGeometry, numberText(-math.inf(f32), &buffer));
+    try testing.expectError(error.InvalidGeometry, numberText(math.nan(f32), &buffer));
+    try testing.expectError(error.InvalidGeometry, numberText(math.inf(f32), &buffer));
+    try testing.expectError(error.InvalidGeometry, numberText(-math.inf(f32), &buffer));
 }
 
 test "XML escaping" {
     var buffer: [128]u8 = undefined;
     var writer: Io.Writer = .fixed(&buffer);
     try writeEscaped(&writer, "a & b < c > d \" e ' f");
-    try std.testing.expectEqualStrings(
+    try testing.expectEqualStrings(
         "a &amp; b &lt; c &gt; d &quot; e &apos; f",
         writer.buffered(),
     );
     var plain: Io.Writer = .fixed(&buffer);
     try writeEscaped(&plain, "plain ünïcode 日本語");
-    try std.testing.expectEqualStrings("plain ünïcode 日本語", plain.buffered());
+    try testing.expectEqualStrings("plain ünïcode 日本語", plain.buffered());
 }
 
 test "minimal scene" {
-    const s: scene.Scene = .{ .view_box = .{ .x = 0, .y = 0, .w = 100, .h = 50 } };
+    const s: scene.Scene = .{
+        .view_box = .{ .x = 0, .y = 0, .w = 100, .h = 50 },
+        .items = &.{},
+        .background = null,
+        .font_family = "\"trebuchet ms\", verdana, arial, sans-serif",
+        .title = null,
+        .desc = null,
+    };
     var buffer: [1024]u8 = undefined;
     const svg = try render(&s, &buffer);
-    try std.testing.expectEqualStrings(
+    try testing.expectEqualStrings(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 50\" " ++
             "width=\"100\" height=\"50\" role=\"graphics-document document\">" ++
             "<g font-family=\"&quot;trebuchet ms&quot;, verdana, arial, sans-serif\" " ++
@@ -416,24 +424,26 @@ test "minimal scene" {
 test "root title, desc, background, and negative viewBox origin" {
     const s: scene.Scene = .{
         .view_box = .{ .x = -50, .y = -10, .w = 450, .h = 259 },
-        .background = .{ .r = 0xFF, .g = 0xFF, .b = 0xFF },
+        .background = .{ .r = 0xFF, .g = 0xFF, .b = 0xFF, .a = 1.0 },
         .title = "A & B <c>",
         .desc = "it's \"quoted\"",
+        .items = &.{},
+        .font_family = "\"trebuchet ms\", verdana, arial, sans-serif",
     };
     var buffer: [1024]u8 = undefined;
     const svg = try render(&s, &buffer);
-    try std.testing.expectStringStartsWith(
+    try testing.expectStringStartsWith(
         svg,
         "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-50 -10 450 259\" " ++
             "width=\"450\" height=\"259\" role=\"graphics-document document\">",
     );
-    try std.testing.expect(std.mem.find(u8, svg, "<title>A &amp; B &lt;c&gt;</title>") != null);
-    try std.testing.expect(std.mem.find(
+    try testing.expect(std.mem.find(u8, svg, "<title>A &amp; B &lt;c&gt;</title>") != null);
+    try testing.expect(std.mem.find(
         u8,
         svg,
         "<desc>it&apos;s &quot;quoted&quot;</desc>",
     ) != null);
-    try std.testing.expect(std.mem.find(
+    try testing.expect(std.mem.find(
         u8,
         svg,
         "<rect x=\"-50\" y=\"-10\" width=\"450\" height=\"259\" fill=\"#ffffff\"/>",
@@ -444,10 +454,14 @@ test "background alpha emits fill-opacity" {
     const s: scene.Scene = .{
         .view_box = .{ .x = 0, .y = 0, .w = 10, .h = 10 },
         .background = .{ .r = 0xE8, .g = 0xE8, .b = 0xE8, .a = 0.5 },
+        .items = &.{},
+        .font_family = "\"trebuchet ms\", verdana, arial, sans-serif",
+        .title = null,
+        .desc = null,
     };
     var buffer: [512]u8 = undefined;
     const svg = try render(&s, &buffer);
-    try std.testing.expect(std.mem.find(
+    try testing.expect(std.mem.find(
         u8,
         svg,
         "fill=\"#e8e8e8\" fill-opacity=\"0.5\"/>",
@@ -462,7 +476,7 @@ test "rect with radius and paint attributes" {
                 .rect = .{ .x = 10, .y = 20, .w = 30, .h = 40 },
                 .radius = 5,
                 .paint = .{
-                    .fill = .{ .r = 0xEC, .g = 0xEC, .b = 0xFF },
+                    .fill = .{ .r = 0xEC, .g = 0xEC, .b = 0xFF, .a = 1.0 },
                     .stroke = .{ .r = 0x93, .g = 0x70, .b = 0xDB, .a = 0.75 },
                     .stroke_width = 2.5,
                     .dash = &.{ 3, 2 },
@@ -472,10 +486,14 @@ test "rect with radius and paint attributes" {
                 },
             },
         }},
+        .background = null,
+        .font_family = "\"trebuchet ms\", verdana, arial, sans-serif",
+        .title = null,
+        .desc = null,
     };
     var buffer: [1024]u8 = undefined;
     const svg = try render(&s, &buffer);
-    try std.testing.expect(std.mem.find(
+    try testing.expect(std.mem.find(
         u8,
         svg,
         "<rect x=\"10\" y=\"20\" width=\"30\" height=\"40\" rx=\"5\" fill=\"#ececff\" " ++
@@ -491,10 +509,14 @@ test "rect without radius or paint defaults" {
         .items = &.{.{
             .rect = .{ .rect = .{ .x = 0, .y = 0, .w = 10, .h = 10 } },
         }},
+        .background = null,
+        .font_family = "\"trebuchet ms\", verdana, arial, sans-serif",
+        .title = null,
+        .desc = null,
     };
     var buffer: [512]u8 = undefined;
     const svg = try render(&s, &buffer);
-    try std.testing.expect(std.mem.find(
+    try testing.expect(std.mem.find(
         u8,
         svg,
         "<rect x=\"0\" y=\"0\" width=\"10\" height=\"10\" fill=\"none\"/>",
@@ -508,15 +530,19 @@ test "ellipse is inscribed in its rect" {
             .ellipse = .{
                 .rect = .{ .x = 10, .y = 20, .w = 40, .h = 20 },
                 .paint = .{
-                    .fill = .{ .r = 0x11, .g = 0x22, .b = 0x33 },
-                    .stroke = .{ .r = 0x44, .g = 0x55, .b = 0x66 },
+                    .fill = .{ .r = 0x11, .g = 0x22, .b = 0x33, .a = 1.0 },
+                    .stroke = .{ .r = 0x44, .g = 0x55, .b = 0x66, .a = 1.0 },
                 },
             },
         }},
+        .background = null,
+        .font_family = "\"trebuchet ms\", verdana, arial, sans-serif",
+        .title = null,
+        .desc = null,
     };
     var buffer: [512]u8 = undefined;
     const svg = try render(&s, &buffer);
-    try std.testing.expect(std.mem.find(
+    try testing.expect(std.mem.find(
         u8,
         svg,
         "<ellipse cx=\"30\" cy=\"30\" rx=\"20\" ry=\"10\" fill=\"#112233\" " ++
@@ -557,15 +583,19 @@ test "path emits every op" {
                     .close,
                 },
                 .paint = .{
-                    .fill = .{ .r = 0xEC, .g = 0xEC, .b = 0xFF },
-                    .stroke = .{ .r = 0xFF, .g = 0xFF, .b = 0xFF },
+                    .fill = .{ .r = 0xEC, .g = 0xEC, .b = 0xFF, .a = 1.0 },
+                    .stroke = .{ .r = 0xFF, .g = 0xFF, .b = 0xFF, .a = 1.0 },
                 },
             },
         }},
+        .background = null,
+        .font_family = "\"trebuchet ms\", verdana, arial, sans-serif",
+        .title = null,
+        .desc = null,
     };
     var buffer: [1024]u8 = undefined;
     const svg = try render(&s, &buffer);
-    try std.testing.expect(std.mem.find(
+    try testing.expect(std.mem.find(
         u8,
         svg,
         "<path d=\"M 0 -10 L 10.5 3 Q 1 2 3 4 C 1 2 3 4 5 6 " ++
@@ -583,10 +613,14 @@ test "text defaults and escaping" {
                 .text = "a & b <c>",
             },
         }},
+        .background = null,
+        .font_family = "\"trebuchet ms\", verdana, arial, sans-serif",
+        .title = null,
+        .desc = null,
     };
     var buffer: [512]u8 = undefined;
     const svg = try render(&s, &buffer);
-    try std.testing.expect(std.mem.find(
+    try testing.expect(std.mem.find(
         u8,
         svg,
         "<text x=\"50\" y=\"20\" font-size=\"16\" text-anchor=\"middle\" " ++
@@ -612,7 +646,7 @@ test "text anchor, baseline, weight, and alpha" {
                 .anchor = .end,
                 .baseline = .top,
                 .weight = .bold,
-                .color = .{ .r = 0xAB, .g = 0xCD, .b = 0xEF },
+                .color = .{ .r = 0xAB, .g = 0xCD, .b = 0xEF, .a = 1.0 },
             } },
             .{ .text = .{
                 .pos = .{ .x = 5, .y = 30 },
@@ -621,22 +655,26 @@ test "text anchor, baseline, weight, and alpha" {
                 .baseline = .bottom,
             } },
         },
+        .background = null,
+        .font_family = "\"trebuchet ms\", verdana, arial, sans-serif",
+        .title = null,
+        .desc = null,
     };
     var buffer: [1024]u8 = undefined;
     const svg = try render(&s, &buffer);
-    try std.testing.expect(std.mem.find(
+    try testing.expect(std.mem.find(
         u8,
         svg,
         "<text x=\"0\" y=\"10\" font-size=\"12\" fill=\"#000000\" " ++
             "fill-opacity=\"0.25\">start</text>",
     ) != null);
-    try std.testing.expect(std.mem.find(
+    try testing.expect(std.mem.find(
         u8,
         svg,
         "<text x=\"100\" y=\"20\" font-size=\"16\" text-anchor=\"end\" " ++
             "dominant-baseline=\"hanging\" fill=\"#abcdef\" font-weight=\"bold\">end</text>",
     ) != null);
-    try std.testing.expect(std.mem.find(
+    try testing.expect(std.mem.find(
         u8,
         svg,
         "<text x=\"5\" y=\"30\" font-size=\"16\" text-anchor=\"middle\" " ++
@@ -648,19 +686,33 @@ test "invalid geometry errors" {
     var buffer: [512]u8 = undefined;
     const bad_view: scene.Scene = .{
         .view_box = .{ .x = 0, .y = 0, .w = math.nan(f32), .h = 10 },
+        .items = &.{},
+        .background = null,
+        .font_family = "\"trebuchet ms\", verdana, arial, sans-serif",
+        .title = null,
+        .desc = null,
     };
-    try std.testing.expectError(error.InvalidGeometry, render(&bad_view, &buffer));
+    try testing.expectError(error.InvalidGeometry, render(&bad_view, &buffer));
     const negative_view: scene.Scene = .{
         .view_box = .{ .x = 0, .y = 0, .w = -1, .h = 10 },
+        .items = &.{},
+        .background = null,
+        .font_family = "\"trebuchet ms\", verdana, arial, sans-serif",
+        .title = null,
+        .desc = null,
     };
-    try std.testing.expectError(error.InvalidGeometry, render(&negative_view, &buffer));
+    try testing.expectError(error.InvalidGeometry, render(&negative_view, &buffer));
     const bad_item: scene.Scene = .{
         .view_box = .{ .x = 0, .y = 0, .w = 10, .h = 10 },
         .items = &.{.{
             .rect = .{ .rect = .{ .x = 0, .y = 0, .w = math.inf(f32), .h = 1 } },
         }},
+        .background = null,
+        .font_family = "\"trebuchet ms\", verdana, arial, sans-serif",
+        .title = null,
+        .desc = null,
     };
-    try std.testing.expectError(error.InvalidGeometry, render(&bad_item, &buffer));
+    try testing.expectError(error.InvalidGeometry, render(&bad_item, &buffer));
 }
 
 test "deterministic bytes" {
@@ -671,16 +723,16 @@ test "deterministic bytes" {
     };
     const s: scene.Scene = .{
         .view_box = .{ .x = 0, .y = 0, .w = 200, .h = 100 },
-        .background = .{ .r = 0xFF, .g = 0xFF, .b = 0xFF },
+        .background = .{ .r = 0xFF, .g = 0xFF, .b = 0xFF, .a = 1.0 },
         .items = &.{
             .{ .rect = .{ .rect = .{ .x = 1, .y = 2, .w = 3, .h = 4 }, .paint = .{
-                .fill = .{ .r = 1, .g = 2, .b = 3 },
+                .fill = .{ .r = 1, .g = 2, .b = 3, .a = 1.0 },
             } } },
             .{ .ellipse = .{ .rect = .{ .x = 5, .y = 6, .w = 7, .h = 8 } } },
             .{ .path = .{
                 .ops = &ops,
                 .paint = .{
-                    .stroke = .{ .r = 0x33, .g = 0x33, .b = 0x33 },
+                    .stroke = .{ .r = 0x33, .g = 0x33, .b = 0x33, .a = 1.0 },
                     .dash = &.{2},
                 },
             } },
@@ -688,10 +740,11 @@ test "deterministic bytes" {
         },
         .title = "t",
         .desc = "d",
+        .font_family = "\"trebuchet ms\", verdana, arial, sans-serif",
     };
     var first: [2048]u8 = undefined;
     var second: [2048]u8 = undefined;
     const a = try render(&s, &first);
     const b = try render(&s, &second);
-    try std.testing.expectEqualStrings(a, b);
+    try testing.expectEqualStrings(a, b);
 }

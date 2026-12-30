@@ -9,6 +9,7 @@ const std = @import("std");
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
+const testing = std.testing;
 
 const scene = @import("../../scene.zig");
 const Paint = scene.Paint;
@@ -973,12 +974,12 @@ fn emitBucket(
 test "sizing fits labels" {
     const m: Metrics = .{ .max_line_w = 60, .line_count = 1, .line_h = 24 };
     const s = size(.rect, m);
-    try std.testing.expectEqual(@as(f32, 120), s.w);
-    try std.testing.expectEqual(@as(f32, 54), s.h);
+    try testing.expectEqual(@as(f32, 120), s.w);
+    try testing.expectEqual(@as(f32, 54), s.h);
     const d = size(.diam, m);
-    try std.testing.expect(d.w > s.w);
+    try testing.expect(d.w > s.w);
     const c = size(.circle, m);
-    try std.testing.expectApproxEqAbs(@as(f32, 1), c.w / c.h, 0.0001);
+    try testing.expectApproxEqAbs(@as(f32, 1), c.w / c.h, 0.0001);
 }
 
 test "boundaries are finite and on the rect" {
@@ -994,21 +995,21 @@ test "boundaries are finite and on the rect" {
     inline for (boundary_shapes) |shape| {
         inline for (toward_points) |toward| {
             const p = boundary(shape, rect, toward);
-            try std.testing.expect(p.isFinite());
-            try std.testing.expect(p.x >= -0.01 and p.x <= 100.01);
-            try std.testing.expect(p.y >= -0.01 and p.y <= 50.01);
+            try testing.expect(p.isFinite());
+            try testing.expect(p.x >= -0.01 and p.x <= 100.01);
+            try testing.expect(p.y >= -0.01 and p.y <= 50.01);
         }
     }
 }
 
 test "emit produces finite geometry for every shape" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const rect: Rect = .{ .x = 10, .y = 20, .w = 160, .h = 60 };
     const paint: Paint = .{
-        .fill = .{ .r = 0xEC, .g = 0xEC, .b = 0xFF },
-        .stroke = .{ .r = 0x93, .g = 0x70, .b = 0xDB },
+        .fill = .{ .r = 0xEC, .g = 0xEC, .b = 0xFF, .a = 1.0 },
+        .stroke = .{ .r = 0x93, .g = 0x70, .b = 0xDB, .a = 1.0 },
     };
     const Sink = struct {
         const Self = @This();
@@ -1023,15 +1024,15 @@ test "emit produces finite geometry for every shape" {
     inline for (std.meta.tags(Shape)) |shape| {
         var sink: Sink = .{ .arena = arena };
         try emit(arena, &sink, shape, rect, paint, 5);
-        try std.testing.expectEqual(@as(usize, emissionCount(shape)), sink.items.items.len);
+        try testing.expectEqual(@as(usize, emissionCount(shape)), sink.items.items.len);
         switch (shape) {
-            .text => try std.testing.expectEqual(@as(usize, 0), sink.items.items.len),
-            else => try std.testing.expect(sink.items.items.len >= 1),
+            .text => try testing.expectEqual(@as(usize, 0), sink.items.items.len),
+            else => try testing.expect(sink.items.items.len >= 1),
         }
         for (sink.items.items) |*item| {
             switch (item.*) {
-                .rect => |r| try std.testing.expect(r.rect.isFinite()),
-                .ellipse => |e| try std.testing.expect(e.rect.isFinite()),
+                .rect => |r| try testing.expect(r.rect.isFinite()),
+                .ellipse => |e| try testing.expect(e.rect.isFinite()),
                 .path => |path| for (path.ops) |op| try assertOpFinite(op),
                 .text => unreachable,
             }
@@ -1041,20 +1042,20 @@ test "emit produces finite geometry for every shape" {
 
 fn assertOpFinite(op: PathOp) !void {
     switch (op) {
-        .move_to => |p| try std.testing.expect(p.isFinite()),
-        .line_to => |p| try std.testing.expect(p.isFinite()),
+        .move_to => |p| try testing.expect(p.isFinite()),
+        .line_to => |p| try testing.expect(p.isFinite()),
         .quad_to => |q| {
-            try std.testing.expect(q.ctrl.isFinite());
-            try std.testing.expect(q.to.isFinite());
+            try testing.expect(q.ctrl.isFinite());
+            try testing.expect(q.to.isFinite());
         },
         .cubic_to => |c| {
-            try std.testing.expect(c.c1.isFinite());
-            try std.testing.expect(c.c2.isFinite());
-            try std.testing.expect(c.to.isFinite());
+            try testing.expect(c.c1.isFinite());
+            try testing.expect(c.c2.isFinite());
+            try testing.expect(c.to.isFinite());
         },
         .arc_to => |a| {
-            try std.testing.expect(a.to.isFinite());
-            try std.testing.expect(math.isFinite(a.rx) and math.isFinite(a.ry));
+            try testing.expect(a.to.isFinite());
+            try testing.expect(math.isFinite(a.rx) and math.isFinite(a.ry));
         },
         .close => {},
     }

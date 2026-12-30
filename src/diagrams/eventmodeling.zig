@@ -32,8 +32,12 @@
 
 const std = @import("std");
 const ascii = std.ascii;
+const assert = std.debug.assert;
+const print = std.debug.print;
+const Io = std.Io;
 const mem = std.mem;
 const Allocator = mem.Allocator;
+const testing = std.testing;
 
 const Options = @import("../options.zig").Options;
 const scene = @import("../scene.zig");
@@ -50,21 +54,34 @@ const kind_names = [_][]const u8{ "UI", "Processor", "Command", "Read Model", "E
 pub const Frame = struct {
     /// Frame number as written, for example "01".
     id: []const u8,
-    /// Numeric frame id used to order grid columns.
-    number: u64 = 0,
-    kind: Kind = .event,
+    /// Numeric frame,
+    kind: Kind,
     /// Qualified name as written, for example "Inventory.AddItem".
     entity: []const u8,
-    namespace: ?[]const u8 = null,
-    name: []const u8 = "",
-    reset: bool = false,
-    /// Explicit `->>` source frame ids; borrow `text`.
-    sources: []const []const u8 = &.{},
-    data_ref: ?[]const u8 = null,
-    inline_data: ?[]const u8 = null,
-    data_type: ?[]const u8 = null,
-    /// Resolved data content: inline data or the referenced data block.
-    data: ?[]const u8 = null,
+    namespace: ?[]const u8,
+    name: []const u8,
+    reset: bool,
+    /// Explicit `->>` source frame i,
+    data_ref: ?[]const u8,
+    inline_data: ?[]const u8,
+    data_type: ?[]const u8,
+    /// Resolved data conte,
+    pub fn init(id: []const u8, entity: []const u8) Frame {
+        return .{
+            .id = id,
+            .entity = entity,
+            .number = 0,
+            .kind = .event,
+            .namespace = null,
+            .name = "",
+            .reset = false,
+            .sources = &.{},
+            .data_ref = null,
+            .inline_data = null,
+            .data_type = null,
+            .data = null,
+        };
+    }
 };
 
 pub const DataBlock = struct {
@@ -79,12 +96,20 @@ pub const Relation = struct {
 };
 
 pub const Model = struct {
-    title: ?[]const u8 = null,
-    acc_title: ?[]const u8 = null,
-    acc_descr: ?[]const u8 = null,
-    frames: []const Frame = &.{},
-    data_blocks: []const DataBlock = &.{},
-    relations: []const Relation = &.{},
+    title: ?[]const u8,
+    acc_title: ?[]const u8,
+    acc_descr: ?[]const u8,
+    frames: []const Frame,
+    data_blocks: []const DataBlock,
+    relations: []const Relation,
+    pub const empty: Model = .{
+        .title = null,
+        .acc_title = null,
+        .acc_descr = null,
+        .frames = &.{},
+        .data_blocks = &.{},
+        .relations = &.{},
+    };
 };
 
 const LineIterator = struct {
@@ -500,7 +525,7 @@ fn buildRelations(arena: Allocator, frames: []const Frame) ![]const Relation {
 }
 
 pub fn parse(arena: Allocator, text: []const u8) !Model {
-    var model: Model = .{};
+    var model: Model = .empty;
     var lines: LineIterator = .{ .rest = text };
     var frames: std.ArrayList(Frame) = .empty;
     var blocks: std.ArrayList(DataBlock) = .empty;
@@ -926,7 +951,7 @@ pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
             at += 1;
         }
     }
-    std.debug.assert(at == item_count);
+    assert(at == item_count);
 
     return .{
         .view_box = .{ .x = 0, .y = 0, .w = total_w, .h = total_h },
@@ -963,8 +988,8 @@ fn testStripFrontmatter(source: []const u8) []const u8 {
 }
 
 fn loadEventmodelingDocs(arena: Allocator) ![]const []const u8 {
-    const docs_json = try std.Io.Dir.cwd().readFileAlloc(
-        std.testing.io,
+    const docs_json = try Io.Dir.cwd().readFileAlloc(
+        testing.io,
         "corpus/mermaid-12.1.0/docs/eventmodeling-docs.json",
         arena,
         .limited(1 << 20),
@@ -977,26 +1002,26 @@ fn loadEventmodelingDocs(arena: Allocator) ![]const []const u8 {
 }
 
 fn expectPointInside(point: scene.Point, box: scene.Rect) !void {
-    try std.testing.expect(point.isFinite());
-    try std.testing.expect(point.x >= box.x);
-    try std.testing.expect(point.x <= box.x + box.w);
-    try std.testing.expect(point.y >= box.y);
-    try std.testing.expect(point.y <= box.y + box.h);
+    try testing.expect(point.isFinite());
+    try testing.expect(point.x >= box.x);
+    try testing.expect(point.x <= box.x + box.w);
+    try testing.expect(point.y >= box.y);
+    try testing.expect(point.y <= box.y + box.h);
 }
 
 fn expectRectInside(rect: scene.Rect, box: scene.Rect) !void {
-    try std.testing.expect(rect.isFinite());
-    try std.testing.expect(rect.x >= box.x);
-    try std.testing.expect(rect.y >= box.y);
-    try std.testing.expect(rect.x + rect.w <= box.x + box.w + 0.001);
-    try std.testing.expect(rect.y + rect.h <= box.y + box.h + 0.001);
+    try testing.expect(rect.isFinite());
+    try testing.expect(rect.x >= box.x);
+    try testing.expect(rect.y >= box.y);
+    try testing.expect(rect.x + rect.w <= box.x + box.w + 0.001);
+    try testing.expect(rect.y + rect.h <= box.y + box.h + 0.001);
 }
 
 fn expectSceneFiniteInside(sc: *const scene.Scene) !void {
     const box = sc.view_box;
-    try std.testing.expect(box.isFinite());
-    try std.testing.expect(box.w > 0);
-    try std.testing.expect(box.h > 0);
+    try testing.expect(box.isFinite());
+    try testing.expect(box.w > 0);
+    try testing.expect(box.h > 0);
     for (sc.items) |item| switch (item) {
         .rect => |r| try expectRectInside(r.rect, box),
         .ellipse => |e| try expectRectInside(e.rect, box),
@@ -1021,7 +1046,7 @@ fn expectSceneFiniteInside(sc: *const scene.Scene) !void {
 
 fn expectContains(haystack: []const u8, needle: []const u8) !void {
     if (mem.find(u8, haystack, needle) == null) {
-        std.debug.print("missing '{s}' in:\n{s}\n", .{ needle, haystack });
+        print("missing '{s}' in:\n{s}\n", .{ needle, haystack });
         return error.TestExpectedContains;
     }
 }
@@ -1051,12 +1076,12 @@ fn pointInsideRect(point: scene.Point, rect: scene.Rect) bool {
 }
 
 test "eventmodeling fallback font text fits cards and stays inside the view box" {
-    var parse_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var parse_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer parse_state.deinit();
     const docs = try loadEventmodelingDocs(parse_state.allocator());
     const wide: Options = .{ .measurer = .{ .measureFn = wideMeasure } };
     for (docs) |raw| {
-        var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+        var state: std.heap.ArenaAllocator = .init(testing.allocator);
         defer state.deinit();
         const arena = state.allocator();
         const source = testStripFrontmatter(raw);
@@ -1070,7 +1095,7 @@ test "eventmodeling fallback font text fits cards and stays inside the view box"
                 else => {},
             }
         }
-        try std.testing.expect(model.frames.len <= 16);
+        try testing.expect(model.frames.len <= 16);
         var cards: [16]scene.Rect = undefined;
         var card_count: usize = 0;
         for (sc.items) |item| {
@@ -1082,29 +1107,29 @@ test "eventmodeling fallback font text fits cards and stays inside the view box"
                 else => {},
             }
         }
-        try std.testing.expectEqual(model.frames.len, card_count);
+        try testing.expectEqual(model.frames.len, card_count);
         var card_texts: usize = 0;
         for (sc.items) |item| {
             switch (item) {
                 .text => |t| {
                     const text_box = wideTextBox(t, wide);
-                    try std.testing.expect(text_box.x >= box.x + 4);
-                    try std.testing.expect(text_box.y >= box.y + 4);
-                    try std.testing.expect(text_box.x + text_box.w <= box.x + box.w - 4);
-                    try std.testing.expect(text_box.y + text_box.h <= box.y + box.h - 4);
+                    try testing.expect(text_box.x >= box.x + 4);
+                    try testing.expect(text_box.y >= box.y + 4);
+                    try testing.expect(text_box.x + text_box.w <= box.x + box.w - 4);
+                    try testing.expect(text_box.y + text_box.h <= box.y + box.h - 4);
                     for (cards[0..card_count]) |card| {
                         if (!pointInsideRect(t.pos, card)) continue;
-                        try std.testing.expect(text_box.x >= card.x + 8);
-                        try std.testing.expect(text_box.y >= card.y + 8);
-                        try std.testing.expect(text_box.x + text_box.w <= card.x + card.w - 8);
-                        try std.testing.expect(text_box.y + text_box.h <= card.y + card.h - 8);
+                        try testing.expect(text_box.x >= card.x + 8);
+                        try testing.expect(text_box.y >= card.y + 8);
+                        try testing.expect(text_box.x + text_box.w <= card.x + card.w - 8);
+                        try testing.expect(text_box.y + text_box.h <= card.y + card.h - 8);
                         card_texts += 1;
                     }
                 },
                 else => {},
             }
         }
-        try std.testing.expect(card_texts >= model.frames.len);
+        try testing.expect(card_texts >= model.frames.len);
     }
 }
 
@@ -1112,31 +1137,31 @@ fn renderChecked(arena: Allocator, source: []const u8) ![]const u8 {
     const sc = try renderScene(arena, source, .{});
     try expectSceneFiniteInside(&sc);
     const buffer = try arena.alloc(u8, 1 << 20);
-    var writer: std.Io.Writer = .fixed(buffer);
+    var writer: Io.Writer = .fixed(buffer);
     try svg.write(&sc, &writer);
     const bytes = writer.buffered();
-    try std.testing.expectStringStartsWith(bytes, "<svg xmlns=\"http://www.w3.org/2000/svg\" ");
-    try std.testing.expectStringEndsWith(bytes, "</g></svg>");
-    try std.testing.expect(mem.find(u8, bytes, "NaN") == null);
-    try std.testing.expect(mem.find(u8, bytes, "inf") == null);
-    try std.testing.expect(mem.find(u8, bytes, "-0\"") == null);
+    try testing.expectStringStartsWith(bytes, "<svg xmlns=\"http://www.w3.org/2000/svg\" ");
+    try testing.expectStringEndsWith(bytes, "</g></svg>");
+    try testing.expect(mem.find(u8, bytes, "NaN") == null);
+    try testing.expect(mem.find(u8, bytes, "inf") == null);
+    try testing.expect(mem.find(u8, bytes, "-0\"") == null);
     return bytes;
 }
 
 fn expectRelations(relations: []const Relation, expected: []const [2]usize) !void {
-    try std.testing.expectEqual(expected.len, relations.len);
+    try testing.expectEqual(expected.len, relations.len);
     for (relations, expected) |relation, pair| {
-        try std.testing.expectEqual(pair[0], relation.source);
-        try std.testing.expectEqual(pair[1], relation.target);
+        try testing.expectEqual(pair[0], relation.source);
+        try testing.expectEqual(pair[1], relation.target);
     }
 }
 
 test "eventmodeling parses all 12 corpus docs examples" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const docs = try loadEventmodelingDocs(arena);
-    try std.testing.expectEqual(@as(usize, 12), docs.len);
+    try testing.expectEqual(@as(usize, 12), docs.len);
 
     var models: std.ArrayList(Model) = .empty;
     for (docs) |raw| {
@@ -1147,32 +1172,32 @@ test "eventmodeling parses all 12 corpus docs examples" {
 
     // 0: simple frames and implicit lane relations.
     const m0 = models.items[0];
-    try std.testing.expectEqual(@as(usize, 3), m0.frames.len);
-    try std.testing.expectEqual(Kind.ui, m0.frames[0].kind);
-    try std.testing.expectEqualStrings("01", m0.frames[0].id);
-    try std.testing.expectEqual(@as(u64, 1), m0.frames[0].number);
-    try std.testing.expectEqualStrings("CartUI", m0.frames[0].entity);
-    try std.testing.expectEqual(Kind.command, m0.frames[1].kind);
-    try std.testing.expectEqual(Kind.event, m0.frames[2].kind);
+    try testing.expectEqual(@as(usize, 3), m0.frames.len);
+    try testing.expectEqual(Kind.ui, m0.frames[0].kind);
+    try testing.expectEqualStrings("01", m0.frames[0].id);
+    try testing.expectEqual(@as(u64, 1), m0.frames[0].number);
+    try testing.expectEqualStrings("CartUI", m0.frames[0].entity);
+    try testing.expectEqual(Kind.command, m0.frames[1].kind);
+    try testing.expectEqual(Kind.event, m0.frames[2].kind);
     try expectRelations(m0.relations, &.{ .{ 0, 1 }, .{ 1, 2 } });
 
     // 1: inline data.
     const m1 = models.items[1];
-    try std.testing.expectEqualStrings("description: string", m1.frames[1].data.?);
-    try std.testing.expectEqualStrings("description: string", m1.frames[2].data.?);
+    try testing.expectEqualStrings("description: string", m1.frames[1].data.?);
+    try testing.expectEqualStrings("description: string", m1.frames[2].data.?);
 
     // 2: timeframe aliases and long kind spellings.
     const m2 = models.items[2];
-    try std.testing.expectEqual(@as(usize, 3), m2.frames.len);
-    try std.testing.expectEqual(Kind.ui, m2.frames[0].kind);
-    try std.testing.expectEqual(Kind.command, m2.frames[1].kind);
-    try std.testing.expectEqual(Kind.event, m2.frames[2].kind);
-    try std.testing.expectEqualStrings("description: string", m2.frames[1].data.?);
+    try testing.expectEqual(@as(usize, 3), m2.frames.len);
+    try testing.expectEqual(Kind.ui, m2.frames[0].kind);
+    try testing.expectEqual(Kind.command, m2.frames[1].kind);
+    try testing.expectEqual(Kind.event, m2.frames[2].kind);
+    try testing.expectEqualStrings("description: string", m2.frames[1].data.?);
 
     // 3: data blocks referenced by frames, defined after the frames.
     const m3 = models.items[3];
-    try std.testing.expectEqual(@as(usize, 5), m3.frames.len);
-    try std.testing.expectEqual(@as(usize, 3), m3.data_blocks.len);
+    try testing.expectEqual(@as(usize, 5), m3.frames.len);
+    try testing.expectEqual(@as(usize, 3), m3.data_blocks.len);
     try expectContains(m3.data_blocks[0].content, "description: 'john'");
     try expectContains(m3.data_blocks[0].content, "price: 20.4");
     try expectContains(m3.frames[1].data.?, "description: 'john'");
@@ -1182,64 +1207,64 @@ test "eventmodeling parses all 12 corpus docs examples" {
 
     // 4: timeframe with data references.
     const m4 = models.items[4];
-    try std.testing.expectEqual(@as(usize, 5), m4.frames.len);
-    try std.testing.expectEqual(@as(usize, 3), m4.data_blocks.len);
+    try testing.expectEqual(@as(usize, 5), m4.frames.len);
+    try testing.expectEqual(@as(usize, 3), m4.data_blocks.len);
     try expectContains(m4.frames[1].data.?, "price: 20.4");
     try expectContains(m4.frames[3].data.?, "price: 12.5");
 
     // 5: reset frame stops implicit inference, next frame infers from it.
     const m5 = models.items[5];
-    try std.testing.expectEqual(@as(usize, 7), m5.frames.len);
-    try std.testing.expect(m5.frames[3].reset);
-    try std.testing.expectEqualStrings("External.InventoryChanged", m5.frames[3].entity);
-    try std.testing.expect(!m5.frames[4].reset);
+    try testing.expectEqual(@as(usize, 7), m5.frames.len);
+    try testing.expect(m5.frames[3].reset);
+    try testing.expectEqualStrings("External.InventoryChanged", m5.frames[3].entity);
+    try testing.expect(!m5.frames[4].reset);
     try expectRelations(m5.relations, &.{ .{ 0, 1 }, .{ 1, 2 }, .{ 3, 4 }, .{ 4, 5 }, .{ 5, 6 } });
 
     // 6: resetframe alias.
     const m6 = models.items[6];
-    try std.testing.expectEqual(@as(usize, 7), m6.frames.len);
-    try std.testing.expect(m6.frames[3].reset);
+    try testing.expectEqual(@as(usize, 7), m6.frames.len);
+    try testing.expect(m6.frames[3].reset);
     try expectRelations(m6.relations, &.{ .{ 0, 1 }, .{ 1, 2 }, .{ 3, 4 }, .{ 4, 5 }, .{ 5, 6 } });
 
     // 7: explicit source on a reset frame.
     const m7 = models.items[7];
-    try std.testing.expectEqual(@as(usize, 3), m7.frames.len);
-    try std.testing.expectEqual(@as(usize, 1), m7.frames[2].sources.len);
-    try std.testing.expectEqualStrings("01", m7.frames[2].sources[0]);
-    try std.testing.expect(m7.frames[2].reset);
+    try testing.expectEqual(@as(usize, 3), m7.frames.len);
+    try testing.expectEqual(@as(usize, 1), m7.frames[2].sources.len);
+    try testing.expectEqualStrings("01", m7.frames[2].sources[0]);
+    try testing.expect(m7.frames[2].reset);
     try expectRelations(m7.relations, &.{ .{ 0, 1 }, .{ 0, 2 } });
 
     // 8: reset frames referenced later by a multi-source frame.
     const m8 = models.items[8];
-    try std.testing.expectEqual(@as(usize, 5), m8.frames.len);
-    try std.testing.expectEqual(@as(usize, 4), m8.frames[4].sources.len);
+    try testing.expectEqual(@as(usize, 5), m8.frames.len);
+    try testing.expectEqual(@as(usize, 4), m8.frames[4].sources.len);
     try expectRelations(m8.relations, &.{ .{ 0, 4 }, .{ 1, 4 }, .{ 2, 4 }, .{ 3, 4 } });
 
     // 9: out-of-order frame ids in document order.
     const m9 = models.items[9];
-    try std.testing.expectEqual(@as(usize, 3), m9.frames.len);
-    try std.testing.expectEqualStrings("03", m9.frames[0].id);
-    try std.testing.expectEqualStrings("02", m9.frames[1].id);
-    try std.testing.expectEqualStrings("04", m9.frames[2].id);
+    try testing.expectEqual(@as(usize, 3), m9.frames.len);
+    try testing.expectEqualStrings("03", m9.frames[0].id);
+    try testing.expectEqualStrings("02", m9.frames[1].id);
+    try testing.expectEqualStrings("04", m9.frames[2].id);
     try expectRelations(m9.relations, &.{ .{ 0, 1 }, .{ 1, 2 } });
 
     // 10: namespaces and out-of-order ids.
     const m10 = models.items[10];
-    try std.testing.expectEqualStrings("External", m10.frames[0].namespace.?);
-    try std.testing.expectEqualStrings("InventoryChanged", m10.frames[0].name);
-    try std.testing.expectEqualStrings("Cart", m10.frames[3].namespace.?);
+    try testing.expectEqualStrings("External", m10.frames[0].namespace.?);
+    try testing.expectEqualStrings("InventoryChanged", m10.frames[0].name);
+    try testing.expectEqualStrings("Cart", m10.frames[3].namespace.?);
     try expectRelations(m10.relations, &.{ .{ 0, 1 }, .{ 1, 2 }, .{ 2, 3 } });
 
     // 11: reset frames only.
     const m11 = models.items[11];
-    try std.testing.expectEqual(@as(usize, 2), m11.frames.len);
-    try std.testing.expect(m11.frames[0].reset);
-    try std.testing.expect(m11.frames[1].reset);
-    try std.testing.expectEqual(@as(usize, 0), m11.relations.len);
+    try testing.expectEqual(@as(usize, 2), m11.frames.len);
+    try testing.expect(m11.frames[0].reset);
+    try testing.expect(m11.frames[1].reset);
+    try testing.expectEqual(@as(usize, 0), m11.relations.len);
 }
 
 test "eventmodeling parses parser spec cases" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
@@ -1259,35 +1284,35 @@ test "eventmodeling parses parser spec cases" {
         .ui,    .ui,        .command,   .command,   .event,
         .event, .processor, .processor, .readmodel, .readmodel,
     };
-    try std.testing.expectEqual(expected_kinds.len, mk.frames.len);
+    try testing.expectEqual(expected_kinds.len, mk.frames.len);
     for (mk.frames, expected_kinds) |frame, expected| {
-        try std.testing.expectEqual(expected, frame.kind);
+        try testing.expectEqual(expected, frame.kind);
     }
 
     const inline_source = "eventmodeling\n" ++
         "tf 01 cmd AddItem { productId: 7 }\n" ++
         "tf 02 evt ItemAdded { productId: 7 }\n";
     const mi = try parse(arena, inline_source);
-    try std.testing.expectEqualStrings("productId: 7", mi.frames[0].data.?);
-    try std.testing.expectEqualStrings("productId: 7", mi.frames[1].data.?);
+    try testing.expectEqualStrings("productId: 7", mi.frames[0].data.?);
+    try testing.expectEqualStrings("productId: 7", mi.frames[1].data.?);
 
     const block = "eventmodeling\n" ++
         "tf 01 cmd AddItem\n" ++
         "tf 02 evt ItemAdded [[ItemAddedData]]\n\n" ++
         "data ItemAddedData\n{\n  productId: 7\n}\n";
     const mb = try parse(arena, block);
-    try std.testing.expectEqualStrings("productId: 7", mb.frames[1].data.?);
+    try testing.expectEqualStrings("productId: 7", mb.frames[1].data.?);
 
     const qualified = "eventmodeling\n" ++
         "tf 01 ui CartUI\n" ++
         "tf 02 cmd Inventory.AddItem\n" ++
         "tf 03 evt Inventory.ItemAdded\n";
     const mq = try parse(arena, qualified);
-    try std.testing.expectEqualStrings("Inventory.AddItem", mq.frames[1].entity);
-    try std.testing.expectEqualStrings("Inventory", mq.frames[1].namespace.?);
-    try std.testing.expectEqualStrings("AddItem", mq.frames[1].name);
-    try std.testing.expect(mq.frames[0].namespace == null);
-    try std.testing.expectEqualStrings("CartUI", mq.frames[0].name);
+    try testing.expectEqualStrings("Inventory.AddItem", mq.frames[1].entity);
+    try testing.expectEqualStrings("Inventory", mq.frames[1].namespace.?);
+    try testing.expectEqualStrings("AddItem", mq.frames[1].name);
+    try testing.expect(mq.frames[0].namespace == null);
+    try testing.expectEqualStrings("CartUI", mq.frames[0].name);
 
     const reset_sources = "eventmodeling\n" ++
         "  tf 01 ui UI\n" ++
@@ -1298,11 +1323,11 @@ test "eventmodeling parses parser spec cases" {
     const mr = try parse(arena, reset_sources);
     try expectRelations(mr.relations, &.{ .{ 0, 1 }, .{ 1, 2 }, .{ 2, 3 } });
 
-    try std.testing.expectError(
+    try testing.expectError(
         error.DuplicateFrameId,
         parse(arena, "eventmodeling\ntf 01 ui UI\ntf 02 cmd Command\nrf 01 evt Event\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.DuplicateFrameId,
         parse(arena, "eventmodeling\ntf 01 ui UI\n%% comment\nrf 01 evt Event\n"),
     );
@@ -1318,25 +1343,25 @@ test "eventmodeling parses parser spec cases" {
         "eventmodeling\ndata X { a: 1\n",
     };
     for (invalid_sources) |source| {
-        try std.testing.expectError(error.InvalidSyntax, parse(arena, source));
+        try testing.expectError(error.InvalidSyntax, parse(arena, source));
     }
 }
 
 test "all eventmodeling docs examples render deterministic finite SVG" {
-    var parse_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var parse_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer parse_state.deinit();
     const docs = try loadEventmodelingDocs(parse_state.allocator());
-    try std.testing.expectEqual(@as(usize, 12), docs.len);
+    try testing.expectEqual(@as(usize, 12), docs.len);
 
     for (docs, 0..) |raw, index| {
         const source = testStripFrontmatter(raw);
-        var state_a: std.heap.ArenaAllocator = .init(std.testing.allocator);
+        var state_a: std.heap.ArenaAllocator = .init(testing.allocator);
         defer state_a.deinit();
-        var state_b: std.heap.ArenaAllocator = .init(std.testing.allocator);
+        var state_b: std.heap.ArenaAllocator = .init(testing.allocator);
         defer state_b.deinit();
         const bytes_a = try renderChecked(state_a.allocator(), source);
         const bytes_b = try renderChecked(state_b.allocator(), source);
-        try std.testing.expectEqualStrings(bytes_a, bytes_b);
+        try testing.expectEqualStrings(bytes_a, bytes_b);
         switch (index) {
             0 => {
                 try expectContains(bytes_a, ">CartUI</text>");
@@ -1414,13 +1439,13 @@ test "all eventmodeling docs examples render deterministic finite SVG" {
 }
 
 test "eventmodeling layout edge cases stay finite and inside the view box" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
     const empty = try renderScene(arena, "eventmodeling\n", .{});
     try expectSceneFiniteInside(&empty);
-    try std.testing.expectEqual(@as(usize, 0), empty.items.len);
+    try testing.expectEqual(@as(usize, 0), empty.items.len);
 
     const sources = [_][]const u8{
         "eventmodeling\ntf 01 ui UI\n",
@@ -1433,23 +1458,23 @@ test "eventmodeling layout edge cases stay finite and inside the view box" {
     for (sources) |source| {
         const sc = try renderScene(arena, source, .{});
         try expectSceneFiniteInside(&sc);
-        try std.testing.expect(sc.view_box.w > 0);
-        try std.testing.expect(sc.view_box.h > 0);
+        try testing.expect(sc.view_box.w > 0);
+        try testing.expect(sc.view_box.h > 0);
     }
 
     const same_row = try parse(arena, "eventmodeling\ntf 01 ui A\ntf 02 ui B ->> 01\n");
-    try std.testing.expectEqual(@as(usize, 2), same_row.frames.len);
+    try testing.expectEqual(@as(usize, 2), same_row.frames.len);
     const sc = try layout(arena, same_row, .{});
     try expectSceneFiniteInside(&sc);
     var path_count: usize = 0;
     for (sc.items) |item| {
         if (item == .path) path_count += 1;
     }
-    try std.testing.expect(path_count >= 2);
+    try testing.expect(path_count >= 2);
 }
 
 test "eventmodeling renders a generated 100-frame diagram deterministically" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
@@ -1469,12 +1494,12 @@ test "eventmodeling renders a generated 100-frame diagram deterministically" {
     }
 
     const model = try parse(arena, source.items);
-    try std.testing.expectEqual(@as(usize, 100), model.frames.len);
-    try std.testing.expect(model.relations.len > 0);
+    try testing.expectEqual(@as(usize, 100), model.frames.len);
+    try testing.expect(model.relations.len > 0);
 
     const bytes_a = try renderChecked(arena, source.items);
     const bytes_b = try renderChecked(arena, source.items);
-    try std.testing.expectEqualStrings(bytes_a, bytes_b);
+    try testing.expectEqualStrings(bytes_a, bytes_b);
     try expectContains(bytes_a, "Generated Event Model");
     try expectContains(bytes_a, ">Entity0</text>");
     try expectContains(bytes_a, ">Entity99</text>");

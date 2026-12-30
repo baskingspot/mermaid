@@ -16,9 +16,12 @@
 //! `arena`; keep both alive while the model or a scene built from it is used.
 
 const std = @import("std");
+const assert = std.debug.assert;
+const Io = std.Io;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
+const testing = std.testing;
 
 const options = @import("../options.zig");
 const Options = options.Options;
@@ -36,7 +39,7 @@ const dot_step: f32 = 13;
 const dots_gap: f32 = 8;
 const title_gap: f32 = 10;
 const min_body: f32 = 24;
-const empty_dot_stroke: scene.Color = .{ .r = 0xBB, .g = 0xBB, .b = 0xBB };
+const empty_dot_stroke: scene.Color = .{ .r = 0xBB, .g = 0xBB, .b = 0xBB, .a = 1.0 };
 
 const score_colors = [5]scene.Color{
     hex(0xD9534F),
@@ -51,6 +54,7 @@ fn hex(rgb: u24) scene.Color {
         .r = @intCast((rgb >> 16) & 0xFF),
         .g = @intCast((rgb >> 8) & 0xFF),
         .b = @intCast(rgb & 0xFF),
+        .a = 1.0,
     };
 }
 
@@ -62,11 +66,18 @@ pub const Task = struct {
 };
 
 pub const Model = struct {
-    title: ?[]const u8 = null,
-    acc_title: ?[]const u8 = null,
-    acc_descr: ?[]const u8 = null,
-    sections: []const []const u8 = &.{},
-    tasks: []const Task = &.{},
+    title: ?[]const u8,
+    acc_title: ?[]const u8,
+    acc_descr: ?[]const u8,
+    sections: []const []const u8,
+    tasks: []const Task,
+    pub const empty: Model = .{
+        .title = null,
+        .acc_title = null,
+        .acc_descr = null,
+        .sections = &.{},
+        .tasks = &.{},
+    };
 };
 
 const LineReader = struct {
@@ -89,7 +100,7 @@ const LineReader = struct {
 
 const Parser = struct {
     arena: Allocator,
-    model: Model = .{},
+    model: Model = .empty,
     sections: std.ArrayList([]const u8) = .empty,
     tasks: std.ArrayList(Task) = .empty,
     current_section: []const u8 = "",
@@ -813,7 +824,7 @@ pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
             &index,
         );
     }
-    std.debug.assert(index == items.len);
+    assert(index == items.len);
     return .{
         .view_box = .{ .x = 0, .y = 0, .w = width, .h = height },
         .items = items,
@@ -856,14 +867,14 @@ pub fn renderScene(arena: Allocator, text: []const u8, opts: Options) !scene.Sce
 
 fn renderSvg(arena: Allocator, source: []const u8, opts: Options, buffer: []u8) ![]const u8 {
     const sc = try renderScene(arena, source, opts);
-    var writer: std.Io.Writer = .fixed(buffer);
+    var writer: Io.Writer = .fixed(buffer);
     try svg_mod.write(&sc, &writer);
     return writer.buffered();
 }
 
 fn loadDocs(arena: Allocator) ![]std.json.Value {
-    const docs_json = try std.Io.Dir.cwd().readFileAlloc(
-        std.testing.io,
+    const docs_json = try Io.Dir.cwd().readFileAlloc(
+        testing.io,
         "corpus/mermaid-12.1.0/docs/journey-docs.json",
         arena,
         .limited(1 << 20),
@@ -873,41 +884,41 @@ fn loadDocs(arena: Allocator) ![]std.json.Value {
 }
 
 test "parse docs example" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const docs = try loadDocs(arena);
-    try std.testing.expectEqual(@as(usize, 1), docs.len);
+    try testing.expectEqual(@as(usize, 1), docs.len);
     const model = try parse(arena, docs[0].string);
-    try std.testing.expectEqualStrings("My working day", model.title.?);
-    try std.testing.expectEqual(@as(usize, 2), model.sections.len);
-    try std.testing.expectEqualStrings("Go to work", model.sections[0]);
-    try std.testing.expectEqualStrings("Go home", model.sections[1]);
-    try std.testing.expectEqual(@as(usize, 5), model.tasks.len);
+    try testing.expectEqualStrings("My working day", model.title.?);
+    try testing.expectEqual(@as(usize, 2), model.sections.len);
+    try testing.expectEqualStrings("Go to work", model.sections[0]);
+    try testing.expectEqualStrings("Go home", model.sections[1]);
+    try testing.expectEqual(@as(usize, 5), model.tasks.len);
 
-    try std.testing.expectEqualStrings("Make tea", model.tasks[0].name);
-    try std.testing.expectEqual(@as(f32, 5), model.tasks[0].score);
-    try std.testing.expectEqual(@as(usize, 1), model.tasks[0].actors.len);
-    try std.testing.expectEqualStrings("Me", model.tasks[0].actors[0]);
-    try std.testing.expectEqualStrings("Go to work", model.tasks[0].section);
+    try testing.expectEqualStrings("Make tea", model.tasks[0].name);
+    try testing.expectEqual(@as(f32, 5), model.tasks[0].score);
+    try testing.expectEqual(@as(usize, 1), model.tasks[0].actors.len);
+    try testing.expectEqualStrings("Me", model.tasks[0].actors[0]);
+    try testing.expectEqualStrings("Go to work", model.tasks[0].section);
 
-    try std.testing.expectEqualStrings("Go upstairs", model.tasks[1].name);
-    try std.testing.expectEqual(@as(f32, 3), model.tasks[1].score);
+    try testing.expectEqualStrings("Go upstairs", model.tasks[1].name);
+    try testing.expectEqual(@as(f32, 3), model.tasks[1].score);
 
-    try std.testing.expectEqualStrings("Do work", model.tasks[2].name);
-    try std.testing.expectEqual(@as(f32, 1), model.tasks[2].score);
-    try std.testing.expectEqual(@as(usize, 2), model.tasks[2].actors.len);
-    try std.testing.expectEqualStrings("Me", model.tasks[2].actors[0]);
-    try std.testing.expectEqualStrings("Cat", model.tasks[2].actors[1]);
+    try testing.expectEqualStrings("Do work", model.tasks[2].name);
+    try testing.expectEqual(@as(f32, 1), model.tasks[2].score);
+    try testing.expectEqual(@as(usize, 2), model.tasks[2].actors.len);
+    try testing.expectEqualStrings("Me", model.tasks[2].actors[0]);
+    try testing.expectEqualStrings("Cat", model.tasks[2].actors[1]);
 
-    try std.testing.expectEqualStrings("Go downstairs", model.tasks[3].name);
-    try std.testing.expectEqualStrings("Go home", model.tasks[3].section);
-    try std.testing.expectEqualStrings("Sit down", model.tasks[4].name);
-    try std.testing.expectEqual(@as(f32, 5), model.tasks[4].score);
+    try testing.expectEqualStrings("Go downstairs", model.tasks[3].name);
+    try testing.expectEqualStrings("Go home", model.tasks[3].section);
+    try testing.expectEqualStrings("Sit down", model.tasks[4].name);
+    try testing.expectEqual(@as(f32, 5), model.tasks[4].score);
 }
 
 test "parse spec cases" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
@@ -915,11 +926,11 @@ test "parse spec cases" {
         arena,
         "journey\ntitle Adding journey diagram functionality to mermaid",
     );
-    try std.testing.expectEqualStrings(
+    try testing.expectEqualStrings(
         "Adding journey diagram functionality to mermaid",
         title_only.title.?,
     );
-    try std.testing.expectEqual(@as(usize, 0), title_only.tasks.len);
+    try testing.expectEqual(@as(usize, 0), title_only.tasks.len);
 
     const descr_single = try parse(
         arena,
@@ -928,12 +939,12 @@ test "parse spec cases" {
             "title Adding journey diagram functionality to mermaid\n" ++
             "section Order from website\n",
     );
-    try std.testing.expectEqualStrings(
+    try testing.expectEqualStrings(
         "A user journey for family shopping",
         descr_single.acc_descr.?,
     );
-    try std.testing.expectEqual(@as(usize, 1), descr_single.sections.len);
-    try std.testing.expectEqualStrings("Order from website", descr_single.sections[0]);
+    try testing.expectEqual(@as(usize, 1), descr_single.sections.len);
+    try testing.expectEqualStrings("Order from website", descr_single.sections[0]);
 
     const descr_multi = try parse(
         arena,
@@ -946,15 +957,15 @@ test "parse spec cases" {
             "accTitle: Adding acc journey diagram functionality to mermaid\n" ++
             "section Order from website",
     );
-    try std.testing.expectEqualStrings(
+    try testing.expectEqualStrings(
         "A user journey for\nfamily shopping",
         descr_multi.acc_descr.?,
     );
-    try std.testing.expectEqualStrings(
+    try testing.expectEqualStrings(
         "Adding journey diagram functionality to mermaid",
         descr_multi.title.?,
     );
-    try std.testing.expectEqualStrings(
+    try testing.expectEqualStrings(
         "Adding acc journey diagram functionality to mermaid",
         descr_multi.acc_title.?,
     );
@@ -963,8 +974,8 @@ test "parse spec cases" {
         arena,
         "journey\n    accTitle: The title\n    section Order from website",
     );
-    try std.testing.expect(acc_title_only.acc_descr == null);
-    try std.testing.expectEqualStrings("The title", acc_title_only.acc_title.?);
+    try testing.expect(acc_title_only.acc_descr == null);
+    try testing.expectEqualStrings("The title", acc_title_only.acc_title.?);
 
     const breaks = try parse(
         arena,
@@ -972,7 +983,7 @@ test "parse spec cases" {
             "title Adding gantt diagram functionality to mermaid\n" ++
             "section Line1<br>Line2<br/>Line3</br />Line4<br\t/>Line5",
     );
-    try std.testing.expectStringStartsWith(breaks.sections[0], "Line1<br>Line2");
+    try testing.expectStringStartsWith(breaks.sections[0], "Line1<br>Line2");
 
     const tasks = try parse(
         arena,
@@ -989,41 +1000,41 @@ test "parse spec cases" {
             "Q task: 5:\n" ++
             "R task: 5:",
     );
-    try std.testing.expectEqual(@as(usize, 8), tasks.tasks.len);
-    try std.testing.expectEqualStrings("A task", tasks.tasks[0].name);
-    try std.testing.expectEqual(@as(usize, 3), tasks.tasks[0].actors.len);
-    try std.testing.expectEqualStrings("Alice", tasks.tasks[0].actors[0]);
-    try std.testing.expectEqualStrings("Bob", tasks.tasks[0].actors[1]);
-    try std.testing.expectEqualStrings("Charlie", tasks.tasks[0].actors[2]);
-    try std.testing.expectEqualStrings("Documentation", tasks.tasks[0].section);
-    try std.testing.expectEqual(@as(usize, 2), tasks.tasks[1].actors.len);
-    try std.testing.expectEqual(@as(usize, 0), tasks.tasks[2].actors.len);
-    try std.testing.expectEqual(@as(usize, 2), tasks.tasks[3].actors.len);
-    try std.testing.expectEqualStrings("Charlie", tasks.tasks[3].actors[0]);
-    try std.testing.expectEqual(@as(usize, 1), tasks.tasks[4].actors.len);
-    try std.testing.expectEqualStrings("", tasks.tasks[4].actors[0]);
-    try std.testing.expectEqualStrings("Another section", tasks.tasks[5].section);
-    try std.testing.expectEqual(@as(usize, 1), tasks.tasks[7].actors.len);
-    try std.testing.expectEqualStrings("", tasks.tasks[7].actors[0]);
+    try testing.expectEqual(@as(usize, 8), tasks.tasks.len);
+    try testing.expectEqualStrings("A task", tasks.tasks[0].name);
+    try testing.expectEqual(@as(usize, 3), tasks.tasks[0].actors.len);
+    try testing.expectEqualStrings("Alice", tasks.tasks[0].actors[0]);
+    try testing.expectEqualStrings("Bob", tasks.tasks[0].actors[1]);
+    try testing.expectEqualStrings("Charlie", tasks.tasks[0].actors[2]);
+    try testing.expectEqualStrings("Documentation", tasks.tasks[0].section);
+    try testing.expectEqual(@as(usize, 2), tasks.tasks[1].actors.len);
+    try testing.expectEqual(@as(usize, 0), tasks.tasks[2].actors.len);
+    try testing.expectEqual(@as(usize, 2), tasks.tasks[3].actors.len);
+    try testing.expectEqualStrings("Charlie", tasks.tasks[3].actors[0]);
+    try testing.expectEqual(@as(usize, 1), tasks.tasks[4].actors.len);
+    try testing.expectEqualStrings("", tasks.tasks[4].actors[0]);
+    try testing.expectEqualStrings("Another section", tasks.tasks[5].section);
+    try testing.expectEqual(@as(usize, 1), tasks.tasks[7].actors.len);
+    try testing.expectEqualStrings("", tasks.tasks[7].actors[0]);
 }
 
 test "parse errors" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, ""));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "flowchart LR\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "journey\nsection\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "journey\nnot a task\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "journey\n: 5: Me\n"));
-    try std.testing.expectError(error.InvalidScore, parse(arena, "journey\nA: nope: Me\n"));
-    try std.testing.expectError(error.InvalidScore, parse(arena, "journey\nA:\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "journey\nA: 5: Me; B\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "journey\naccDescr {\n open\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, ""));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "flowchart LR\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "journey\nsection\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "journey\nnot a task\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "journey\n: 5: Me\n"));
+    try testing.expectError(error.InvalidScore, parse(arena, "journey\nA: nope: Me\n"));
+    try testing.expectError(error.InvalidScore, parse(arena, "journey\nA:\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "journey\nA: 5: Me; B\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "journey\naccDescr {\n open\n"));
 }
 
 test "render docs example" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const docs = try loadDocs(arena);
@@ -1031,27 +1042,27 @@ test "render docs example" {
     var again_buffer: [16384]u8 = undefined;
     const rendered = try renderSvg(arena, docs[0].string, .{}, &buffer);
     const again = try renderSvg(arena, docs[0].string, .{}, &again_buffer);
-    try std.testing.expectEqualStrings(rendered, again);
+    try testing.expectEqualStrings(rendered, again);
     const sc = try renderScene(arena, docs[0].string, .{});
-    try std.testing.expect(sc.view_box.isFinite());
-    try std.testing.expect(sc.view_box.w > 0);
-    try std.testing.expect(sc.view_box.h > 0);
-    try std.testing.expectStringStartsWith(rendered, "<svg ");
-    try std.testing.expect(mem.find(u8, rendered, "NaN") == null);
-    try std.testing.expect(mem.find(u8, rendered, "-0\"") == null);
-    try std.testing.expect(mem.find(u8, rendered, ">My working day</text>") != null);
-    try std.testing.expect(mem.find(u8, rendered, ">Go to work</text>") != null);
-    try std.testing.expect(mem.find(u8, rendered, ">Go home</text>") != null);
-    try std.testing.expect(mem.find(u8, rendered, ">Make tea</text>") != null);
-    try std.testing.expect(mem.find(u8, rendered, ">Go upstairs</text>") != null);
-    try std.testing.expect(mem.find(u8, rendered, ">Do work</text>") != null);
-    try std.testing.expect(mem.find(u8, rendered, ">Go downstairs</text>") != null);
-    try std.testing.expect(mem.find(u8, rendered, ">Sit down</text>") != null);
-    try std.testing.expect(mem.find(u8, rendered, ">Me, Cat</text>") != null);
+    try testing.expect(sc.view_box.isFinite());
+    try testing.expect(sc.view_box.w > 0);
+    try testing.expect(sc.view_box.h > 0);
+    try testing.expectStringStartsWith(rendered, "<svg ");
+    try testing.expect(mem.find(u8, rendered, "NaN") == null);
+    try testing.expect(mem.find(u8, rendered, "-0\"") == null);
+    try testing.expect(mem.find(u8, rendered, ">My working day</text>") != null);
+    try testing.expect(mem.find(u8, rendered, ">Go to work</text>") != null);
+    try testing.expect(mem.find(u8, rendered, ">Go home</text>") != null);
+    try testing.expect(mem.find(u8, rendered, ">Make tea</text>") != null);
+    try testing.expect(mem.find(u8, rendered, ">Go upstairs</text>") != null);
+    try testing.expect(mem.find(u8, rendered, ">Do work</text>") != null);
+    try testing.expect(mem.find(u8, rendered, ">Go downstairs</text>") != null);
+    try testing.expect(mem.find(u8, rendered, ">Sit down</text>") != null);
+    try testing.expect(mem.find(u8, rendered, ">Me, Cat</text>") != null);
 }
 
 test "generated 48-task journey renders deterministically" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     var source: std.ArrayList(u8) = .empty;
@@ -1070,17 +1081,17 @@ test "generated 48-task journey renders deterministically" {
     var second: [65536]u8 = undefined;
     const a = try renderSvg(arena, source.items, .{}, &first);
     const b = try renderSvg(arena, source.items, .{}, &second);
-    try std.testing.expectEqualStrings(a, b);
-    try std.testing.expect(mem.find(u8, a, ">Section 3</text>") != null);
-    try std.testing.expect(mem.find(u8, a, ">Task 11</text>") != null);
-    try std.testing.expect(mem.find(u8, a, ">Alice, Bob</text>") != null);
+    try testing.expectEqualStrings(a, b);
+    try testing.expect(mem.find(u8, a, ">Section 3</text>") != null);
+    try testing.expect(mem.find(u8, a, ">Task 11</text>") != null);
+    try testing.expect(mem.find(u8, a, ">Alice, Bob</text>") != null);
     const sc = try renderScene(arena, source.items, .{});
-    try std.testing.expect(sc.view_box.isFinite());
-    try std.testing.expect(sc.view_box.w > 1000);
+    try testing.expect(sc.view_box.isFinite());
+    try testing.expect(sc.view_box.w > 1000);
 }
 
 test "layout score dots, determinism, finite geometry" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const source = "journey\n  title Scale\n  section S\n  Low: 0: Me\n  High: 9: Me\n";
@@ -1088,32 +1099,32 @@ test "layout score dots, determinism, finite geometry" {
     var second: [32768]u8 = undefined;
     const a = try renderSvg(arena, source, .{}, &first);
     const b = try renderSvg(arena, source, .{}, &second);
-    try std.testing.expectEqualStrings(a, b);
+    try testing.expectEqualStrings(a, b);
 
     const sc = try renderScene(arena, source, .{});
     const box = sc.view_box;
-    try std.testing.expect(box.isFinite());
-    try std.testing.expect(box.w > 0);
-    try std.testing.expect(box.h > 0);
+    try testing.expect(box.isFinite());
+    try testing.expect(box.w > 0);
+    try testing.expect(box.h > 0);
     var ellipses: usize = 0;
     var filled: usize = 0;
     var empty: usize = 0;
     for (sc.items) |item| {
         switch (item) {
             .rect => |rect| {
-                try std.testing.expect(rect.rect.isFinite());
-                try std.testing.expect(rect.rect.x >= box.x);
-                try std.testing.expect(rect.rect.y >= box.y);
-                try std.testing.expect(rect.rect.x + rect.rect.w <= box.x + box.w);
-                try std.testing.expect(rect.rect.y + rect.rect.h <= box.y + box.h);
+                try testing.expect(rect.rect.isFinite());
+                try testing.expect(rect.rect.x >= box.x);
+                try testing.expect(rect.rect.y >= box.y);
+                try testing.expect(rect.rect.x + rect.rect.w <= box.x + box.w);
+                try testing.expect(rect.rect.y + rect.rect.h <= box.y + box.h);
             },
             .ellipse => |ellipse| {
                 ellipses += 1;
-                try std.testing.expect(ellipse.rect.isFinite());
-                try std.testing.expect(ellipse.rect.x >= box.x);
-                try std.testing.expect(ellipse.rect.y >= box.y);
-                try std.testing.expect(ellipse.rect.x + ellipse.rect.w <= box.x + box.w);
-                try std.testing.expect(ellipse.rect.y + ellipse.rect.h <= box.y + box.h);
+                try testing.expect(ellipse.rect.isFinite());
+                try testing.expect(ellipse.rect.x >= box.x);
+                try testing.expect(ellipse.rect.y >= box.y);
+                try testing.expect(ellipse.rect.x + ellipse.rect.w <= box.x + box.w);
+                try testing.expect(ellipse.rect.y + ellipse.rect.h <= box.y + box.h);
                 const paint = ellipse.paint;
                 if (paint.stroke != null) {
                     empty += 1;
@@ -1122,36 +1133,36 @@ test "layout score dots, determinism, finite geometry" {
                 }
             },
             .text => |t| {
-                try std.testing.expect(t.pos.isFinite());
-                try std.testing.expect(t.pos.x >= box.x);
-                try std.testing.expect(t.pos.x <= box.x + box.w);
-                try std.testing.expect(t.pos.y >= box.y);
-                try std.testing.expect(t.pos.y <= box.y + box.h);
+                try testing.expect(t.pos.isFinite());
+                try testing.expect(t.pos.x >= box.x);
+                try testing.expect(t.pos.x <= box.x + box.w);
+                try testing.expect(t.pos.y >= box.y);
+                try testing.expect(t.pos.y <= box.y + box.h);
             },
             .path => |path| {
                 for (path.ops) |op| {
                     switch (op) {
-                        .move_to => |p| try std.testing.expect(p.isFinite()),
-                        .line_to => |p| try std.testing.expect(p.isFinite()),
+                        .move_to => |p| try testing.expect(p.isFinite()),
+                        .line_to => |p| try testing.expect(p.isFinite()),
                         else => {},
                     }
                 }
             },
         }
     }
-    try std.testing.expectEqual(@as(usize, 10), ellipses);
+    try testing.expectEqual(@as(usize, 10), ellipses);
     // Score 0 clamps to 1 filled dot; score 9 clamps to 5.
-    try std.testing.expectEqual(@as(usize, 6), filled);
-    try std.testing.expectEqual(@as(usize, 4), empty);
+    try testing.expectEqual(@as(usize, 6), filled);
+    try testing.expectEqual(@as(usize, 4), empty);
 }
 
 test "render empty journey and wrapping" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     var buffer: [8192]u8 = undefined;
     const bare = try renderSvg(arena, "journey\n", .{}, &buffer);
-    try std.testing.expectStringStartsWith(bare, "<svg ");
+    try testing.expectStringStartsWith(bare, "<svg ");
     var titled_buf: [8192]u8 = undefined;
     const titled = try renderSvg(
         arena,
@@ -1159,17 +1170,17 @@ test "render empty journey and wrapping" {
         .{},
         &titled_buf,
     );
-    try std.testing.expect(mem.find(u8, titled, ">Only a title</text>") != null);
+    try testing.expect(mem.find(u8, titled, ">Only a title</text>") != null);
 
     const long_source =
         "journey\n  section Planning\n" ++
         "  Prepare a very long task description that needs to wrap over several lines: 4: " ++
         "Alice, Bob, Charlie, Dana, Eve, Frank\n";
     const sc = try renderScene(arena, long_source, .{});
-    try std.testing.expect(sc.view_box.isFinite());
+    try testing.expect(sc.view_box.isFinite());
     var text_count: usize = 0;
     for (sc.items) |item| {
         if (item == .text) text_count += 1;
     }
-    try std.testing.expect(text_count > 5);
+    try testing.expect(text_count > 5);
 }

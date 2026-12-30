@@ -15,9 +15,12 @@
 //! scene's item, path, and per-node geometry arrays in `arena`.
 
 const std = @import("std");
+const assert = std.debug.assert;
+const Io = std.Io;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
+const testing = std.testing;
 
 const options = @import("../options.zig");
 const Options = options.Options;
@@ -35,9 +38,10 @@ pub const Node = struct {
 };
 
 pub const Model = struct {
-    /// Preorder: `nodes[0]` is the effect. A node's subtree ends at the next
-    /// node whose depth is not greater than its own.
-    nodes: []const Node = &.{},
+    /// Preorder: `nodes[0]` is th,
+    pub const empty: Model = .{
+        .nodes = &.{},
+    };
 };
 
 /// Slant of category and sub-cause bones: horizontal shift per unit of rise.
@@ -249,13 +253,15 @@ pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
     var item_index = emitPaths(items, ops, cats, geom, tail_x, ox, oy, th);
     item_index = emitBoxes(items, item_index, cats, metrics, ox, oy, th);
     item_index = emitTexts(items, item_index, cats, geom, nodes, metrics, ox, oy, th);
-    std.debug.assert(item_index == items.len);
+    assert(item_index == items.len);
 
     return .{
         .view_box = .{ .x = 0, .y = 0, .w = width, .h = height },
         .items = items,
         .background = th.background,
         .font_family = th.font_family,
+        .title = null,
+        .desc = null,
     };
 }
 
@@ -303,7 +309,7 @@ fn solveAll(
     var cat_i: usize = 0;
     var i: usize = 1;
     while (i < nodes.len) {
-        std.debug.assert(nodes[i].depth == 1);
+        assert(nodes[i].depth == 1);
         var end = i + 1;
         while (end < nodes.len and nodes[end].depth > 1) end += 1;
         const sign: f32 = if (cat_i % 2 == 0) -1.0 else 1.0;
@@ -321,7 +327,7 @@ fn solveAll(
         cat_i += 1;
         i = end;
     }
-    std.debug.assert(cat_i == cats.len);
+    assert(cat_i == cats.len);
 }
 
 fn solveCategory(
@@ -614,7 +620,7 @@ fn emitPaths(
         item_index += 1;
         op_index += op_len;
     }
-    std.debug.assert(op_index == ops.len);
+    assert(op_index == ops.len);
     return item_index;
 }
 
@@ -662,7 +668,7 @@ fn writeCategoryOps(
             n += 1;
         }
     }
-    std.debug.assert(n == out.len);
+    assert(n == out.len);
 }
 
 fn emitBoxes(
@@ -793,16 +799,16 @@ fn renderToString(
     buffer: []u8,
 ) ![]const u8 {
     const sc = try renderScene(arena, source, opts);
-    var writer: std.Io.Writer = .fixed(buffer);
+    var writer: Io.Writer = .fixed(buffer);
     try svg_mod.write(&sc, &writer);
     return writer.buffered();
 }
 
 fn expectValidScene(sc: *const scene.Scene) !void {
     const box = sc.view_box;
-    try std.testing.expect(box.isFinite());
-    try std.testing.expect(box.w > 0);
-    try std.testing.expect(box.h > 0);
+    try testing.expect(box.isFinite());
+    try testing.expect(box.w > 0);
+    try testing.expect(box.h > 0);
     for (sc.items) |item| {
         switch (item) {
             .rect => |r| try expectRectInside(r.rect, box),
@@ -830,23 +836,23 @@ fn expectValidScene(sc: *const scene.Scene) !void {
 }
 
 fn expectPointInside(point: scene.Point, box: scene.Rect) !void {
-    try std.testing.expect(point.isFinite());
-    try std.testing.expect(point.x >= box.x);
-    try std.testing.expect(point.x <= box.x + box.w);
-    try std.testing.expect(point.y >= box.y);
-    try std.testing.expect(point.y <= box.y + box.h);
+    try testing.expect(point.isFinite());
+    try testing.expect(point.x >= box.x);
+    try testing.expect(point.x <= box.x + box.w);
+    try testing.expect(point.y >= box.y);
+    try testing.expect(point.y <= box.y + box.h);
 }
 
 fn expectRectInside(rect: scene.Rect, box: scene.Rect) !void {
-    try std.testing.expect(rect.isFinite());
-    try std.testing.expect(rect.x >= box.x);
-    try std.testing.expect(rect.y >= box.y);
-    try std.testing.expect(rect.x + rect.w <= box.x + box.w);
-    try std.testing.expect(rect.y + rect.h <= box.y + box.h);
+    try testing.expect(rect.isFinite());
+    try testing.expect(rect.x >= box.x);
+    try testing.expect(rect.y >= box.y);
+    try testing.expect(rect.x + rect.w <= box.x + box.w);
+    try testing.expect(rect.y + rect.h <= box.y + box.h);
 }
 
 test "ishikawa: parse indented hierarchy" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const source =
@@ -857,21 +863,21 @@ test "ishikawa: parse indented hierarchy" {
         "        User\n" ++
         "            Shaky hands\n";
     const model = try parse(arena, source);
-    try std.testing.expectEqual(@as(usize, 5), model.nodes.len);
-    try std.testing.expectEqualStrings("Blurry Photo", model.nodes[0].text);
-    try std.testing.expectEqual(@as(u32, 0), model.nodes[0].depth);
-    try std.testing.expectEqualStrings("Process", model.nodes[1].text);
-    try std.testing.expectEqual(@as(u32, 1), model.nodes[1].depth);
-    try std.testing.expectEqualStrings("Out of focus", model.nodes[2].text);
-    try std.testing.expectEqual(@as(u32, 2), model.nodes[2].depth);
-    try std.testing.expectEqualStrings("User", model.nodes[3].text);
-    try std.testing.expectEqual(@as(u32, 1), model.nodes[3].depth);
-    try std.testing.expectEqualStrings("Shaky hands", model.nodes[4].text);
-    try std.testing.expectEqual(@as(u32, 2), model.nodes[4].depth);
+    try testing.expectEqual(@as(usize, 5), model.nodes.len);
+    try testing.expectEqualStrings("Blurry Photo", model.nodes[0].text);
+    try testing.expectEqual(@as(u32, 0), model.nodes[0].depth);
+    try testing.expectEqualStrings("Process", model.nodes[1].text);
+    try testing.expectEqual(@as(u32, 1), model.nodes[1].depth);
+    try testing.expectEqualStrings("Out of focus", model.nodes[2].text);
+    try testing.expectEqual(@as(u32, 2), model.nodes[2].depth);
+    try testing.expectEqualStrings("User", model.nodes[3].text);
+    try testing.expectEqual(@as(u32, 1), model.nodes[3].depth);
+    try testing.expectEqualStrings("Shaky hands", model.nodes[4].text);
+    try testing.expectEqual(@as(u32, 2), model.nodes[4].depth);
 }
 
 test "ishikawa: parse unindented root with nested causes" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const source =
@@ -881,7 +887,7 @@ test "ishikawa: parse unindented root with nested causes" {
         "  Subcause A1\n" ++
         "Cause B\n";
     const model = try parse(arena, source);
-    try std.testing.expectEqual(@as(usize, 4), model.nodes.len);
+    try testing.expectEqual(@as(usize, 4), model.nodes.len);
     const want = [_]struct { text: []const u8, depth: u32 }{
         .{ .text = "Problem", .depth = 0 },
         .{ .text = "Cause A", .depth = 1 },
@@ -889,13 +895,13 @@ test "ishikawa: parse unindented root with nested causes" {
         .{ .text = "Cause B", .depth = 1 },
     };
     for (want, model.nodes) |expected, actual| {
-        try std.testing.expectEqualStrings(expected.text, actual.text);
-        try std.testing.expectEqual(expected.depth, actual.depth);
+        try testing.expectEqualStrings(expected.text, actual.text);
+        try testing.expectEqual(expected.depth, actual.depth);
     }
 }
 
 test "ishikawa: effect indented more than causes" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const source =
@@ -905,28 +911,28 @@ test "ishikawa: effect indented more than causes" {
         "  Subcause A1\n" ++
         "Cause B\n";
     const model = try parse(arena, source);
-    try std.testing.expectEqual(@as(usize, 4), model.nodes.len);
-    try std.testing.expectEqualStrings("Problem", model.nodes[0].text);
-    try std.testing.expectEqual(@as(u32, 0), model.nodes[0].depth);
-    try std.testing.expectEqual(@as(u32, 1), model.nodes[1].depth);
-    try std.testing.expectEqual(@as(u32, 2), model.nodes[2].depth);
-    try std.testing.expectEqual(@as(u32, 1), model.nodes[3].depth);
+    try testing.expectEqual(@as(usize, 4), model.nodes.len);
+    try testing.expectEqualStrings("Problem", model.nodes[0].text);
+    try testing.expectEqual(@as(u32, 0), model.nodes[0].depth);
+    try testing.expectEqual(@as(u32, 1), model.nodes[1].depth);
+    try testing.expectEqual(@as(u32, 2), model.nodes[2].depth);
+    try testing.expectEqual(@as(u32, 1), model.nodes[3].depth);
 }
 
 test "ishikawa: parse docs example and comments" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const model = try parse(arena, docs_ishikawa);
-    try std.testing.expectEqual(@as(usize, 19), model.nodes.len);
-    try std.testing.expectEqualStrings("Blurry Photo", model.nodes[0].text);
+    try testing.expectEqual(@as(usize, 19), model.nodes.len);
+    try testing.expectEqualStrings("Blurry Photo", model.nodes[0].text);
     var categories: usize = 0;
     var causes: usize = 0;
     for (model.nodes[1..]) |node| {
         if (node.depth == 1) categories += 1 else causes += 1;
     }
-    try std.testing.expectEqual(@as(usize, 4), categories);
-    try std.testing.expectEqual(@as(usize, 14), causes);
+    try testing.expectEqual(@as(usize, 4), categories);
+    try testing.expectEqual(@as(usize, 14), causes);
     const commented =
         "%% leading\n" ++
         "ISHIKAWA\n" ++
@@ -935,36 +941,36 @@ test "ishikawa: parse docs example and comments" {
         "  %% category follows\n" ++
         "    Cause\n";
     const other = try parse(arena, commented);
-    try std.testing.expectEqual(@as(usize, 2), other.nodes.len);
-    try std.testing.expectEqualStrings("Effect", other.nodes[0].text);
-    try std.testing.expectEqual(@as(u32, 1), other.nodes[1].depth);
+    try testing.expectEqual(@as(usize, 2), other.nodes.len);
+    try testing.expectEqualStrings("Effect", other.nodes[0].text);
+    try testing.expectEqual(@as(u32, 1), other.nodes[1].depth);
 }
 
 test "ishikawa: parse errors and edge cases" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, ""));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "flowchart LR\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "ishikawa-beta:\n  A\n"));
-    try std.testing.expectError(error.MissingEffect, parse(arena, "ishikawa-beta\n"));
-    try std.testing.expectError(error.MissingEffect, parse(arena, "ishikawa\n\n%% only\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, ""));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "flowchart LR\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "ishikawa-beta:\n  A\n"));
+    try testing.expectError(error.MissingEffect, parse(arena, "ishikawa-beta\n"));
+    try testing.expectError(error.MissingEffect, parse(arena, "ishikawa\n\n%% only\n"));
     const single = try parse(arena, "ishikawa-beta\n  Just an effect\n");
-    try std.testing.expectEqual(@as(usize, 1), single.nodes.len);
+    try testing.expectEqual(@as(usize, 1), single.nodes.len);
     const header_only_text = try parse(arena, "ishikawa-beta Effect\n");
-    try std.testing.expectEqual(@as(usize, 1), header_only_text.nodes.len);
-    try std.testing.expectEqualStrings("Effect", header_only_text.nodes[0].text);
+    try testing.expectEqual(@as(usize, 1), header_only_text.nodes.len);
+    try testing.expectEqualStrings("Effect", header_only_text.nodes[0].text);
 }
 
 test "ishikawa: renders docs example with every label" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     var buffer: [65536]u8 = undefined;
     const svg = try renderToString(arena, docs_ishikawa, .{}, &buffer);
-    try std.testing.expectStringStartsWith(svg, "<svg ");
-    try std.testing.expect(mem.find(u8, svg, "NaN") == null);
-    try std.testing.expect(mem.find(u8, svg, "inf") == null);
+    try testing.expectStringStartsWith(svg, "<svg ");
+    try testing.expect(mem.find(u8, svg, "NaN") == null);
+    try testing.expect(mem.find(u8, svg, "inf") == null);
     const labels = [_][]const u8{
         "Blurry Photo",
         "Process",
@@ -987,28 +993,28 @@ test "ishikawa: renders docs example with every label" {
         "Too dark",
     };
     for (labels) |label| {
-        try std.testing.expect(mem.find(u8, svg, label) != null);
+        try testing.expect(mem.find(u8, svg, label) != null);
     }
-    try std.testing.expect(mem.find(u8, svg, "#ececff") != null);
-    try std.testing.expect(mem.find(u8, svg, "#9370db") != null);
-    try std.testing.expect(mem.find(u8, svg, "#ffffde") != null);
-    try std.testing.expect(mem.find(u8, svg, "<path ") != null);
-    try std.testing.expect(mem.find(u8, svg, "<rect ") != null);
+    try testing.expect(mem.find(u8, svg, "#ececff") != null);
+    try testing.expect(mem.find(u8, svg, "#9370db") != null);
+    try testing.expect(mem.find(u8, svg, "#ffffde") != null);
+    try testing.expect(mem.find(u8, svg, "<path ") != null);
+    try testing.expect(mem.find(u8, svg, "<rect ") != null);
 }
 
 test "ishikawa: corpus docs example renders deterministically" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const docs_json = try std.Io.Dir.cwd().readFileAlloc(
-        std.testing.io,
+    const docs_json = try Io.Dir.cwd().readFileAlloc(
+        testing.io,
         "corpus/mermaid-12.1.0/docs/ishikawa-docs.json",
         arena,
         .limited(1 << 20),
     );
     const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, docs_json, .{});
     const items = parsed.array.items;
-    try std.testing.expectEqual(@as(usize, 1), items.len);
+    try testing.expectEqual(@as(usize, 1), items.len);
     const source = items[0].string;
     const sc = try renderScene(arena, source, .{});
     try expectValidScene(&sc);
@@ -1016,12 +1022,12 @@ test "ishikawa: corpus docs example renders deterministically" {
     var second: [65536]u8 = undefined;
     const a = try renderToString(arena, source, .{}, &first);
     const b = try renderToString(arena, source, .{}, &second);
-    try std.testing.expectEqualStrings(a, b);
-    try std.testing.expect(mem.find(u8, a, "Beautification filter applied") != null);
+    try testing.expectEqualStrings(a, b);
+    try testing.expect(mem.find(u8, a, "Beautification filter applied") != null);
 }
 
 test "ishikawa: labels do not overlap and stay inside the view box" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const sc = try renderScene(arena, docs_ishikawa, .{});
@@ -1057,20 +1063,20 @@ test "ishikawa: labels do not overlap and stay inside the view box" {
                     .bottom = t.pos.y + half_h,
                 };
                 n += 1;
-                try std.testing.expect(x0 >= sc.view_box.x);
-                try std.testing.expect(x1 <= sc.view_box.x + sc.view_box.w);
-                try std.testing.expect(t.pos.y - half_h >= sc.view_box.y);
-                try std.testing.expect(t.pos.y + half_h <= sc.view_box.y + sc.view_box.h);
+                try testing.expect(x0 >= sc.view_box.x);
+                try testing.expect(x1 <= sc.view_box.x + sc.view_box.w);
+                try testing.expect(t.pos.y - half_h >= sc.view_box.y);
+                try testing.expect(t.pos.y + half_h <= sc.view_box.y + sc.view_box.h);
             },
             else => {},
         }
     }
-    try std.testing.expectEqual(boxes.len, n);
+    try testing.expectEqual(boxes.len, n);
     for (boxes, 0..) |a, i| {
         for (boxes[i + 1 ..]) |b| {
             const apart = a.right <= b.left or b.right <= a.left or
                 a.bottom <= b.top or b.bottom <= a.top;
-            try std.testing.expect(apart);
+            try testing.expect(apart);
         }
     }
 }
@@ -1108,7 +1114,7 @@ fn wideLabelBox(t: scene.Text, wide: TextMeasurer) LabelBox {
 }
 
 test "ishikawa: fallback font labels stay inside the view box with margin" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const sc = try renderScene(arena, docs_ishikawa, .{});
@@ -1119,16 +1125,16 @@ test "ishikawa: fallback font labels stay inside the view box with margin" {
         switch (item) {
             .text => |t| {
                 const label = wideLabelBox(t, wide);
-                try std.testing.expect(label.left >= box.x + 4);
-                try std.testing.expect(label.right <= box.x + box.w - 4);
-                try std.testing.expect(label.top >= box.y + 4);
-                try std.testing.expect(label.bottom <= box.y + box.h - 4);
+                try testing.expect(label.left >= box.x + 4);
+                try testing.expect(label.right <= box.x + box.w - 4);
+                try testing.expect(label.top >= box.y + 4);
+                try testing.expect(label.bottom <= box.y + box.h - 4);
                 texts += 1;
             },
             else => {},
         }
     }
-    try std.testing.expectEqual(@as(usize, 19), texts);
+    try testing.expectEqual(@as(usize, 19), texts);
 }
 
 fn countTexts(sc: *const scene.Scene) usize {
@@ -1143,7 +1149,7 @@ fn countTexts(sc: *const scene.Scene) usize {
 }
 
 test "ishikawa: generated 10 categories and 50 causes" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     var source: std.ArrayList(u8) = .empty;
@@ -1157,21 +1163,21 @@ test "ishikawa: generated 10 categories and 50 causes" {
         }
     }
     const model = try parse(arena, source.items);
-    try std.testing.expectEqual(@as(usize, 61), model.nodes.len);
+    try testing.expectEqual(@as(usize, 61), model.nodes.len);
     const sc = try layout(arena, model, .{});
     try expectValidScene(&sc);
     var buffer: [131072]u8 = undefined;
     var first: [131072]u8 = undefined;
     const svg = try renderToString(arena, source.items, .{}, &buffer);
     const again = try renderToString(arena, source.items, .{}, &first);
-    try std.testing.expectEqualStrings(svg, again);
-    try std.testing.expect(mem.find(u8, svg, "Category 9") != null);
-    try std.testing.expect(mem.find(u8, svg, "Cause 9.4") != null);
-    try std.testing.expect(mem.find(u8, svg, "NaN") == null);
+    try testing.expectEqualStrings(svg, again);
+    try testing.expect(mem.find(u8, svg, "Category 9") != null);
+    try testing.expect(mem.find(u8, svg, "Cause 9.4") != null);
+    try testing.expect(mem.find(u8, svg, "NaN") == null);
 }
 
 test "ishikawa: deep nesting and root only render finite scenes" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const deep =
@@ -1195,12 +1201,12 @@ test "ishikawa: deep nesting and root only render finite scenes" {
             else => {},
         }
     }
-    try std.testing.expectEqual(@as(usize, 1), texts);
-    try std.testing.expectError(error.InvalidModel, layout(arena, .{
+    try testing.expectEqual(@as(usize, 1), texts);
+    try testing.expectError(error.InvalidModel, layout(arena, .{
         .nodes = &.{.{ .text = "B", .depth = 1 }},
     }, .{}));
-    try std.testing.expectError(error.MissingEffect, layout(arena, .{}, .{}));
-    try std.testing.expectError(error.InvalidModel, layout(arena, .{
+    try testing.expectError(error.MissingEffect, layout(arena, .{}, .{}));
+    try testing.expectError(error.InvalidModel, layout(arena, .{
         .nodes = &.{
             .{ .text = "A", .depth = 0 },
             .{ .text = "B", .depth = 2 },

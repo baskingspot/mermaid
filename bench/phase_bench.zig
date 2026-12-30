@@ -5,6 +5,7 @@
 //! allocations.
 
 const std = @import("std");
+const print = std.debug.print;
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 
@@ -82,7 +83,7 @@ fn runParse(b: *testingx.B, comptime d: diagram_table.Diagram) !void {
     var total: usize = 0;
     for (examples, 0..) |raw, i| {
         const pre = mermaid.preprocess.run(setup_arena, raw) catch |err| {
-            std.debug.print(
+            print(
                 "bench: Parse/{s}: preprocess failed: {s}\n",
                 .{ d.name, @errorName(err) },
             );
@@ -102,7 +103,7 @@ fn runParse(b: *testingx.B, comptime d: diagram_table.Diagram) !void {
             defer arena_state.deinit();
             var model = d.mod.parse(arena_state.allocator(), text) catch |err| {
                 if (isUnsupported(err)) return b.skip();
-                std.debug.print("bench: Parse/{s}: failed: {s}\n", .{ d.name, @errorName(err) });
+                print("bench: Parse/{s}: failed: {s}\n", .{ d.name, @errorName(err) });
                 return err;
             };
             b.keepAlive(&model);
@@ -122,7 +123,7 @@ fn runLayout(b: *testingx.B, comptime d: diagram_table.Diagram) !void {
     const models = try setup_arena.alloc(Model, examples.len);
     for (examples, 0..) |raw, i| {
         const pre = mermaid.preprocess.run(setup_arena, raw) catch |err| {
-            std.debug.print(
+            print(
                 "bench: Layout/{s}: preprocess failed: {s}\n",
                 .{ d.name, @errorName(err) },
             );
@@ -130,7 +131,7 @@ fn runLayout(b: *testingx.B, comptime d: diagram_table.Diagram) !void {
         };
         models[i] = d.mod.parse(setup_arena, pre.text) catch |err| {
             if (isUnsupported(err)) return b.skip();
-            std.debug.print("bench: Layout/{s}: parse failed: {s}\n", .{ d.name, @errorName(err) });
+            print("bench: Layout/{s}: parse failed: {s}\n", .{ d.name, @errorName(err) });
             return err;
         };
     }
@@ -144,7 +145,7 @@ fn runLayout(b: *testingx.B, comptime d: diagram_table.Diagram) !void {
             defer arena_state.deinit();
             const sc = layoutCall(d.mod, arena_state.allocator(), model, .{}) catch |err| {
                 if (isUnsupported(err)) return b.skip();
-                std.debug.print("bench: Layout/{s}: failed: {s}\n", .{ d.name, @errorName(err) });
+                print("bench: Layout/{s}: failed: {s}\n", .{ d.name, @errorName(err) });
                 return err;
             };
             b.keepAlive(&sc);
@@ -165,7 +166,7 @@ fn runWrite(b: *testingx.B, comptime d: diagram_table.Diagram) !void {
     const scenes = try setup_arena.alloc(mermaid.scene.Scene, examples.len);
     for (examples, 0..) |raw, i| {
         const pre = mermaid.preprocess.run(setup_arena, raw) catch |err| {
-            std.debug.print(
+            print(
                 "bench: Write/{s}: preprocess failed: {s}\n",
                 .{ d.name, @errorName(err) },
             );
@@ -173,12 +174,12 @@ fn runWrite(b: *testingx.B, comptime d: diagram_table.Diagram) !void {
         };
         models[i] = d.mod.parse(setup_arena, pre.text) catch |err| {
             if (isUnsupported(err)) return b.skip();
-            std.debug.print("bench: Write/{s}: parse failed: {s}\n", .{ d.name, @errorName(err) });
+            print("bench: Write/{s}: parse failed: {s}\n", .{ d.name, @errorName(err) });
             return err;
         };
         scenes[i] = layoutCall(d.mod, setup_arena, &models[i], .{}) catch |err| {
             if (isUnsupported(err)) return b.skip();
-            std.debug.print("bench: Write/{s}: layout failed: {s}\n", .{ d.name, @errorName(err) });
+            print("bench: Write/{s}: layout failed: {s}\n", .{ d.name, @errorName(err) });
             return err;
         };
     }
@@ -191,7 +192,7 @@ fn runWrite(b: *testingx.B, comptime d: diagram_table.Diagram) !void {
         for (hidden) |*sc| {
             var writer: Io.Writer = .fixed(buffer);
             mermaid.svg.write(sc, &writer) catch |err| {
-                std.debug.print(
+                print(
                     "bench: Write/{s}: svg.write failed: {s}\n",
                     .{ d.name, @errorName(err) },
                 );

@@ -28,9 +28,12 @@
 
 const std = @import("std");
 const ascii = std.ascii;
+const print = std.debug.print;
+const Io = std.Io;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
+const testing = std.testing;
 
 const options = @import("../options.zig");
 const Options = options.Options;
@@ -89,11 +92,24 @@ pub const Node = struct {
     visibility: f32,
     /// Mapped evolution coordinate in 0..1; layout maps 0 to the left.
     evolution: f32,
-    kind: NodeKind = .component,
-    label_offset: ?LabelOffset = null,
-    inertia: bool = false,
-    strategy: ?SourceStrategy = null,
-    pipeline_parent: bool = false,
+    kind: NodeKind,
+    label_offset: ?LabelOffset,
+    inertia: bool,
+    strategy: ?SourceStrategy,
+    pipeline_parent: bool,
+    pub fn init(id: []const u8, label: []const u8, visibility: f32, evolution: f32) Node {
+        return .{
+            .id = id,
+            .label = label,
+            .visibility = visibility,
+            .evolution = evolution,
+            .kind = .component,
+            .label_offset = null,
+            .inertia = false,
+            .strategy = null,
+            .pipeline_parent = false,
+        };
+    }
 };
 
 pub const LinkFlow = enum { dependency, forward, backward, bidirectional };
@@ -101,9 +117,18 @@ pub const LinkFlow = enum { dependency, forward, backward, bidirectional };
 pub const Link = struct {
     source: []const u8,
     target: []const u8,
-    flow: LinkFlow = .dependency,
-    dashed: bool = false,
-    label: ?[]const u8 = null,
+    flow: LinkFlow,
+    dashed: bool,
+    label: ?[]const u8,
+    pub fn init(source: []const u8, target: []const u8) Link {
+        return .{
+            .source = source,
+            .target = target,
+            .flow = .dependency,
+            .dashed = false,
+            .label = null,
+        };
+    }
 };
 
 pub const Evolve = struct {
@@ -140,20 +165,36 @@ pub const Force = struct {
 };
 
 pub const Model = struct {
-    title: ?[]const u8 = null,
-    acc_title: ?[]const u8 = null,
-    acc_descr: ?[]const u8 = null,
-    size: ?Size = null,
-    stages: []const Stage = &.{},
-    nodes: []const Node = &.{},
-    links: []const Link = &.{},
-    evolves: []const Evolve = &.{},
-    pipelines: []const Pipeline = &.{},
-    notes: []const Note = &.{},
-    annotations_box: ?MapPoint = null,
-    annotations: []const Annotation = &.{},
-    accelerators: []const Force = &.{},
-    deaccelerators: []const Force = &.{},
+    title: ?[]const u8,
+    acc_title: ?[]const u8,
+    acc_descr: ?[]const u8,
+    size: ?Size,
+    stages: []const Stage,
+    nodes: []const Node,
+    links: []const Link,
+    evolves: []const Evolve,
+    pipelines: []const Pipeline,
+    notes: []const Note,
+    annotations_box: ?MapPoint,
+    annotations: []const Annotation,
+    accelerators: []const Force,
+    deaccelerators: []const Force,
+    pub const empty: Model = .{
+        .title = null,
+        .acc_title = null,
+        .acc_descr = null,
+        .size = null,
+        .stages = &.{},
+        .nodes = &.{},
+        .links = &.{},
+        .evolves = &.{},
+        .pipelines = &.{},
+        .notes = &.{},
+        .annotations_box = null,
+        .annotations = &.{},
+        .accelerators = &.{},
+        .deaccelerators = &.{},
+    };
 };
 
 const ComponentDecl = struct {
@@ -2376,30 +2417,30 @@ pub fn renderScene(arena: Allocator, text: []const u8, opts: Options) !scene.Sce
 // --- Tests ----------------------------------------------------------------
 
 fn testArena() std.heap.ArenaAllocator {
-    return .init(std.testing.allocator);
+    return .init(testing.allocator);
 }
 
 fn renderSvg(arena: Allocator, source: []const u8, opts: Options, buffer: []u8) ![]const u8 {
     const sc = try renderScene(arena, source, opts);
-    var writer: std.Io.Writer = .fixed(buffer);
+    var writer: Io.Writer = .fixed(buffer);
     try svg_mod.write(&sc, &writer);
     return writer.buffered();
 }
 
 fn checkSceneGeometry(sc: scene.Scene, opts: Options) !void {
     const box = sc.view_box;
-    try std.testing.expect(box.isFinite());
-    try std.testing.expect(box.w > 0);
-    try std.testing.expect(box.h > 0);
+    try testing.expect(box.isFinite());
+    try testing.expect(box.w > 0);
+    try testing.expect(box.h > 0);
     const eps: f32 = 0.05;
     for (sc.items) |item| {
         switch (item) {
             .rect => |rect| {
-                try std.testing.expect(rect.rect.isFinite());
+                try testing.expect(rect.rect.isFinite());
                 try expectInside(rect.rect, box, eps);
             },
             .ellipse => |ellipse| {
-                try std.testing.expect(ellipse.rect.isFinite());
+                try testing.expect(ellipse.rect.isFinite());
                 try expectInside(ellipse.rect, box, eps);
             },
             .path => |path| {
@@ -2410,7 +2451,7 @@ fn checkSceneGeometry(sc: scene.Scene, opts: Options) !void {
                 for (path.ops) |op| {
                     switch (op) {
                         .move_to, .line_to => |point| {
-                            try std.testing.expect(point.isFinite());
+                            try testing.expect(point.isFinite());
                             min_x = @min(min_x, point.x);
                             max_x = @max(max_x, point.x);
                             min_y = @min(min_y, point.y);
@@ -2447,7 +2488,7 @@ fn checkSceneGeometry(sc: scene.Scene, opts: Options) !void {
                 }
             },
             .text => |label| {
-                try std.testing.expect(label.pos.isFinite());
+                try testing.expect(label.pos.isFinite());
                 const width = opts.measurer.width(
                     label.text,
                     label.size,
@@ -2470,10 +2511,10 @@ fn checkSceneGeometry(sc: scene.Scene, opts: Options) !void {
 }
 
 fn expectInside(rect: scene.Rect, box: scene.Rect, eps: f32) !void {
-    try std.testing.expect(rect.x >= box.x - eps);
-    try std.testing.expect(rect.y >= box.y - eps);
-    try std.testing.expect(rect.x + rect.w <= box.x + box.w + eps);
-    try std.testing.expect(rect.y + rect.h <= box.y + box.h + eps);
+    try testing.expect(rect.x >= box.x - eps);
+    try testing.expect(rect.y >= box.y - eps);
+    try testing.expect(rect.x + rect.w <= box.x + box.w + eps);
+    try testing.expect(rect.y + rect.h <= box.y + box.h + eps);
 }
 
 fn sceneText(arena: Allocator, sc: scene.Scene) ![]const u8 {
@@ -2493,15 +2534,15 @@ test "wardley parse basic components, anchors, links, and title" {
     const source = "wardley-beta\ntitle Example\ncomponent Alpha [0.2, 0.1]\n" ++
         "component Beta [0.4, 0.3]\nAlpha -> Beta\n";
     const model = try parse(arena, source);
-    try std.testing.expectEqualStrings("Example", model.title.?);
-    try std.testing.expectEqual(@as(usize, 2), model.nodes.len);
-    try std.testing.expectEqualStrings("Alpha", model.nodes[0].label);
-    try std.testing.expectEqual(@as(f32, 0.2), model.nodes[0].visibility);
-    try std.testing.expectEqual(@as(f32, 0.1), model.nodes[0].evolution);
-    try std.testing.expectEqual(@as(usize, 1), model.links.len);
-    try std.testing.expectEqualStrings("Alpha", model.links[0].source);
-    try std.testing.expectEqualStrings("Beta", model.links[0].target);
-    try std.testing.expectEqual(LinkFlow.dependency, model.links[0].flow);
+    try testing.expectEqualStrings("Example", model.title.?);
+    try testing.expectEqual(@as(usize, 2), model.nodes.len);
+    try testing.expectEqualStrings("Alpha", model.nodes[0].label);
+    try testing.expectEqual(@as(f32, 0.2), model.nodes[0].visibility);
+    try testing.expectEqual(@as(f32, 0.1), model.nodes[0].evolution);
+    try testing.expectEqual(@as(usize, 1), model.links.len);
+    try testing.expectEqualStrings("Alpha", model.links[0].source);
+    try testing.expectEqualStrings("Beta", model.links[0].target);
+    try testing.expectEqual(LinkFlow.dependency, model.links[0].flow);
 }
 
 test "wardley parse anchors, evolve, and decorators" {
@@ -2514,21 +2555,21 @@ test "wardley parse anchors, evolve, and decorators" {
         "component Legacy [0.2, 0.2] inertia\ncomponent real-time processing [0.5, 0.5]\n" ++
         "evolve Cache 0.62\n";
     const model = try parse(arena, source);
-    try std.testing.expectEqual(@as(usize, 7), model.nodes.len);
-    try std.testing.expectEqual(NodeKind.anchor, model.nodes[0].kind);
-    try std.testing.expectEqualStrings("on-call engineer", model.nodes[0].label);
-    try std.testing.expectEqual(@as(f32, 0.95), model.nodes[0].evolution);
-    try std.testing.expectEqual(@as(f32, 0.9), model.nodes[0].visibility);
-    try std.testing.expectEqual(SourceStrategy.build, model.nodes[1].strategy.?);
-    try std.testing.expectEqual(SourceStrategy.buy, model.nodes[2].strategy.?);
-    try std.testing.expect(model.nodes[2].inertia);
-    try std.testing.expectEqual(SourceStrategy.outsource, model.nodes[3].strategy.?);
-    try std.testing.expectEqual(SourceStrategy.market, model.nodes[4].strategy.?);
-    try std.testing.expect(model.nodes[5].inertia);
-    try std.testing.expectEqualStrings("real-time processing", model.nodes[6].label);
-    try std.testing.expectEqual(@as(usize, 1), model.evolves.len);
-    try std.testing.expectEqualStrings("Cache", model.evolves[0].node_id);
-    try std.testing.expectEqual(@as(f32, 0.62), model.evolves[0].target);
+    try testing.expectEqual(@as(usize, 7), model.nodes.len);
+    try testing.expectEqual(NodeKind.anchor, model.nodes[0].kind);
+    try testing.expectEqualStrings("on-call engineer", model.nodes[0].label);
+    try testing.expectEqual(@as(f32, 0.95), model.nodes[0].evolution);
+    try testing.expectEqual(@as(f32, 0.9), model.nodes[0].visibility);
+    try testing.expectEqual(SourceStrategy.build, model.nodes[1].strategy.?);
+    try testing.expectEqual(SourceStrategy.buy, model.nodes[2].strategy.?);
+    try testing.expect(model.nodes[2].inertia);
+    try testing.expectEqual(SourceStrategy.outsource, model.nodes[3].strategy.?);
+    try testing.expectEqual(SourceStrategy.market, model.nodes[4].strategy.?);
+    try testing.expect(model.nodes[5].inertia);
+    try testing.expectEqualStrings("real-time processing", model.nodes[6].label);
+    try testing.expectEqual(@as(usize, 1), model.evolves.len);
+    try testing.expectEqualStrings("Cache", model.evolves[0].node_id);
+    try testing.expectEqual(@as(f32, 0.62), model.evolves[0].target);
 }
 
 test "wardley parse evolution stages, dual labels, and boundaries" {
@@ -2539,29 +2580,29 @@ test "wardley parse evolution stages, dual labels, and boundaries" {
         arena,
         "wardley-beta\nevolution Genesis -> Custom -> Product -> Commodity\n",
     );
-    try std.testing.expectEqual(@as(usize, 4), plain.stages.len);
-    try std.testing.expectEqualStrings("Genesis", plain.stages[0].name);
-    try std.testing.expectEqualStrings("Commodity", plain.stages[3].name);
-    try std.testing.expect(plain.stages[0].boundary == null);
+    try testing.expectEqual(@as(usize, 4), plain.stages.len);
+    try testing.expectEqualStrings("Genesis", plain.stages[0].name);
+    try testing.expectEqualStrings("Commodity", plain.stages[3].name);
+    try testing.expect(plain.stages[0].boundary == null);
 
     const dual = try parse(
         arena,
         "wardley-beta\nevolution Genesis / Concept -> Custom / Emerging -> " ++
             "Product / Converging -> Commodity / Accepted\ncomponent A [0.5, 0.5]\n",
     );
-    try std.testing.expectEqualStrings("Genesis / Concept", dual.stages[0].name);
-    try std.testing.expectEqualStrings("Commodity / Accepted", dual.stages[3].name);
+    try testing.expectEqualStrings("Genesis / Concept", dual.stages[0].name);
+    try testing.expectEqualStrings("Commodity / Accepted", dual.stages[3].name);
 
     const widths = try parse(
         arena,
         "wardley-beta\nevolution Genesis@0.3 / Concept -> Custom@0.6 -> " ++
             "Product@0.85 -> Commodity@1.0\n",
     );
-    try std.testing.expectEqualStrings("Genesis / Concept", widths.stages[0].name);
-    try std.testing.expectEqual(@as(f32, 0.3), widths.stages[0].boundary.?);
-    try std.testing.expectEqual(@as(f32, 0.6), widths.stages[1].boundary.?);
-    try std.testing.expectEqual(@as(f32, 0.85), widths.stages[2].boundary.?);
-    try std.testing.expectEqual(@as(f32, 1.0), widths.stages[3].boundary.?);
+    try testing.expectEqualStrings("Genesis / Concept", widths.stages[0].name);
+    try testing.expectEqual(@as(f32, 0.3), widths.stages[0].boundary.?);
+    try testing.expectEqual(@as(f32, 0.6), widths.stages[1].boundary.?);
+    try testing.expectEqual(@as(f32, 0.85), widths.stages[2].boundary.?);
+    try testing.expectEqual(@as(f32, 1.0), widths.stages[3].boundary.?);
 }
 
 test "wardley parse pipeline components inherit parent visibility" {
@@ -2572,26 +2613,26 @@ test "wardley parse pipeline components inherit parent visibility" {
         "pipeline Kettle {\n  component Campfire Kettle [0.35] label [-60, 35]\n" ++
         "  component Electric Kettle [0.53]\n}\nWater -> Electric Kettle\n";
     const model = try parse(arena, source);
-    try std.testing.expectEqual(@as(usize, 3), model.nodes.len);
+    try testing.expectEqual(@as(usize, 3), model.nodes.len);
     const kettle = model.nodes[0];
     const campfire = model.nodes[1];
     const electric = model.nodes[2];
-    try std.testing.expect(kettle.pipeline_parent);
-    try std.testing.expectEqualStrings("Kettle_Campfire Kettle", campfire.id);
-    try std.testing.expectEqualStrings("Campfire Kettle", campfire.label);
-    try std.testing.expectEqual(NodeKind.pipeline_component, campfire.kind);
-    try std.testing.expectEqual(kettle.visibility, campfire.visibility);
-    try std.testing.expectEqual(kettle.visibility, electric.visibility);
-    try std.testing.expectEqual(@as(f32, 0.35), campfire.evolution);
-    try std.testing.expectEqual(@as(f32, 0.53), electric.evolution);
+    try testing.expect(kettle.pipeline_parent);
+    try testing.expectEqualStrings("Kettle_Campfire Kettle", campfire.id);
+    try testing.expectEqualStrings("Campfire Kettle", campfire.label);
+    try testing.expectEqual(NodeKind.pipeline_component, campfire.kind);
+    try testing.expectEqual(kettle.visibility, campfire.visibility);
+    try testing.expectEqual(kettle.visibility, electric.visibility);
+    try testing.expectEqual(@as(f32, 0.35), campfire.evolution);
+    try testing.expectEqual(@as(f32, 0.53), electric.evolution);
     const offset = campfire.label_offset.?;
-    try std.testing.expectEqual(@as(f32, -60), offset.dx);
-    try std.testing.expectEqual(@as(f32, 35), offset.dy);
-    try std.testing.expectEqual(@as(usize, 1), model.pipelines.len);
-    try std.testing.expectEqualStrings("Kettle", model.pipelines[0].parent_id);
-    try std.testing.expectEqual(@as(usize, 2), model.pipelines[0].component_ids.len);
+    try testing.expectEqual(@as(f32, -60), offset.dx);
+    try testing.expectEqual(@as(f32, 35), offset.dy);
+    try testing.expectEqual(@as(usize, 1), model.pipelines.len);
+    try testing.expectEqualStrings("Kettle", model.pipelines[0].parent_id);
+    try testing.expectEqual(@as(usize, 2), model.pipelines[0].component_ids.len);
     // Links by label resolve to the synthetic pipeline component id.
-    try std.testing.expectEqualStrings("Kettle_Electric Kettle", model.links[0].target);
+    try testing.expectEqualStrings("Kettle_Electric Kettle", model.links[0].target);
 }
 
 test "wardley parse link types and labels" {
@@ -2605,22 +2646,22 @@ test "wardley parse link types and labels" {
         "Cache +'backup'> Database\nA->B\nfoo-bar->baz\nX -.-> Y; note here\n" ++
         "\"Mobile App\" +<> API; constraint\n";
     const model = try parse(arena, source);
-    try std.testing.expectEqual(@as(usize, 9), model.links.len);
-    try std.testing.expectEqual(LinkFlow.dependency, model.links[0].flow);
-    try std.testing.expectEqual(LinkFlow.forward, model.links[1].flow);
-    try std.testing.expectEqual(LinkFlow.dependency, model.links[2].flow);
-    try std.testing.expectEqual(LinkFlow.bidirectional, model.links[3].flow);
-    try std.testing.expectEqual(LinkFlow.forward, model.links[4].flow);
-    try std.testing.expectEqualStrings("backup", model.links[4].label.?);
-    try std.testing.expectEqualStrings("A", model.links[5].source);
-    try std.testing.expectEqualStrings("B", model.links[5].target);
-    try std.testing.expectEqualStrings("foo-bar", model.links[6].source);
-    try std.testing.expectEqualStrings("baz", model.links[6].target);
-    try std.testing.expect(model.links[7].dashed);
-    try std.testing.expectEqualStrings("note here", model.links[7].label.?);
-    try std.testing.expectEqualStrings("Mobile App", model.links[8].source);
-    try std.testing.expectEqual(LinkFlow.bidirectional, model.links[8].flow);
-    try std.testing.expectEqualStrings("constraint", model.links[8].label.?);
+    try testing.expectEqual(@as(usize, 9), model.links.len);
+    try testing.expectEqual(LinkFlow.dependency, model.links[0].flow);
+    try testing.expectEqual(LinkFlow.forward, model.links[1].flow);
+    try testing.expectEqual(LinkFlow.dependency, model.links[2].flow);
+    try testing.expectEqual(LinkFlow.bidirectional, model.links[3].flow);
+    try testing.expectEqual(LinkFlow.forward, model.links[4].flow);
+    try testing.expectEqualStrings("backup", model.links[4].label.?);
+    try testing.expectEqualStrings("A", model.links[5].source);
+    try testing.expectEqualStrings("B", model.links[5].target);
+    try testing.expectEqualStrings("foo-bar", model.links[6].source);
+    try testing.expectEqualStrings("baz", model.links[6].target);
+    try testing.expect(model.links[7].dashed);
+    try testing.expectEqualStrings("note here", model.links[7].label.?);
+    try testing.expectEqualStrings("Mobile App", model.links[8].source);
+    try testing.expectEqual(LinkFlow.bidirectional, model.links[8].flow);
+    try testing.expectEqualStrings("constraint", model.links[8].label.?);
 }
 
 test "wardley parse notes, annotations, forces, and size" {
@@ -2633,26 +2674,26 @@ test "wardley parse notes, annotations, forces, and size" {
         "annotation 2,[0.5, 0.5] \"Performance layer\"\n" ++
         "accelerator \"Cloud Native\" [0.20, 0.85]\ndeaccelerator \"Legacy Data\" [0.40, 0.35]\n";
     const model = try parse(arena, source);
-    try std.testing.expectEqual(@as(f32, 1200), model.size.?.width);
-    try std.testing.expectEqual(@as(f32, 900), model.size.?.height);
-    try std.testing.expectEqual(@as(usize, 1), model.notes.len);
-    try std.testing.expectEqualStrings("Critical decision point", model.notes[0].text);
-    try std.testing.expectEqual(@as(f32, 0.65), model.notes[0].visibility);
-    try std.testing.expectEqual(@as(f32, 0.55), model.notes[0].evolution);
+    try testing.expectEqual(@as(f32, 1200), model.size.?.width);
+    try testing.expectEqual(@as(f32, 900), model.size.?.height);
+    try testing.expectEqual(@as(usize, 1), model.notes.len);
+    try testing.expectEqualStrings("Critical decision point", model.notes[0].text);
+    try testing.expectEqual(@as(f32, 0.65), model.notes[0].visibility);
+    try testing.expectEqual(@as(f32, 0.55), model.notes[0].evolution);
     const box = model.annotations_box.?;
-    try std.testing.expectEqual(@as(f32, 0.10), box.visibility);
-    try std.testing.expectEqual(@as(f32, 0.90), box.evolution);
-    try std.testing.expectEqual(@as(usize, 2), model.annotations.len);
-    try std.testing.expectEqual(@as(u32, 1), model.annotations[0].number);
-    try std.testing.expectEqualStrings("Critical component", model.annotations[0].text);
-    try std.testing.expectEqual(@as(f32, 0.60), model.annotations[0].point.visibility);
-    try std.testing.expectEqual(@as(f32, 0.65), model.annotations[0].point.evolution);
-    try std.testing.expectEqual(@as(usize, 1), model.accelerators.len);
-    try std.testing.expectEqualStrings("Cloud Native", model.accelerators[0].name);
-    try std.testing.expectEqual(@as(f32, 0.20), model.accelerators[0].visibility);
-    try std.testing.expectEqual(@as(f32, 0.85), model.accelerators[0].evolution);
-    try std.testing.expectEqual(@as(usize, 1), model.deaccelerators.len);
-    try std.testing.expectEqualStrings("Legacy Data", model.deaccelerators[0].name);
+    try testing.expectEqual(@as(f32, 0.10), box.visibility);
+    try testing.expectEqual(@as(f32, 0.90), box.evolution);
+    try testing.expectEqual(@as(usize, 2), model.annotations.len);
+    try testing.expectEqual(@as(u32, 1), model.annotations[0].number);
+    try testing.expectEqualStrings("Critical component", model.annotations[0].text);
+    try testing.expectEqual(@as(f32, 0.60), model.annotations[0].point.visibility);
+    try testing.expectEqual(@as(f32, 0.65), model.annotations[0].point.evolution);
+    try testing.expectEqual(@as(usize, 1), model.accelerators.len);
+    try testing.expectEqualStrings("Cloud Native", model.accelerators[0].name);
+    try testing.expectEqual(@as(f32, 0.20), model.accelerators[0].visibility);
+    try testing.expectEqual(@as(f32, 0.85), model.accelerators[0].evolution);
+    try testing.expectEqual(@as(usize, 1), model.deaccelerators.len);
+    try testing.expectEqualStrings("Legacy Data", model.deaccelerators[0].name);
 }
 
 test "wardley parse accessible fields and empty map" {
@@ -2660,43 +2701,43 @@ test "wardley parse accessible fields and empty map" {
     defer state.deinit();
     const arena = state.allocator();
     const model = try parse(arena, "wardley-beta\naccTitle: Accessible\naccDescr: Described\n");
-    try std.testing.expectEqualStrings("Accessible", model.acc_title.?);
-    try std.testing.expectEqualStrings("Described", model.acc_descr.?);
-    try std.testing.expectEqual(@as(usize, 0), model.nodes.len);
+    try testing.expectEqualStrings("Accessible", model.acc_title.?);
+    try testing.expectEqualStrings("Described", model.acc_descr.?);
+    try testing.expectEqual(@as(usize, 0), model.nodes.len);
     const sc = try layout(arena, model, .{});
-    try std.testing.expectEqualStrings("Accessible", sc.title.?);
-    try std.testing.expectEqualStrings("Described", sc.desc.?);
+    try testing.expectEqualStrings("Accessible", sc.title.?);
+    try testing.expectEqualStrings("Described", sc.desc.?);
     try checkSceneGeometry(sc, .{});
     const block = try parse(arena, "wardley-beta\naccDescr {\n  line one\n  line two\n}\n");
-    try std.testing.expectEqualStrings("line one\nline two", block.acc_descr.?);
+    try testing.expectEqualStrings("line one\nline two", block.acc_descr.?);
 }
 
 test "wardley parse rejects malformed input" {
     var state = testArena();
     defer state.deinit();
     const arena = state.allocator();
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, ""));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "flowchart LR\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "wardley-beta\ncomponent\n"));
-    try std.testing.expectError(
+    try testing.expectError(error.InvalidSyntax, parse(arena, ""));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "flowchart LR\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "wardley-beta\ncomponent\n"));
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "wardley-beta\ncomponent A [0.5]\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.InvalidCoordinate,
         parse(arena, "wardley-beta\ncomponent A [150.5, 0.5]\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "wardley-beta\nnote text [0.1, 0.2]\n"),
     );
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "wardley-beta\nA B\n"));
-    try std.testing.expectError(error.InvalidSize, parse(arena, "wardley-beta\nsize [0, 600]\n"));
-    try std.testing.expectError(
+    try testing.expectError(error.InvalidSyntax, parse(arena, "wardley-beta\nA B\n"));
+    try testing.expectError(error.InvalidSize, parse(arena, "wardley-beta\nsize [0, 600]\n"));
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "wardley-beta\npipeline P {\n component A [0.5]\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "wardley-beta\ncomponent A [0.5, 0.5] (bogus)\n"),
     );
@@ -2705,14 +2746,14 @@ test "wardley parse rejects malformed input" {
     for (1..33) |index| {
         try many.print(arena, " -> S{d}", .{index});
     }
-    try std.testing.expectError(error.TooManyStages, parse(arena, many.items));
+    try testing.expectError(error.TooManyStages, parse(arena, many.items));
 }
 
 test "wardley parse unknown pipeline parent" {
     var state = testArena();
     defer state.deinit();
     const arena = state.allocator();
-    try std.testing.expectError(
+    try testing.expectError(
         error.UnknownPipelineParent,
         parse(arena, "wardley-beta\npipeline Missing {\n  component A [0.5]\n}\n"),
     );
@@ -2731,10 +2772,10 @@ test "wardley render produces deterministic valid SVG with labels" {
         "note \"Standardising power allows Kettles to evolve faster\" [0.30, 0.49]\n";
     var buffer: [64 * 1024]u8 = undefined;
     const first = try renderSvg(arena, source, .{}, &buffer);
-    try std.testing.expectStringStartsWith(first, "<svg ");
-    try std.testing.expectStringEndsWith(first, "</g></svg>");
-    try std.testing.expect(mem.find(u8, first, "NaN") == null);
-    try std.testing.expect(mem.find(u8, first, "inf") == null);
+    try testing.expectStringStartsWith(first, "<svg ");
+    try testing.expectStringEndsWith(first, "</g></svg>");
+    try testing.expect(mem.find(u8, first, "NaN") == null);
+    try testing.expect(mem.find(u8, first, "inf") == null);
     for ([_][]const u8{
         "Tea Shop Value Chain",
         "Business",
@@ -2747,11 +2788,11 @@ test "wardley render produces deterministic valid SVG with labels" {
         "Evolution",
         "Visibility",
     }) |needle| {
-        try std.testing.expect(mem.find(u8, first, needle) != null);
+        try testing.expect(mem.find(u8, first, needle) != null);
     }
     var again_buffer: [64 * 1024]u8 = undefined;
     const second = try renderSvg(arena, source, .{}, &again_buffer);
-    try std.testing.expectEqualStrings(first, second);
+    try testing.expectEqualStrings(first, second);
     const sc = try renderScene(arena, source, .{});
     try checkSceneGeometry(sc, .{});
 }
@@ -2771,8 +2812,8 @@ test "wardley layout maps evolution right and visibility up" {
     }
     const low = low_pos.?;
     const high = high_pos.?;
-    try std.testing.expect(high.x > low.x);
-    try std.testing.expect(high.y < low.y);
+    try testing.expect(high.x > low.x);
+    try testing.expect(high.y < low.y);
     try checkSceneGeometry(sc, .{});
 }
 
@@ -2793,10 +2834,10 @@ test "wardley layout link flow arrowheads and styles" {
         if (paint.stroke != null and paint.dash.len > 0) dashed_paths += 1;
     }
     // dependency 1, forward 1, backward 1, bidirectional 2, dashed dependency 1.
-    try std.testing.expectEqual(@as(usize, 6), arrowheads);
-    try std.testing.expect(dashed_paths >= 1);
+    try testing.expectEqual(@as(usize, 6), arrowheads);
+    try testing.expect(dashed_paths >= 1);
     const text = try sceneText(arena, sc);
-    try std.testing.expect(mem.find(u8, text, "dashed label") != null);
+    try testing.expect(mem.find(u8, text, "dashed label") != null);
     try checkSceneGeometry(sc, .{});
 }
 
@@ -2815,10 +2856,12 @@ test "wardley layout custom size, title, theme, and annotations" {
         "annotation 1,[0.78, 0.82] \"User touchpoints\"\n" ++
         "annotation 2,[0.70, 0.60] \"Integration layer\"\n" ++
         "note \"Migrate to cloud-native database\" [0.60, 0.50]\n";
-    const opts: Options = .{ .theme = .{ .primary_color = .{ .r = 0xDD, .g = 0xEE, .b = 0xFF } } };
+    const opts: Options = .{
+        .theme = .{ .primary_color = .{ .r = 0xDD, .g = 0xEE, .b = 0xFF, .a = 1.0 } },
+    };
     const sc = try renderScene(arena, source, opts);
-    try std.testing.expect(sc.view_box.w >= 1100);
-    try std.testing.expect(sc.view_box.h >= 800);
+    try testing.expect(sc.view_box.w >= 1100);
+    try testing.expect(sc.view_box.h >= 800);
     try checkSceneGeometry(sc, opts);
     const text = try sceneText(arena, sc);
     for ([_][]const u8{
@@ -2835,7 +2878,7 @@ test "wardley layout custom size, title, theme, and annotations" {
         "Evolution",
     }) |needle| {
         if (mem.find(u8, text, needle) == null) {
-            std.debug.print("missing {s} in:\n{s}\n", .{ needle, text });
+            print("missing {s} in:\n{s}\n", .{ needle, text });
             return error.TestUnexpectedResult;
         }
     }
@@ -2846,7 +2889,7 @@ test "wardley layout custom size, title, theme, and annotations" {
             if (fill.r == 0xDD and fill.g == 0xEE and fill.b == 0xFF) found_custom_fill = true;
         }
     }
-    try std.testing.expect(found_custom_fill);
+    try testing.expect(found_custom_fill);
 }
 
 test "wardley layout pipeline draws bar and keeps component labels" {
@@ -2870,14 +2913,14 @@ test "wardley layout pipeline draws bar and keeps component labels" {
         "Genesis",
         "Commodity",
     }) |needle| {
-        try std.testing.expect(mem.find(u8, text, needle) != null);
+        try testing.expect(mem.find(u8, text, needle) != null);
     }
     var pipeline_rects: usize = 0;
     for (sc.items) |item| {
         if (item != .rect) continue;
         if (item.rect.paint.dash.len > 0) pipeline_rects += 1;
     }
-    try std.testing.expectEqual(@as(usize, 1), pipeline_rects);
+    try testing.expectEqual(@as(usize, 1), pipeline_rects);
 }
 
 const docs_expected_labels = [_][]const []const u8{
@@ -2925,15 +2968,15 @@ test "wardley docs corpus renders all 19 examples with finite geometry and deter
     var state = testArena();
     defer state.deinit();
     const arena = state.allocator();
-    const data = try std.Io.Dir.cwd().readFileAlloc(
-        std.testing.io,
+    const data = try Io.Dir.cwd().readFileAlloc(
+        testing.io,
         "corpus/mermaid-12.1.0/docs/wardley-docs.json",
         arena,
         .limited(1 << 20),
     );
     const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, data, .{});
     const items = parsed.array.items;
-    try std.testing.expectEqual(@as(usize, 19), items.len);
+    try testing.expectEqual(@as(usize, 19), items.len);
     for (items, 0..) |item, index| {
         const source = stripFrontmatter(item.string);
         const model = try parse(arena, source);
@@ -2942,13 +2985,13 @@ test "wardley docs corpus renders all 19 examples with finite geometry and deter
         const text = try sceneText(arena, sc);
         for (docs_expected_labels[index]) |needle| {
             if (mem.find(u8, text, needle) == null) {
-                std.debug.print("example {d}: missing '{s}' in:\n{s}\n", .{ index, needle, text });
+                print("example {d}: missing '{s}' in:\n{s}\n", .{ index, needle, text });
                 return error.TestUnexpectedResult;
             }
         }
         for (model.nodes) |node| {
             if (mem.find(u8, text, node.label) == null) {
-                std.debug.print(
+                print(
                     "example {d}: missing node label '{s}' in:\n{s}\n",
                     .{ index, node.label, text },
                 );
@@ -2957,7 +3000,7 @@ test "wardley docs corpus renders all 19 examples with finite geometry and deter
         }
         for (model.notes) |note| {
             if (mem.find(u8, text, note.text) == null) {
-                std.debug.print(
+                print(
                     "example {d}: missing note '{s}' in:\n{s}\n",
                     .{ index, note.text, text },
                 );
@@ -2966,7 +3009,7 @@ test "wardley docs corpus renders all 19 examples with finite geometry and deter
         }
         for (model.annotations) |annotation| {
             if (mem.find(u8, text, annotation.text) == null) {
-                std.debug.print(
+                print(
                     "example {d}: missing annotation '{s}'\n",
                     .{ index, annotation.text },
                 );
@@ -2974,26 +3017,26 @@ test "wardley docs corpus renders all 19 examples with finite geometry and deter
             }
         }
         for (model.accelerators) |force| {
-            try std.testing.expect(mem.find(u8, text, force.name) != null);
+            try testing.expect(mem.find(u8, text, force.name) != null);
         }
         for (model.deaccelerators) |force| {
-            try std.testing.expect(mem.find(u8, text, force.name) != null);
+            try testing.expect(mem.find(u8, text, force.name) != null);
         }
         for (model.stages) |stage| {
-            try std.testing.expect(mem.find(u8, text, stage.name) != null);
+            try testing.expect(mem.find(u8, text, stage.name) != null);
         }
         if (model.title) |title| {
-            try std.testing.expect(mem.find(u8, text, title) != null);
+            try testing.expect(mem.find(u8, text, title) != null);
         }
         var buffer: [128 * 1024]u8 = undefined;
         const svg = try renderSvg(arena, source, .{}, &buffer);
-        try std.testing.expectStringStartsWith(svg, "<svg ");
-        try std.testing.expectStringEndsWith(svg, "</g></svg>");
-        try std.testing.expect(mem.find(u8, svg, "NaN") == null);
-        try std.testing.expect(mem.find(u8, svg, "inf") == null);
+        try testing.expectStringStartsWith(svg, "<svg ");
+        try testing.expectStringEndsWith(svg, "</g></svg>");
+        try testing.expect(mem.find(u8, svg, "NaN") == null);
+        try testing.expect(mem.find(u8, svg, "inf") == null);
         var again_buffer: [128 * 1024]u8 = undefined;
         const again = try renderSvg(arena, source, .{}, &again_buffer);
-        try std.testing.expectEqualStrings(svg, again);
+        try testing.expectEqualStrings(svg, again);
     }
 }
 
@@ -3001,8 +3044,8 @@ test "wardley docs example features parse as expected" {
     var state = testArena();
     defer state.deinit();
     const arena = state.allocator();
-    const data = try std.Io.Dir.cwd().readFileAlloc(
-        std.testing.io,
+    const data = try Io.Dir.cwd().readFileAlloc(
+        testing.io,
         "corpus/mermaid-12.1.0/docs/wardley-docs.json",
         arena,
         .limited(1 << 20),
@@ -3010,32 +3053,32 @@ test "wardley docs example features parse as expected" {
     const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, data, .{});
     const items = parsed.array.items;
     const tea = try parse(arena, items[0].string);
-    try std.testing.expectEqual(@as(usize, 6), tea.nodes.len);
-    try std.testing.expectEqual(@as(usize, 5), tea.links.len);
-    try std.testing.expectEqual(@as(usize, 2), tea.evolves.len);
-    try std.testing.expectEqual(@as(usize, 1), tea.notes.len);
+    try testing.expectEqual(@as(usize, 6), tea.nodes.len);
+    try testing.expectEqual(@as(usize, 5), tea.links.len);
+    try testing.expectEqual(@as(usize, 2), tea.evolves.len);
+    try testing.expectEqual(@as(usize, 1), tea.notes.len);
     const link_types = try parse(arena, items[8].string);
-    try std.testing.expectEqual(@as(usize, 5), link_types.links.len);
-    try std.testing.expectEqual(LinkFlow.forward, link_types.links[1].flow);
-    try std.testing.expectEqual(LinkFlow.bidirectional, link_types.links[3].flow);
-    try std.testing.expectEqualStrings("backup", link_types.links[4].label.?);
+    try testing.expectEqual(@as(usize, 5), link_types.links.len);
+    try testing.expectEqual(LinkFlow.forward, link_types.links[1].flow);
+    try testing.expectEqual(LinkFlow.bidirectional, link_types.links[3].flow);
+    try testing.expectEqualStrings("backup", link_types.links[4].label.?);
     const pipeline = try parse(arena, items[10].string);
-    try std.testing.expectEqual(@as(usize, 1), pipeline.pipelines.len);
-    try std.testing.expectEqual(@as(usize, 4), pipeline.pipelines[0].component_ids.len);
+    try testing.expectEqual(@as(usize, 1), pipeline.pipelines.len);
+    try testing.expectEqual(@as(usize, 4), pipeline.pipelines[0].component_ids.len);
     const stages = try parse(arena, items[13].string);
-    try std.testing.expectEqual(@as(f32, 0.2), stages.stages[0].boundary.?);
-    try std.testing.expectEqual(@as(f32, 1.0), stages.stages[3].boundary.?);
+    try testing.expectEqual(@as(f32, 0.2), stages.stages[0].boundary.?);
+    try testing.expectEqual(@as(f32, 1.0), stages.stages[3].boundary.?);
     const annotations = try parse(arena, items[15].string);
-    try std.testing.expectEqual(@as(usize, 3), annotations.annotations.len);
-    try std.testing.expect(annotations.annotations_box != null);
+    try testing.expectEqual(@as(usize, 3), annotations.annotations.len);
+    try testing.expect(annotations.annotations_box != null);
     const forces = try parse(arena, items[16].string);
-    try std.testing.expectEqual(@as(usize, 1), forces.accelerators.len);
-    try std.testing.expectEqual(@as(usize, 1), forces.deaccelerators.len);
+    try testing.expectEqual(@as(usize, 1), forces.accelerators.len);
+    try testing.expectEqual(@as(usize, 1), forces.deaccelerators.len);
     const full = try parse(arena, items[18].string);
-    try std.testing.expectEqual(@as(usize, 3), full.annotations.len);
-    try std.testing.expectEqual(@as(usize, 2), full.notes.len);
-    try std.testing.expectEqual(@as(usize, 2), full.evolves.len);
-    try std.testing.expect(full.nodes.len >= 7);
+    try testing.expectEqual(@as(usize, 3), full.annotations.len);
+    try testing.expectEqual(@as(usize, 2), full.notes.len);
+    try testing.expectEqual(@as(usize, 2), full.evolves.len);
+    try testing.expect(full.nodes.len >= 7);
 }
 
 test "wardley generated hundred component map renders" {
@@ -3062,12 +3105,12 @@ test "wardley generated hundred component map renders" {
     for (0..100) |index| {
         var name_buffer: [16]u8 = undefined;
         const name = try mem.print(&name_buffer, "Node{d:0>2}", .{index});
-        try std.testing.expect(mem.find(u8, text, name) != null);
+        try testing.expect(mem.find(u8, text, name) != null);
     }
     var again_buffer: [256 * 1024]u8 = undefined;
     const svg = try renderSvg(arena, source.items, .{}, &again_buffer);
-    try std.testing.expect(svg.len > 1000);
-    try std.testing.expect(mem.find(u8, svg, "NaN") == null);
+    try testing.expect(svg.len > 1000);
+    try testing.expect(mem.find(u8, svg, "NaN") == null);
 }
 
 fn stripFrontmatter(source: []const u8) []const u8 {
@@ -3092,11 +3135,11 @@ test "wardley layout separates overlapping nodes and skips broken links" {
         if (mem.eql(u8, item.text.text, "A")) pos_a = item.text.pos;
         if (mem.eql(u8, item.text.text, "B")) pos_b = item.text.pos;
     }
-    try std.testing.expect(pos_a != null);
-    try std.testing.expect(pos_b != null);
+    try testing.expect(pos_a != null);
+    try testing.expect(pos_b != null);
     const a = pos_a.?;
     const b = pos_b.?;
-    try std.testing.expect(@abs(a.x - b.x) > 1.0 or @abs(a.y - b.y) > 1.0);
+    try testing.expect(@abs(a.x - b.x) > 1.0 or @abs(a.y - b.y) > 1.0);
 }
 
 test "wardley layout annotation legend without a box and empty map render" {
@@ -3108,16 +3151,16 @@ test "wardley layout annotation legend without a box and empty map render" {
     const sc = try renderScene(arena, source, .{});
     try checkSceneGeometry(sc, .{});
     const text = try sceneText(arena, sc);
-    try std.testing.expect(mem.find(u8, text, "1. First") != null);
-    try std.testing.expect(mem.find(u8, text, "2. Second") != null);
-    try std.testing.expect(mem.find(u8, text, "1. First").? < mem.find(u8, text, "2. Second").?);
+    try testing.expect(mem.find(u8, text, "1. First") != null);
+    try testing.expect(mem.find(u8, text, "2. Second") != null);
+    try testing.expect(mem.find(u8, text, "1. First").? < mem.find(u8, text, "2. Second").?);
 
     const empty = try renderScene(arena, "wardley-beta\n", .{});
     try checkSceneGeometry(empty, .{});
-    try std.testing.expectEqual(@as(f32, 900), empty.view_box.w);
-    try std.testing.expectEqual(@as(f32, 600), empty.view_box.h);
+    try testing.expectEqual(@as(f32, 900), empty.view_box.w);
+    try testing.expectEqual(@as(f32, 600), empty.view_box.h);
     const header_title = try parse(arena, "wardley-beta title Inline\n");
-    try std.testing.expectEqualStrings("Inline", header_title.title.?);
+    try testing.expectEqualStrings("Inline", header_title.title.?);
 }
 
 test "wardley parse link ports after endpoints and paired flows" {
@@ -3127,15 +3170,15 @@ test "wardley parse link ports after endpoints and paired flows" {
     const source = "wardley-beta\nA +> B +<; both\nA +< -> B +>\n" ++
         "A +'x'<> B\nA --> B\nA -.-> B; dashed\n";
     const model = try parse(arena, source);
-    try std.testing.expectEqual(@as(usize, 5), model.links.len);
-    try std.testing.expectEqual(LinkFlow.forward, model.links[0].flow);
-    try std.testing.expectEqualStrings("both", model.links[0].label.?);
-    try std.testing.expectEqual(LinkFlow.backward, model.links[1].flow);
-    try std.testing.expectEqual(LinkFlow.bidirectional, model.links[2].flow);
-    try std.testing.expectEqualStrings("x", model.links[2].label.?);
-    try std.testing.expect(!model.links[3].dashed);
-    try std.testing.expect(model.links[4].dashed);
-    try std.testing.expectEqualStrings("dashed", model.links[4].label.?);
+    try testing.expectEqual(@as(usize, 5), model.links.len);
+    try testing.expectEqual(LinkFlow.forward, model.links[0].flow);
+    try testing.expectEqualStrings("both", model.links[0].label.?);
+    try testing.expectEqual(LinkFlow.backward, model.links[1].flow);
+    try testing.expectEqual(LinkFlow.bidirectional, model.links[2].flow);
+    try testing.expectEqualStrings("x", model.links[2].label.?);
+    try testing.expect(!model.links[3].dashed);
+    try testing.expect(model.links[4].dashed);
+    try testing.expectEqualStrings("dashed", model.links[4].label.?);
 }
 
 test "wardley respects the edge limit option" {
@@ -3145,5 +3188,5 @@ test "wardley respects the edge limit option" {
     const source = "wardley-beta\ncomponent A [0.2, 0.2]\ncomponent B [0.8, 0.8]\n" ++
         "A -> B\nB -> A\n";
     const opts: Options = .{ .limits = .{ .max_edges = 1 } };
-    try std.testing.expectError(error.TooManyEdges, renderScene(arena, source, opts));
+    try testing.expectError(error.TooManyEdges, renderScene(arena, source, opts));
 }

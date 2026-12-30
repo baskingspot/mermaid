@@ -16,15 +16,24 @@ pub const Style = metrics_mod.Style;
 pub const TextMeasurer = metrics_mod.TextMeasurer;
 
 pub const PreparedText = struct {
-    lines: []const []const u8 = &.{},
-    width: f32 = 0,
-    size: f32 = 0,
-    line_height: f32 = 0,
-    height: f32 = 0,
+    lines: []const []const u8,
+    width: f32,
+    size: f32,
+    line_height: f32,
+    height: f32,
+
+    pub const empty: PreparedText = .{
+        .lines = &.{},
+        .width = 0,
+        .size = 0,
+        .line_height = 0,
+        .height = 0,
+    };
 };
 
 /// Size and line-height factor for one text style. `bold` selects the bold
 /// advance table when measuring.
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
 pub const Metrics = struct {
     size: f32,
     line_height_factor: f32,

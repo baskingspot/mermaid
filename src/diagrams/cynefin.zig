@@ -18,9 +18,11 @@
 //! `arena`; keep both alive while the model or a scene built from it is used.
 
 const std = @import("std");
+const Io = std.Io;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
+const testing = std.testing;
 
 const options = @import("../options.zig");
 const Options = options.Options;
@@ -66,18 +68,24 @@ pub const Transition = struct {
 };
 
 pub const Model = struct {
-    title: ?[]const u8 = null,
-    acc_title: ?[]const u8 = null,
-    acc_descr: ?[]const u8 = null,
-    /// Items per domain, indexed by `@intFromEnum(Domain)`.
-    items: [domain_count][]const []const u8 = .{
-        empty_items,
-        empty_items,
-        empty_items,
-        empty_items,
-        empty_items,
-    },
-    transitions: []const Transition = &.{},
+    title: ?[]const u8,
+    acc_title: ?[]const u8,
+    acc_descr: ?[]const u8,
+    /// Items per domain, indexed by `@intFromEnu,
+    transitions: []const Transition,
+    pub const empty: Model = .{
+        .title = null,
+        .acc_title = null,
+        .acc_descr = null,
+        .items = .{
+            empty_items,
+            empty_items,
+            empty_items,
+            empty_items,
+            empty_items,
+        },
+        .transitions = &.{},
+    };
 };
 
 const LineIterator = struct {
@@ -110,7 +118,7 @@ const Parser = struct {
     }
 
     fn run(self: *Parser, text: []const u8) !Model {
-        var model: Model = .{};
+        var model: Model = .empty;
         var lines: LineIterator = .{ .rest = text };
         var header_seen = false;
         while (lines.next()) |raw_line| {
@@ -431,6 +439,7 @@ fn hex(rgb: u24) scene.Color {
         .r = @intCast((rgb >> 16) & 0xFF),
         .g = @intCast((rgb >> 8) & 0xFF),
         .b = @intCast(rgb & 0xFF),
+        .a = 1.0,
     };
 }
 
@@ -1071,14 +1080,14 @@ pub fn renderScene(arena: Allocator, text: []const u8, opts: Options) !scene.Sce
 
 fn renderSvg(arena: Allocator, source: []const u8, opts: Options, buffer: []u8) ![]const u8 {
     const sc = try renderScene(arena, source, opts);
-    var writer: std.Io.Writer = .fixed(buffer);
+    var writer: Io.Writer = .fixed(buffer);
     try svg_mod.write(&sc, &writer);
     return writer.buffered();
 }
 
 fn loadDocs(arena: Allocator) ![]std.json.Value {
-    const docs_json = try std.Io.Dir.cwd().readFileAlloc(
-        std.testing.io,
+    const docs_json = try Io.Dir.cwd().readFileAlloc(
+        testing.io,
         "corpus/mermaid-12.1.0/docs/cynefin-docs.json",
         arena,
         .limited(1 << 20),
@@ -1088,44 +1097,44 @@ fn loadDocs(arena: Allocator) ![]std.json.Value {
 }
 
 test "parse docs examples" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const docs = try loadDocs(arena);
-    try std.testing.expectEqual(@as(usize, 3), docs.len);
+    try testing.expectEqual(@as(usize, 3), docs.len);
 
     const incident = try parse(arena, docs[0].string);
-    try std.testing.expectEqualStrings("Incident Response", incident.title.?);
-    try std.testing.expectEqual(@as(usize, 2), incident.items[0].len);
-    try std.testing.expectEqualStrings("Investigate root cause", incident.items[0][0]);
-    try std.testing.expectEqualStrings("Run chaos experiment", incident.items[0][1]);
-    try std.testing.expectEqual(@as(usize, 2), incident.items[1].len);
-    try std.testing.expectEqual(@as(usize, 2), incident.items[2].len);
-    try std.testing.expectEqual(@as(usize, 1), incident.items[3].len);
-    try std.testing.expectEqualStrings("Page on-call immediately", incident.items[3][0]);
-    try std.testing.expectEqual(@as(usize, 1), incident.items[4].len);
-    try std.testing.expectEqualStrings("Unknown failure mode", incident.items[4][0]);
-    try std.testing.expectEqual(@as(usize, 0), incident.transitions.len);
+    try testing.expectEqualStrings("Incident Response", incident.title.?);
+    try testing.expectEqual(@as(usize, 2), incident.items[0].len);
+    try testing.expectEqualStrings("Investigate root cause", incident.items[0][0]);
+    try testing.expectEqualStrings("Run chaos experiment", incident.items[0][1]);
+    try testing.expectEqual(@as(usize, 2), incident.items[1].len);
+    try testing.expectEqual(@as(usize, 2), incident.items[2].len);
+    try testing.expectEqual(@as(usize, 1), incident.items[3].len);
+    try testing.expectEqualStrings("Page on-call immediately", incident.items[3][0]);
+    try testing.expectEqual(@as(usize, 1), incident.items[4].len);
+    try testing.expectEqualStrings("Unknown failure mode", incident.items[4][0]);
+    try testing.expectEqual(@as(usize, 0), incident.transitions.len);
 
     const strategy = try parse(arena, docs[1].string);
-    try std.testing.expectEqualStrings("Strategy Categorization", strategy.title.?);
-    try std.testing.expectEqual(@as(usize, 4), strategy.transitions.len);
-    try std.testing.expectEqual(Domain.complex, strategy.transitions[0].from);
-    try std.testing.expectEqual(Domain.complicated, strategy.transitions[0].to);
-    try std.testing.expectEqualStrings("Pattern identified", strategy.transitions[0].label.?);
-    try std.testing.expectEqualStrings("Best practice codified", strategy.transitions[1].label.?);
-    try std.testing.expectEqual(Domain.clear, strategy.transitions[2].from);
-    try std.testing.expectEqualStrings("Complacency", strategy.transitions[2].label.?);
-    try std.testing.expectEqualStrings("Stabilized", strategy.transitions[3].label.?);
+    try testing.expectEqualStrings("Strategy Categorization", strategy.title.?);
+    try testing.expectEqual(@as(usize, 4), strategy.transitions.len);
+    try testing.expectEqual(Domain.complex, strategy.transitions[0].from);
+    try testing.expectEqual(Domain.complicated, strategy.transitions[0].to);
+    try testing.expectEqualStrings("Pattern identified", strategy.transitions[0].label.?);
+    try testing.expectEqualStrings("Best practice codified", strategy.transitions[1].label.?);
+    try testing.expectEqual(Domain.clear, strategy.transitions[2].from);
+    try testing.expectEqualStrings("Complacency", strategy.transitions[2].label.?);
+    try testing.expectEqualStrings("Stabilized", strategy.transitions[3].label.?);
 
     const framework = try parse(arena, docs[2].string);
-    try std.testing.expectEqualStrings("Cynefin Framework", framework.title.?);
-    for (framework.items) |items| try std.testing.expectEqual(@as(usize, 0), items.len);
-    try std.testing.expectEqual(@as(usize, 0), framework.transitions.len);
+    try testing.expectEqualStrings("Cynefin Framework", framework.title.?);
+    for (framework.items) |items| try testing.expectEqual(@as(usize, 0), items.len);
+    try testing.expectEqual(@as(usize, 0), framework.transitions.len);
 }
 
 test "parse spec cases" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
@@ -1134,10 +1143,10 @@ test "parse spec cases" {
         "cynefin-beta\n  complex\n    \"Emergent practice\"\n    \"Probe-sense-respond\"\n" ++
             "  clear\n    \"Best practice\"\n",
     );
-    try std.testing.expectEqual(@as(usize, 2), basic.items[0].len);
-    try std.testing.expectEqualStrings("Emergent practice", basic.items[0][0]);
-    try std.testing.expectEqualStrings("Probe-sense-respond", basic.items[0][1]);
-    try std.testing.expectEqualStrings("Best practice", basic.items[2][0]);
+    try testing.expectEqual(@as(usize, 2), basic.items[0].len);
+    try testing.expectEqualStrings("Emergent practice", basic.items[0][0]);
+    try testing.expectEqualStrings("Probe-sense-respond", basic.items[0][1]);
+    try testing.expectEqualStrings("Best practice", basic.items[2][0]);
 
     const all = try parse(
         arena,
@@ -1145,42 +1154,42 @@ test "parse spec cases" {
             "  clear\n    \"C\"\n  chaotic\n    \"D\"\n  confusion\n    \"E\"\n",
     );
     for (all.items, [_][]const u8{ "A", "B", "C", "D", "E" }) |items, label| {
-        try std.testing.expectEqual(@as(usize, 1), items.len);
-        try std.testing.expectEqualStrings(label, items[0]);
+        try testing.expectEqual(@as(usize, 1), items.len);
+        try testing.expectEqualStrings(label, items[0]);
     }
 
     const empty = try parse(arena, "cynefin-beta\n  complex\n");
-    try std.testing.expectEqual(@as(usize, 0), empty.items[0].len);
+    try testing.expectEqual(@as(usize, 0), empty.items[0].len);
 
     const comments = try parse(
         arena,
         "cynefin-beta\n  %% This is a comment\n  complex\n    \"Item\"\n  %% Another comment\n",
     );
-    try std.testing.expectEqualStrings("Item", comments.items[0][0]);
+    try testing.expectEqualStrings("Item", comments.items[0][0]);
 
     const transitions = try parse(
         arena,
         "cynefin-beta\n  complex\n    \"A\"\n  complicated\n    \"B\"\n" ++
             "  complex --> complicated : \"Pattern found\"\n",
     );
-    try std.testing.expectEqual(@as(usize, 1), transitions.transitions.len);
-    try std.testing.expectEqualStrings("Pattern found", transitions.transitions[0].label.?);
+    try testing.expectEqual(@as(usize, 1), transitions.transitions.len);
+    try testing.expectEqualStrings("Pattern found", transitions.transitions[0].label.?);
 
     const unlabeled = try parse(
         arena,
         "cynefin-beta\n  complex\n    \"A\"\n  complicated\n    \"B\"\n" ++
             "  complex --> complicated\n",
     );
-    try std.testing.expect(unlabeled.transitions[0].label == null);
+    try testing.expect(unlabeled.transitions[0].label == null);
 
     const acc = try parse(
         arena,
         "cynefin-beta\n  title My Cynefin Map\n  accTitle: Cynefin Framework Overview\n" ++
             "  accDescr: A diagram showing the five Cynefin domains\n  complex\n    \"Emergent\"\n",
     );
-    try std.testing.expectEqualStrings("My Cynefin Map", acc.title.?);
-    try std.testing.expectEqualStrings("Cynefin Framework Overview", acc.acc_title.?);
-    try std.testing.expectEqualStrings(
+    try testing.expectEqualStrings("My Cynefin Map", acc.title.?);
+    try testing.expectEqualStrings("Cynefin Framework Overview", acc.acc_title.?);
+    try testing.expectEqualStrings(
         "A diagram showing the five Cynefin domains",
         acc.acc_descr.?,
     );
@@ -1192,62 +1201,62 @@ test "parse spec cases" {
             "  complex --> complicated : \"Pattern found\"\n" ++
             "  complicated --> complicated\n",
     );
-    try std.testing.expectEqual(@as(usize, 1), self_loops.transitions.len);
-    try std.testing.expectEqualStrings("Pattern found", self_loops.transitions[0].label.?);
+    try testing.expectEqual(@as(usize, 1), self_loops.transitions.len);
+    try testing.expectEqualStrings("Pattern found", self_loops.transitions[0].label.?);
 
     const only_loops = try parse(
         arena,
         "cynefin-beta\n  complex\n    \"A\"\n  complex --> complex\n",
     );
-    try std.testing.expectEqual(@as(usize, 0), only_loops.transitions.len);
+    try testing.expectEqual(@as(usize, 0), only_loops.transitions.len);
 
     const replaced = try parse(
         arena,
         "cynefin-beta\n  complex\n    \"Old\"\n  clear\n    \"C\"\n  complex\n    \"New\"\n",
     );
-    try std.testing.expectEqual(@as(usize, 1), replaced.items[0].len);
-    try std.testing.expectEqualStrings("New", replaced.items[0][0]);
+    try testing.expectEqual(@as(usize, 1), replaced.items[0].len);
+    try testing.expectEqualStrings("New", replaced.items[0][0]);
 
     const colon_header = try parse(arena, "cynefin-beta:\n  complex\n");
-    try std.testing.expectEqual(@as(usize, 0), colon_header.items[0].len);
+    try testing.expectEqual(@as(usize, 0), colon_header.items[0].len);
 }
 
 test "parse errors" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, ""));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "flowchart LR\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "cynefin-beta\n  unknown\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "cynefin-beta\n  \"orphan\"\n"));
-    try std.testing.expectError(
+    try testing.expectError(error.InvalidSyntax, parse(arena, ""));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "flowchart LR\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "cynefin-beta\n  unknown\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "cynefin-beta\n  \"orphan\"\n"));
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "cynefin-beta\n  complex\n    bare\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.InvalidDomain,
         parse(arena, "cynefin-beta\n  complex --> bogus : \"x\"\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "cynefin-beta\n  complex --> complicated : unquoted\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "cynefin-beta: x\n  complex\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "cynefin-beta\n  complex extra\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "cynefin-beta\n  accDescr {\n  open\n"),
     );
 }
 
 test "render docs examples" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const docs = try loadDocs(arena);
@@ -1256,49 +1265,49 @@ test "render docs examples" {
     for (docs, 0..) |doc, index| {
         const rendered = try renderSvg(arena, doc.string, .{}, &buffer);
         const again = try renderSvg(arena, doc.string, .{}, &again_buffer);
-        try std.testing.expectEqualStrings(rendered, again);
+        try testing.expectEqualStrings(rendered, again);
         const sc = try renderScene(arena, doc.string, .{});
-        try std.testing.expect(sc.view_box.isFinite());
-        try std.testing.expect(sc.view_box.w > 0);
-        try std.testing.expect(sc.view_box.h > 0);
-        try std.testing.expectStringStartsWith(rendered, "<svg ");
-        try std.testing.expect(mem.find(u8, rendered, "NaN") == null);
-        try std.testing.expect(mem.find(u8, rendered, "-0\"") == null);
-        try std.testing.expect(mem.find(u8, rendered, ">Complex</text>") != null);
-        try std.testing.expect(mem.find(u8, rendered, ">Complicated</text>") != null);
-        try std.testing.expect(mem.find(u8, rendered, ">Clear</text>") != null);
-        try std.testing.expect(mem.find(u8, rendered, ">Chaotic</text>") != null);
-        try std.testing.expect(mem.find(u8, rendered, ">Confusion</text>") != null);
+        try testing.expect(sc.view_box.isFinite());
+        try testing.expect(sc.view_box.w > 0);
+        try testing.expect(sc.view_box.h > 0);
+        try testing.expectStringStartsWith(rendered, "<svg ");
+        try testing.expect(mem.find(u8, rendered, "NaN") == null);
+        try testing.expect(mem.find(u8, rendered, "-0\"") == null);
+        try testing.expect(mem.find(u8, rendered, ">Complex</text>") != null);
+        try testing.expect(mem.find(u8, rendered, ">Complicated</text>") != null);
+        try testing.expect(mem.find(u8, rendered, ">Clear</text>") != null);
+        try testing.expect(mem.find(u8, rendered, ">Chaotic</text>") != null);
+        try testing.expect(mem.find(u8, rendered, ">Confusion</text>") != null);
         switch (index) {
             0 => {
-                try std.testing.expect(
+                try testing.expect(
                     mem.find(u8, rendered, ">Incident Response</text>") != null,
                 );
-                try std.testing.expect(
+                try testing.expect(
                     mem.find(u8, rendered, ">Investigate root cause</text>") != null,
                 );
-                try std.testing.expect(
+                try testing.expect(
                     mem.find(u8, rendered, ">Page on-call immediately</text>") != null,
                 );
-                try std.testing.expect(
+                try testing.expect(
                     mem.find(u8, rendered, ">Unknown failure mode</text>") != null,
                 );
             },
             1 => {
-                try std.testing.expect(
+                try testing.expect(
                     mem.find(u8, rendered, ">Strategy Categorization</text>") != null,
                 );
-                try std.testing.expect(
+                try testing.expect(
                     mem.find(u8, rendered, ">Pattern identified</text>") != null,
                 );
-                try std.testing.expect(
+                try testing.expect(
                     mem.find(u8, rendered, ">Best practice codified</text>") != null,
                 );
-                try std.testing.expect(mem.find(u8, rendered, ">Complacency</text>") != null);
-                try std.testing.expect(mem.find(u8, rendered, ">Stabilized</text>") != null);
+                try testing.expect(mem.find(u8, rendered, ">Complacency</text>") != null);
+                try testing.expect(mem.find(u8, rendered, ">Stabilized</text>") != null);
             },
             else => {
-                try std.testing.expect(
+                try testing.expect(
                     mem.find(u8, rendered, ">Cynefin Framework</text>") != null,
                 );
             },
@@ -1307,7 +1316,7 @@ test "render docs examples" {
 }
 
 test "generated 50-item cynefin renders deterministically" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     var source: std.ArrayList(u8) = .empty;
@@ -1327,17 +1336,17 @@ test "generated 50-item cynefin renders deterministically" {
     var second: [65536]u8 = undefined;
     const a = try renderSvg(arena, source.items, .{}, &first);
     const b = try renderSvg(arena, source.items, .{}, &second);
-    try std.testing.expectEqualStrings(a, b);
-    try std.testing.expect(mem.find(u8, a, ">complex item 9</text>") != null);
-    try std.testing.expect(mem.find(u8, a, ">confusion item 9</text>") != null);
-    try std.testing.expect(mem.find(u8, a, ">Pattern</text>") != null);
+    try testing.expectEqualStrings(a, b);
+    try testing.expect(mem.find(u8, a, ">complex item 9</text>") != null);
+    try testing.expect(mem.find(u8, a, ">confusion item 9</text>") != null);
+    try testing.expect(mem.find(u8, a, ">Pattern</text>") != null);
     const sc = try renderScene(arena, source.items, .{});
-    try std.testing.expect(sc.view_box.isFinite());
-    try std.testing.expect(sc.view_box.w > 500);
+    try testing.expect(sc.view_box.isFinite());
+    try testing.expect(sc.view_box.w > 500);
 }
 
 test "render deterministic and inside view box" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const source =
@@ -1354,42 +1363,42 @@ test "render deterministic and inside view box" {
     var second: [131072]u8 = undefined;
     const a = try renderSvg(arena, source, .{}, &first);
     const b = try renderSvg(arena, source, .{}, &second);
-    try std.testing.expectEqualStrings(a, b);
-    try std.testing.expect(mem.find(u8, a, ">Pattern emerges</text>") != null);
-    try std.testing.expect(mem.find(u8, a, ">Crisis detected</text>") != null);
+    try testing.expectEqualStrings(a, b);
+    try testing.expect(mem.find(u8, a, ">Pattern emerges</text>") != null);
+    try testing.expect(mem.find(u8, a, ">Crisis detected</text>") != null);
 
     const sc = try renderScene(arena, source, .{});
     const box = sc.view_box;
-    try std.testing.expect(box.isFinite());
-    try std.testing.expect(box.w > 0);
-    try std.testing.expect(box.h > 0);
-    try std.testing.expectEqualStrings("Full cynefin", sc.title.?);
+    try testing.expect(box.isFinite());
+    try testing.expect(box.w > 0);
+    try testing.expect(box.h > 0);
+    try testing.expectEqualStrings("Full cynefin", sc.title.?);
     for (sc.items) |item| {
         switch (item) {
             .rect => |rect| {
-                try std.testing.expect(rect.rect.isFinite());
-                try std.testing.expect(rect.rect.x >= box.x);
-                try std.testing.expect(rect.rect.y >= box.y);
-                try std.testing.expect(rect.rect.x + rect.rect.w <= box.x + box.w);
-                try std.testing.expect(rect.rect.y + rect.rect.h <= box.y + box.h);
+                try testing.expect(rect.rect.isFinite());
+                try testing.expect(rect.rect.x >= box.x);
+                try testing.expect(rect.rect.y >= box.y);
+                try testing.expect(rect.rect.x + rect.rect.w <= box.x + box.w);
+                try testing.expect(rect.rect.y + rect.rect.h <= box.y + box.h);
             },
             .text => |t| {
-                try std.testing.expect(t.pos.isFinite());
-                try std.testing.expect(t.pos.x >= box.x);
-                try std.testing.expect(t.pos.x <= box.x + box.w);
-                try std.testing.expect(t.pos.y >= box.y);
-                try std.testing.expect(t.pos.y <= box.y + box.h);
+                try testing.expect(t.pos.isFinite());
+                try testing.expect(t.pos.x >= box.x);
+                try testing.expect(t.pos.x <= box.x + box.w);
+                try testing.expect(t.pos.y >= box.y);
+                try testing.expect(t.pos.y <= box.y + box.h);
             },
             .path => |path| {
                 for (path.ops) |op| {
                     switch (op) {
-                        .move_to => |p| try std.testing.expect(p.isFinite()),
-                        .line_to => |p| try std.testing.expect(p.isFinite()),
+                        .move_to => |p| try testing.expect(p.isFinite()),
+                        .line_to => |p| try testing.expect(p.isFinite()),
                         else => {},
                     }
                 }
             },
-            .ellipse => |ellipse| try std.testing.expect(ellipse.rect.isFinite()),
+            .ellipse => |ellipse| try testing.expect(ellipse.rect.isFinite()),
         }
     }
 }

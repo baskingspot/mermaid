@@ -34,6 +34,8 @@
 
 const std = @import("std");
 const ascii = std.ascii;
+const print = std.debug.print;
+const Io = std.Io;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
@@ -96,20 +98,41 @@ pub const Direction = enum { TB, BT, LR, RL };
 pub const Requirement = struct {
     name: []const u8,
     kind: RequirementType,
-    requirement_id: []const u8 = "",
-    text: []const u8 = "",
-    risk: ?Risk = null,
-    verify_method: ?VerifyMethod = null,
-    classes: []const []const u8 = &.{},
-    styles: []const []const u8 = &.{},
+    requirement_id: []const u8,
+    text: []const u8,
+    risk: ?Risk,
+    verify_method: ?VerifyMethod,
+    classes: []const []const u8,
+    styles: []const []const u8,
+    pub fn init(name: []const u8, kind: RequirementType) Requirement {
+        return .{
+            .name = name,
+            .kind = kind,
+            .requirement_id = "",
+            .text = "",
+            .risk = null,
+            .verify_method = null,
+            .classes = &.{},
+            .styles = &.{},
+        };
+    }
 };
 
 pub const Element = struct {
     name: []const u8,
-    element_type: []const u8 = "",
-    doc_ref: []const u8 = "",
-    classes: []const []const u8 = &.{},
-    styles: []const []const u8 = &.{},
+    element_type: []const u8,
+    doc_ref: []const u8,
+    classes: []const []const u8,
+    styles: []const []const u8,
+    pub fn init(name: []const u8) Element {
+        return .{
+            .name = name,
+            .element_type = "",
+            .doc_ref = "",
+            .classes = &.{},
+            .styles = &.{},
+        };
+    }
 };
 
 pub const Relation = struct {
@@ -124,14 +147,24 @@ pub const ClassDef = struct {
 };
 
 pub const Model = struct {
-    direction: Direction = .TB,
-    requirements: []const Requirement = &.{},
-    elements: []const Element = &.{},
-    relations: []const Relation = &.{},
-    classes: []const ClassDef = &.{},
-    title: ?[]const u8 = null,
-    acc_title: ?[]const u8 = null,
-    acc_descr: ?[]const u8 = null,
+    direction: Direction,
+    requirements: []const Requirement,
+    elements: []const Element,
+    relations: []const Relation,
+    classes: []const ClassDef,
+    title: ?[]const u8,
+    acc_title: ?[]const u8,
+    acc_descr: ?[]const u8,
+    pub const empty: Model = .{
+        .direction = .TB,
+        .requirements = &.{},
+        .elements = &.{},
+        .relations = &.{},
+        .classes = &.{},
+        .title = null,
+        .acc_title = null,
+        .acc_descr = null,
+    };
 };
 
 // ---------------------------------------------------------------------------
@@ -158,7 +191,7 @@ const BlockHeader = struct {
 
 const Parser = struct {
     arena: Allocator,
-    model: Model = .{},
+    model: Model = .empty,
     reqs: std.ArrayList(Requirement) = .empty,
     elems: std.ArrayList(Element) = .empty,
     rels: std.ArrayList(Relation) = .empty,
@@ -715,13 +748,13 @@ fn parseHexColor(value: []const u8) ?scene.Color {
         const r = parseHexDigit(hex[0]) orelse return null;
         const g = parseHexDigit(hex[1]) orelse return null;
         const b = parseHexDigit(hex[2]) orelse return null;
-        return .{ .r = r * 17, .g = g * 17, .b = b * 17 };
+        return .{ .r = r * 17, .g = g * 17, .b = b * 17, .a = 1.0 };
     }
     if (hex.len == 6 or hex.len == 8) {
         const r = std.fmt.parseInt(u8, hex[0..2], 16) catch return null;
         const g = std.fmt.parseInt(u8, hex[2..4], 16) catch return null;
         const b = std.fmt.parseInt(u8, hex[4..6], 16) catch return null;
-        return .{ .r = r, .g = g, .b = b };
+        return .{ .r = r, .g = g, .b = b, .a = 1.0 };
     }
     return null;
 }
@@ -736,7 +769,7 @@ fn parseHexDigit(c: u8) ?u8 {
 }
 
 fn rgbColor(r: u8, g: u8, b: u8) scene.Color {
-    return .{ .r = r, .g = g, .b = b };
+    return .{ .r = r, .g = g, .b = b, .a = 1.0 };
 }
 
 fn parseNamedColor(value: []const u8) ?scene.Color {
@@ -808,10 +841,10 @@ const NodeView = struct {
     w: f32 = 0.0,
     header_h: f32 = 0.0,
     style: ResolvedStyle = .{},
-    fill: scene.Color = .{ .r = 0xEC, .g = 0xEC, .b = 0xFF },
-    stroke: scene.Color = .{ .r = 0x93, .g = 0x70, .b = 0xDB },
+    fill: scene.Color = .{ .r = 0xEC, .g = 0xEC, .b = 0xFF, .a = 1.0 },
+    stroke: scene.Color = .{ .r = 0x93, .g = 0x70, .b = 0xDB, .a = 1.0 },
     stroke_width: f32 = 1.0,
-    text_color: scene.Color = .{ .r = 0x33, .g = 0x33, .b = 0x33 },
+    text_color: scene.Color = .{ .r = 0x33, .g = 0x33, .b = 0x33, .a = 1.0 },
 };
 
 const DrawnEdge = struct {
@@ -831,7 +864,7 @@ const EdgeView = struct {
     reach: f32 = 0.0,
     spread: f32 = 0.0,
     from_place: graph.NodePlacement = .{ .x = 0, .y = 0, .w = 0, .h = 0 },
-    stroke: scene.Color = .{ .r = 0x33, .g = 0x33, .b = 0x33 },
+    stroke: scene.Color = .{ .r = 0x33, .g = 0x33, .b = 0x33, .a = 1.0 },
     stroke_width: f32 = 1.0,
     dash: []const f32 = &.{},
 };
@@ -1465,7 +1498,7 @@ fn stripFrontmatter(source: []const u8) []const u8 {
 
 fn renderSvg(arena: Allocator, source: []const u8, opts: Options) ![]const u8 {
     const sc = try renderScene(arena, source, opts);
-    var out: std.Io.Writer.Allocating = .init(arena);
+    var out: Io.Writer.Allocating = .init(arena);
     try svg_mod.write(&sc, &out.writer);
     return out.written();
 }
@@ -1532,7 +1565,7 @@ fn expectCleanSvg(bytes: []const u8) !void {
 }
 
 fn readDocs(arena: Allocator) ![]const std.json.Value {
-    const bytes = try std.Io.Dir.cwd().readFileAlloc(
+    const bytes = try Io.Dir.cwd().readFileAlloc(
         testing.io,
         "corpus/mermaid-12.1.0/docs/requirement-docs.json",
         arena,
@@ -1572,7 +1605,7 @@ test "requirement: all 9 docs examples parse and render deterministically" {
     for (items, 0..) |item, index| {
         const source = stripFrontmatter(item.string);
         const first = renderSvg(arena, source, .{}) catch |err| {
-            std.debug.print("requirement docs[{d}] render failed: {s}\n", .{
+            print("requirement docs[{d}] render failed: {s}\n", .{
                 index, @errorName(err),
             });
             return err;

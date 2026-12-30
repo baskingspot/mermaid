@@ -4,6 +4,7 @@
 //! repository root; a missing file prints the path and fails the row.
 
 const std = @import("std");
+const print = std.debug.print;
 const Io = std.Io;
 const mem = std.mem;
 const Allocator = mem.Allocator;
@@ -20,7 +21,7 @@ const fixture_limit: usize = 4 << 20;
 
 pub fn readFile(b: *testingx.B, arena: Allocator, path: []const u8) ![]const u8 {
     return Io.Dir.cwd().readFileAlloc(b.io, path, arena, .limited(fixture_limit)) catch |err| {
-        std.debug.print("bench: cannot read fixture {s}: {s}\n", .{ path, @errorName(err) });
+        print("bench: cannot read fixture {s}: {s}\n", .{ path, @errorName(err) });
         return err;
     };
 }
@@ -39,13 +40,13 @@ pub fn loadDocs(b: *testingx.B, arena: Allocator, name: []const u8) ![]const []c
     const path = try mem.print(&path_buf, "corpus/mermaid-12.1.0/docs/{s}-docs.json", .{name});
     const bytes = try readFile(b, arena, path);
     const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena, bytes, .{}) catch |err| {
-        std.debug.print("bench: invalid docs JSON {s}: {s}\n", .{ path, @errorName(err) });
+        print("bench: invalid docs JSON {s}: {s}\n", .{ path, @errorName(err) });
         return err;
     };
     const array = switch (parsed) {
         .array => |a| a,
         else => {
-            std.debug.print("bench: docs JSON {s} is not an array\n", .{path});
+            print("bench: docs JSON {s} is not an array\n", .{path});
             return error.InvalidFixture;
         },
     };
@@ -54,7 +55,7 @@ pub fn loadDocs(b: *testingx.B, arena: Allocator, name: []const u8) ![]const []c
         examples[i] = switch (value) {
             .string => |s| s,
             else => {
-                std.debug.print("bench: docs JSON {s} entry {d} is not a string\n", .{ path, i });
+                print("bench: docs JSON {s} entry {d} is not a string\n", .{ path, i });
                 return error.InvalidFixture;
             },
         };
@@ -82,7 +83,7 @@ pub fn probeRenderable(
     const result = mermaid.renderTo(arena, &writer, source, .{});
     result catch |err| {
         if (isUnsupported(err)) return false;
-        std.debug.print(
+        print(
             "bench: {s}: render failed during setup: {s}\n",
             .{ label, @errorName(err) },
         );

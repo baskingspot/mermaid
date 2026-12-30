@@ -16,9 +16,13 @@
 //! item, path, and scratch arrays in `arena`.
 
 const std = @import("std");
+const assert = std.debug.assert;
+const print = std.debug.print;
+const Io = std.Io;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
+const testing = std.testing;
 
 const options = @import("../options.zig");
 const Options = options.Options;
@@ -77,20 +81,35 @@ pub const Curve = struct {
 pub const Graticule = enum { circle, polygon };
 
 pub const ChartOptions = struct {
-    show_legend: bool = true,
-    ticks: f64 = 5,
-    max: ?f64 = null,
-    min: f64 = 0,
-    graticule: Graticule = .circle,
+    show_legend: bool,
+    ticks: f64,
+    max: ?f64,
+    min: f64,
+    graticule: Graticule,
+    pub const empty: ChartOptions = .{
+        .show_legend = true,
+        .ticks = 5,
+        .max = null,
+        .min = 0,
+        .graticule = .circle,
+    };
 };
 
 pub const Model = struct {
-    title: ?[]const u8 = null,
-    acc_title: ?[]const u8 = null,
-    acc_descr: ?[]const u8 = null,
-    axes: []const Axis = &.{},
-    curves: []const Curve = &.{},
-    options: ChartOptions = .{},
+    title: ?[]const u8,
+    acc_title: ?[]const u8,
+    acc_descr: ?[]const u8,
+    axes: []const Axis,
+    curves: []const Curve,
+    options: ChartOptions,
+    pub const empty: Model = .{
+        .title = null,
+        .acc_title = null,
+        .acc_descr = null,
+        .axes = &.{},
+        .curves = &.{},
+        .options = ChartOptions.empty,
+    };
 };
 
 const LineIterator = struct {
@@ -125,7 +144,7 @@ const Parser = struct {
     lines: LineIterator,
     axes: std.ArrayList(Axis) = .empty,
     raw_curves: std.ArrayList(RawCurve) = .empty,
-    model: Model = .{},
+    model: Model = .empty,
 
     fn parseHeader(self: *Parser, line: []const u8) !void {
         const keyword = "radar-beta";
@@ -661,6 +680,7 @@ fn hex(rgb: u24) scene.Color {
         .r = @intCast((rgb >> 16) & 0xFF),
         .g = @intCast((rgb >> 8) & 0xFF),
         .b = @intCast(rgb & 0xFF),
+        .a = 1.0,
     };
 }
 
@@ -751,7 +771,7 @@ pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
         frame.ox,
         frame.oy,
     );
-    std.debug.assert(shape_state.next_op == ops.len);
+    assert(shape_state.next_op == ops.len);
     var item_index = emitAxisLabels(
         items,
         shape_state.next_item,
@@ -783,7 +803,7 @@ pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
         } };
         item_index += 1;
     }
-    std.debug.assert(item_index == items.len);
+    assert(item_index == items.len);
     return .{
         .view_box = .{ .x = 0, .y = 0, .w = frame.width, .h = frame.height },
         .items = items,
@@ -1100,7 +1120,7 @@ fn emitCurves(
         op_index += op_len;
         emitted += 1;
     }
-    std.debug.assert(emitted == plotted);
+    assert(emitted == plotted);
     for (model.curves, 0..) |curve, ci| {
         if (axis_count == 0 or curve.values.len != axis_count) continue;
         const color = palette[ci % palette.len];
@@ -1141,7 +1161,7 @@ fn writeSpokes(
         ops[n] = .{ .line_to = .{ .x = unit.x * radius + ox, .y = unit.y * radius + oy } };
         n += 1;
     }
-    std.debug.assert(n == ops.len);
+    assert(n == ops.len);
 }
 
 fn writeRingPolygon(
@@ -1151,7 +1171,7 @@ fn writeRingPolygon(
     ox: f32,
     oy: f32,
 ) void {
-    std.debug.assert(units.len > 0);
+    assert(units.len > 0);
     var n: usize = 0;
     for (units, 0..) |unit, i| {
         const point: scene.Point = .{
@@ -1163,7 +1183,7 @@ fn writeRingPolygon(
     }
     ops[n] = .close;
     n += 1;
-    std.debug.assert(n == ops.len);
+    assert(n == ops.len);
 }
 
 fn writeCurvePolygon(
@@ -1175,7 +1195,7 @@ fn writeCurvePolygon(
     ox: f32,
     oy: f32,
 ) void {
-    std.debug.assert(units.len == values.len);
+    assert(units.len == values.len);
     var n: usize = 0;
     for (units, values, 0..) |unit, value, i| {
         const r = radiusFor(value, scale, radius);
@@ -1185,7 +1205,7 @@ fn writeCurvePolygon(
     }
     ops[n] = .close;
     n += 1;
-    std.debug.assert(n == ops.len);
+    assert(n == ops.len);
 }
 
 fn emitAxisLabels(
@@ -1268,7 +1288,7 @@ fn renderToString(
     buffer: []u8,
 ) ![]const u8 {
     const sc = try renderScene(arena, source, opts);
-    var writer: std.Io.Writer = .fixed(buffer);
+    var writer: Io.Writer = .fixed(buffer);
     try svg_mod.write(&sc, &writer);
     return writer.buffered();
 }
@@ -1282,9 +1302,9 @@ fn stripFrontmatter(source: []const u8) []const u8 {
 
 fn expectValidScene(sc: *const scene.Scene) !void {
     const box = sc.view_box;
-    try std.testing.expect(box.isFinite());
-    try std.testing.expect(box.w > 0);
-    try std.testing.expect(box.h > 0);
+    try testing.expect(box.isFinite());
+    try testing.expect(box.w > 0);
+    try testing.expect(box.h > 0);
     for (sc.items) |item| {
         switch (item) {
             .rect => |r| try expectRectInside(r.rect, box),
@@ -1312,19 +1332,19 @@ fn expectValidScene(sc: *const scene.Scene) !void {
 }
 
 fn expectPointInside(point: scene.Point, box: scene.Rect) !void {
-    try std.testing.expect(point.isFinite());
-    try std.testing.expect(point.x >= box.x);
-    try std.testing.expect(point.x <= box.x + box.w);
-    try std.testing.expect(point.y >= box.y);
-    try std.testing.expect(point.y <= box.y + box.h);
+    try testing.expect(point.isFinite());
+    try testing.expect(point.x >= box.x);
+    try testing.expect(point.x <= box.x + box.w);
+    try testing.expect(point.y >= box.y);
+    try testing.expect(point.y <= box.y + box.h);
 }
 
 fn expectRectInside(rect: scene.Rect, box: scene.Rect) !void {
-    try std.testing.expect(rect.isFinite());
-    try std.testing.expect(rect.x >= box.x);
-    try std.testing.expect(rect.y >= box.y);
-    try std.testing.expect(rect.x + rect.w <= box.x + box.w);
-    try std.testing.expect(rect.y + rect.h <= box.y + box.h);
+    try testing.expect(rect.isFinite());
+    try testing.expect(rect.x >= box.x);
+    try testing.expect(rect.y >= box.y);
+    try testing.expect(rect.x + rect.w <= box.x + box.w);
+    try testing.expect(rect.y + rect.h <= box.y + box.h);
 }
 
 fn expectTextInsideBoxes(sc: *const scene.Scene) !void {
@@ -1346,10 +1366,10 @@ fn expectTextInsideBoxes(sc: *const scene.Scene) !void {
                     .middle => t.pos.x + width / 2,
                     .end => t.pos.x,
                 };
-                try std.testing.expect(x0 >= box.x);
-                try std.testing.expect(x1 <= box.x + box.w);
-                try std.testing.expect(t.pos.y - half_h >= box.y);
-                try std.testing.expect(t.pos.y + half_h <= box.y + box.h);
+                try testing.expect(x0 >= box.x);
+                try testing.expect(x1 <= box.x + box.w);
+                try testing.expect(t.pos.y - half_h >= box.y);
+                try testing.expect(t.pos.y + half_h <= box.y + box.h);
             },
             else => {},
         }
@@ -1378,7 +1398,7 @@ fn countItems(sc: *const scene.Scene, tag: std.meta.Tag(scene.Item)) usize {
 }
 
 test "radar: parse simple definition" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const source =
@@ -1386,24 +1406,24 @@ test "radar: parse simple definition" {
         "    axis A,B,C\n" ++
         "    curve mycurve{1,2,3}\n";
     const model = try parse(arena, source);
-    try std.testing.expectEqual(@as(usize, 3), model.axes.len);
-    try std.testing.expectEqualStrings("A", model.axes[0].name);
-    try std.testing.expectEqualStrings("A", model.axes[0].label);
-    try std.testing.expectEqualStrings("C", model.axes[2].name);
-    try std.testing.expectEqual(@as(usize, 1), model.curves.len);
-    try std.testing.expectEqualStrings("mycurve", model.curves[0].name);
-    try std.testing.expectEqualStrings("mycurve", model.curves[0].label);
-    try std.testing.expectEqual(@as(usize, 3), model.curves[0].values.len);
-    try std.testing.expectEqual(@as(f64, 2), model.curves[0].values[1]);
-    try std.testing.expect(model.options.show_legend);
-    try std.testing.expectEqual(@as(f64, 5), model.options.ticks);
-    try std.testing.expectEqual(@as(?f64, null), model.options.max);
-    try std.testing.expectEqual(@as(f64, 0), model.options.min);
-    try std.testing.expectEqual(Graticule.circle, model.options.graticule);
+    try testing.expectEqual(@as(usize, 3), model.axes.len);
+    try testing.expectEqualStrings("A", model.axes[0].name);
+    try testing.expectEqualStrings("A", model.axes[0].label);
+    try testing.expectEqualStrings("C", model.axes[2].name);
+    try testing.expectEqual(@as(usize, 1), model.curves.len);
+    try testing.expectEqualStrings("mycurve", model.curves[0].name);
+    try testing.expectEqualStrings("mycurve", model.curves[0].label);
+    try testing.expectEqual(@as(usize, 3), model.curves[0].values.len);
+    try testing.expectEqual(@as(f64, 2), model.curves[0].values[1]);
+    try testing.expect(model.options.show_legend);
+    try testing.expectEqual(@as(f64, 5), model.options.ticks);
+    try testing.expectEqual(@as(?f64, null), model.options.max);
+    try testing.expectEqual(@as(f64, 0), model.options.min);
+    try testing.expectEqual(Graticule.circle, model.options.graticule);
 }
 
 test "radar: parse title, accessibility, and labels" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const source =
@@ -1415,22 +1435,22 @@ test "radar: parse title, accessibility, and labels" {
         "    curve mycurve[\"My Curve\"]{1,2,3}\n" ++
         "    curve mycurve2[\"My Curve 2\"]{ C: 1, A: 2, B: 3 }\n";
     const model = try parse(arena, source);
-    try std.testing.expectEqualStrings("Radar diagram", model.title.?);
-    try std.testing.expectEqualStrings("Radar accTitle", model.acc_title.?);
-    try std.testing.expectEqualStrings("Radar accDescription", model.acc_descr.?);
-    try std.testing.expectEqualStrings("Axis A", model.axes[0].label);
-    try std.testing.expectEqualStrings("Axis B", model.axes[1].label);
-    try std.testing.expectEqualStrings("Axis C", model.axes[2].label);
-    try std.testing.expectEqualStrings("My Curve", model.curves[0].label);
-    try std.testing.expectEqualStrings("My Curve 2", model.curves[1].label);
-    try std.testing.expectEqual(@as(f64, 1), model.curves[0].values[0]);
-    try std.testing.expectEqual(@as(f64, 2), model.curves[1].values[0]);
-    try std.testing.expectEqual(@as(f64, 3), model.curves[1].values[1]);
-    try std.testing.expectEqual(@as(f64, 1), model.curves[1].values[2]);
+    try testing.expectEqualStrings("Radar diagram", model.title.?);
+    try testing.expectEqualStrings("Radar accTitle", model.acc_title.?);
+    try testing.expectEqualStrings("Radar accDescription", model.acc_descr.?);
+    try testing.expectEqualStrings("Axis A", model.axes[0].label);
+    try testing.expectEqualStrings("Axis B", model.axes[1].label);
+    try testing.expectEqualStrings("Axis C", model.axes[2].label);
+    try testing.expectEqualStrings("My Curve", model.curves[0].label);
+    try testing.expectEqualStrings("My Curve 2", model.curves[1].label);
+    try testing.expectEqual(@as(f64, 1), model.curves[0].values[0]);
+    try testing.expectEqual(@as(f64, 2), model.curves[1].values[0]);
+    try testing.expectEqual(@as(f64, 3), model.curves[1].values[1]);
+    try testing.expectEqual(@as(f64, 1), model.curves[1].values[2]);
 }
 
 test "radar: options, repeated values, and tick cap" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const source =
@@ -1441,11 +1461,11 @@ test "radar: options, repeated values, and tick cap" {
         "    min 1\n" ++
         "    max 10\n";
     const model = try parse(arena, source);
-    try std.testing.expectEqual(@as(f64, 10), model.options.ticks);
-    try std.testing.expect(!model.options.show_legend);
-    try std.testing.expectEqual(Graticule.polygon, model.options.graticule);
-    try std.testing.expectEqual(@as(f64, 1), model.options.min);
-    try std.testing.expectEqual(@as(?f64, 10), model.options.max);
+    try testing.expectEqual(@as(f64, 10), model.options.ticks);
+    try testing.expect(!model.options.show_legend);
+    try testing.expectEqual(Graticule.polygon, model.options.graticule);
+    try testing.expectEqual(@as(f64, 1), model.options.min);
+    try testing.expectEqual(@as(?f64, 10), model.options.max);
     const cases = [_]struct { ticks: u32, expected: f64 }{
         .{ .ticks = 12, .expected = 12 },
         .{ .ticks = 32, .expected = 32 },
@@ -1454,16 +1474,16 @@ test "radar: options, repeated values, and tick cap" {
     for (cases) |case| {
         const text = try arena.print("radar-beta\n ticks {d}\n", .{case.ticks});
         const parsed = try parse(arena, text);
-        try std.testing.expectEqual(case.expected, parsed.options.ticks);
+        try testing.expectEqual(case.expected, parsed.options.ticks);
     }
     const repeated = try parse(arena, "radar-beta\n ticks 3\n ticks 100\n max 5\n max 7\n min 2\n");
-    try std.testing.expectEqual(@as(f64, 32), repeated.options.ticks);
-    try std.testing.expectEqual(@as(?f64, 7), repeated.options.max);
-    try std.testing.expectEqual(@as(f64, 2), repeated.options.min);
+    try testing.expectEqual(@as(f64, 32), repeated.options.ticks);
+    try testing.expectEqual(@as(?f64, 7), repeated.options.max);
+    try testing.expectEqual(@as(f64, 2), repeated.options.min);
 }
 
 test "radar: named entries, multiple lines, and unknown entries" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const source =
@@ -1473,13 +1493,13 @@ test "radar: named entries, multiple lines, and unknown entries" {
         "  curve a[\"Alice\"]{85, 90, 80, 70, 75, 90}\n" ++
         "  curve b[\"Bob\"]{ e: 3, a: 1, unknown: 9, m: 4, s: 5, h: 6, g: 7, e: 8 }\n";
     const model = try parse(arena, source);
-    try std.testing.expectEqual(@as(usize, 6), model.axes.len);
-    try std.testing.expectEqualStrings("Geography", model.axes[4].label);
-    try std.testing.expectEqual(@as(usize, 2), model.curves.len);
-    try std.testing.expectEqual(@as(usize, 6), model.curves[0].values.len);
+    try testing.expectEqual(@as(usize, 6), model.axes.len);
+    try testing.expectEqualStrings("Geography", model.axes[4].label);
+    try testing.expectEqual(@as(usize, 2), model.curves.len);
+    try testing.expectEqual(@as(usize, 6), model.curves[0].values.len);
     const want = [_]f64{ 4, 5, 3, 6, 7, 1 };
     for (want, model.curves[1].values) |expected, actual| {
-        try std.testing.expectEqual(expected, actual);
+        try testing.expectEqual(expected, actual);
     }
     const names = try parse(
         arena,
@@ -1487,14 +1507,14 @@ test "radar: named entries, multiple lines, and unknown entries" {
             " curve titles{1, 2, 3, 4, 5}, circles{ circles: 1, polygonal 2, " ++
             "trueNorth: 3, falsey 4, titles: 5 }\n  graticule polygon\n",
     );
-    try std.testing.expectEqual(@as(usize, 5), names.axes.len);
-    try std.testing.expectEqual(@as(usize, 2), names.curves.len);
-    try std.testing.expectEqual(Graticule.polygon, names.options.graticule);
-    try std.testing.expectEqual(@as(f64, 3), names.curves[1].values[2]);
+    try testing.expectEqual(@as(usize, 5), names.axes.len);
+    try testing.expectEqual(@as(usize, 2), names.curves.len);
+    try testing.expectEqual(Graticule.polygon, names.options.graticule);
+    try testing.expectEqual(@as(f64, 3), names.curves[1].values[2]);
 }
 
 test "radar: comments, directives, header colon, and accDescr block" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const source =
@@ -1509,19 +1529,19 @@ test "radar: comments, directives, header colon, and accDescr block" {
         "    second   line\n" ++
         "  }\n";
     const model = try parse(arena, source);
-    try std.testing.expectEqual(@as(usize, 3), model.axes.len);
-    try std.testing.expectEqual(@as(usize, 1), model.curves.len);
-    try std.testing.expectEqualStrings("first line\nsecond line", model.acc_descr.?);
+    try testing.expectEqual(@as(usize, 3), model.axes.len);
+    try testing.expectEqual(@as(usize, 1), model.curves.len);
+    try testing.expectEqualStrings("first line\nsecond line", model.acc_descr.?);
     const inline_title = try parse(arena, "radar-beta title Inline\n");
-    try std.testing.expectEqualStrings("Inline", inline_title.title.?);
+    try testing.expectEqualStrings("Inline", inline_title.title.?);
 }
 
 fn expectInvalid(arena: Allocator, source: []const u8) !void {
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, source));
+    try testing.expectError(error.InvalidSyntax, parse(arena, source));
 }
 
 test "radar: parse errors" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     try expectInvalid(arena, "");
@@ -1535,11 +1555,11 @@ test "radar: parse errors" {
     try expectInvalid(arena, "radar-beta\n axis A, B\n curve c{1,2},\n");
     try expectInvalid(arena, "radar-beta\n axis A, B\n curve c{a: 1, 2}\n");
     try expectInvalid(arena, "radar-beta\n axis A, B\n curve c{1, b: 2}\n");
-    try std.testing.expectError(
+    try testing.expectError(
         error.MissingAxis,
         parse(arena, "radar-beta\n axis A, B\n curve c{a: 1}\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.MissingAxis,
         parse(arena, "radar-beta\n curve c{a: 1}\n"),
     );
@@ -1552,24 +1572,24 @@ test "radar: parse errors" {
     try huge.appendSlice(arena, "radar-beta\n max ");
     for (0..400) |_| try huge.append(arena, '9');
     try huge.append(arena, '\n');
-    try std.testing.expectError(error.InvalidNumber, parse(arena, huge.items));
+    try testing.expectError(error.InvalidNumber, parse(arena, huge.items));
     try expectInvalid(arena, "radar-beta\n axis a[\"open], b\n");
     try expectInvalid(arena, "radar-beta\n accDescr {\n open\n");
 }
 
 test "radar: renders docs examples deterministically and finite" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const docs_json = try std.Io.Dir.cwd().readFileAlloc(
-        std.testing.io,
+    const docs_json = try Io.Dir.cwd().readFileAlloc(
+        testing.io,
         "corpus/mermaid-12.1.0/docs/radar-docs.json",
         arena,
         .limited(1 << 20),
     );
     const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, docs_json, .{});
     const items = parsed.array.items;
-    try std.testing.expectEqual(@as(usize, 3), items.len);
+    try testing.expectEqual(@as(usize, 3), items.len);
     const needles = [_][5][]const u8{
         .{
             ">Math</text>",
@@ -1596,15 +1616,15 @@ test "radar: renders docs examples deterministically and finite" {
         var second: [65536]u8 = undefined;
         const a = try renderToString(arena, source, .{}, &first);
         const b = try renderToString(arena, source, .{}, &second);
-        try std.testing.expectEqualStrings(a, b);
-        try std.testing.expectStringStartsWith(a, "<svg ");
-        try std.testing.expectStringEndsWith(a, "</svg>");
-        try std.testing.expect(mem.find(u8, a, "NaN") == null);
-        try std.testing.expect(mem.find(u8, a, "Infinity") == null);
-        try std.testing.expect(mem.find(u8, a, "fill-opacity=\"0.2\"") != null);
+        try testing.expectEqualStrings(a, b);
+        try testing.expectStringStartsWith(a, "<svg ");
+        try testing.expectStringEndsWith(a, "</svg>");
+        try testing.expect(mem.find(u8, a, "NaN") == null);
+        try testing.expect(mem.find(u8, a, "Infinity") == null);
+        try testing.expect(mem.find(u8, a, "fill-opacity=\"0.2\"") != null);
         for (wanted) |needle| {
             if (mem.find(u8, a, needle) == null) {
-                std.debug.print("docs example {d} missing {s}\n", .{ index + 1, needle });
+                print("docs example {d} missing {s}\n", .{ index + 1, needle });
                 return error.TestUnexpectedResult;
             }
         }
@@ -1612,11 +1632,11 @@ test "radar: renders docs examples deterministically and finite" {
 }
 
 test "radar: docs example 3 also renders curve names" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const docs_json = try std.Io.Dir.cwd().readFileAlloc(
-        std.testing.io,
+    const docs_json = try Io.Dir.cwd().readFileAlloc(
+        testing.io,
         "corpus/mermaid-12.1.0/docs/radar-docs.json",
         arena,
         .limited(1 << 20),
@@ -1624,24 +1644,24 @@ test "radar: docs example 3 also renders curve names" {
     const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, docs_json, .{});
     const source = stripFrontmatter(parsed.array.items[2].string);
     const model = try parse(arena, source);
-    try std.testing.expectEqual(@as(usize, 5), model.axes.len);
-    try std.testing.expectEqual(@as(usize, 3), model.curves.len);
+    try testing.expectEqual(@as(usize, 5), model.axes.len);
+    try testing.expectEqual(@as(usize, 3), model.curves.len);
     const sc = try renderScene(arena, source, .{});
     // Three curve polygons, one spoke path, five circle rings, 15 markers,
     // six legend swatches, eight labels (5 axes + 3 curves).
-    try std.testing.expectEqual(@as(usize, 4), countItems(&sc, .path));
-    try std.testing.expectEqual(@as(usize, 5 + 15), countItems(&sc, .ellipse));
-    try std.testing.expectEqual(@as(usize, 8), countItems(&sc, .text));
-    try std.testing.expectEqual(@as(usize, 3), countItems(&sc, .rect));
+    try testing.expectEqual(@as(usize, 4), countItems(&sc, .path));
+    try testing.expectEqual(@as(usize, 5 + 15), countItems(&sc, .ellipse));
+    try testing.expectEqual(@as(usize, 8), countItems(&sc, .text));
+    try testing.expectEqual(@as(usize, 3), countItems(&sc, .rect));
     var buffer: [65536]u8 = undefined;
     const svg = try renderToString(arena, source, .{}, &buffer);
-    try std.testing.expect(mem.find(u8, svg, ">c1</text>") != null);
-    try std.testing.expect(mem.find(u8, svg, ">c2</text>") != null);
-    try std.testing.expect(mem.find(u8, svg, ">c3</text>") != null);
+    try testing.expect(mem.find(u8, svg, ">c1</text>") != null);
+    try testing.expect(mem.find(u8, svg, ">c2</text>") != null);
+    try testing.expect(mem.find(u8, svg, ">c3</text>") != null);
 }
 
 test "radar: scaling honours min, max, and clipping" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const prefix = "radar-beta\n axis A, B, C\n curve c{50, 0, 0}\n";
@@ -1676,28 +1696,28 @@ test "radar: scaling honours min, max, and clipping" {
                 else => {},
             }
         }
-        try std.testing.expect(found_spokes);
-        try std.testing.expectEqual(@as(usize, 3), marker_count);
+        try testing.expect(found_spokes);
+        try testing.expectEqual(@as(usize, 3), marker_count);
         // Axis 0 points straight up; marker 0 sits at center.x, center.y - expected.
-        try std.testing.expectApproxEqAbs(center.x, marker_centers[0].x, 0.01);
-        try std.testing.expectApproxEqAbs(center.y - case.expected, marker_centers[0].y, 0.01);
+        try testing.expectApproxEqAbs(center.x, marker_centers[0].x, 0.01);
+        try testing.expectApproxEqAbs(center.y - case.expected, marker_centers[0].y, 0.01);
         // Zero values sit at the center.
-        try std.testing.expectApproxEqAbs(center.x, marker_centers[1].x, 0.01);
-        try std.testing.expectApproxEqAbs(center.y, marker_centers[1].y, 0.01);
+        try testing.expectApproxEqAbs(center.x, marker_centers[1].x, 0.01);
+        try testing.expectApproxEqAbs(center.y, marker_centers[1].y, 0.01);
     }
 }
 
 test "radar: graticule, ticks, and legend options" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const basic = try renderScene(arena, docs_basic, .{});
     try expectValidScene(&basic);
-    try std.testing.expectEqual(@as(usize, 3), countItems(&basic, .path));
+    try testing.expectEqual(@as(usize, 3), countItems(&basic, .path));
     // Five grid rings and 8 markers; the two legend swatches are rects.
-    try std.testing.expectEqual(@as(usize, 13), countItems(&basic, .ellipse));
-    try std.testing.expectEqual(@as(usize, 2), countItems(&basic, .rect));
-    try std.testing.expectEqual(@as(usize, 6), countItems(&basic, .text));
+    try testing.expectEqual(@as(usize, 13), countItems(&basic, .ellipse));
+    try testing.expectEqual(@as(usize, 2), countItems(&basic, .rect));
+    try testing.expectEqual(@as(usize, 6), countItems(&basic, .text));
 
     const poly_source =
         "radar-beta\n" ++
@@ -1709,10 +1729,10 @@ test "radar: graticule, ticks, and legend options" {
     const poly = try renderScene(arena, poly_source, .{});
     try expectValidScene(&poly);
     // 3 polygon rings + 1 spoke path + 2 curve polygons.
-    try std.testing.expectEqual(@as(usize, 6), countItems(&poly, .path));
+    try testing.expectEqual(@as(usize, 6), countItems(&poly, .path));
     // 8 markers, no circle rings; two legend swatch rects.
-    try std.testing.expectEqual(@as(usize, 8), countItems(&poly, .ellipse));
-    try std.testing.expectEqual(@as(usize, 2), countItems(&poly, .rect));
+    try testing.expectEqual(@as(usize, 8), countItems(&poly, .ellipse));
+    try testing.expectEqual(@as(usize, 2), countItems(&poly, .rect));
 
     const hidden_source =
         "radar-beta\n" ++
@@ -1722,12 +1742,12 @@ test "radar: graticule, ticks, and legend options" {
         "  showLegend false\n";
     const hidden = try renderScene(arena, hidden_source, .{});
     try expectValidScene(&hidden);
-    try std.testing.expectEqual(@as(usize, 0), countItems(&hidden, .rect));
-    try std.testing.expectEqual(@as(usize, 5 + 8), countItems(&hidden, .ellipse));
-    try std.testing.expectEqual(@as(usize, 4), countItems(&hidden, .text));
+    try testing.expectEqual(@as(usize, 0), countItems(&hidden, .rect));
+    try testing.expectEqual(@as(usize, 5 + 8), countItems(&hidden, .ellipse));
+    try testing.expectEqual(@as(usize, 4), countItems(&hidden, .text));
     var hidden_buffer: [65536]u8 = undefined;
     const hidden_svg = try renderToString(arena, hidden_source, .{}, &hidden_buffer);
-    try std.testing.expect(mem.find(u8, hidden_svg, ">one</text>") == null);
+    try testing.expect(mem.find(u8, hidden_svg, ">one</text>") == null);
 
     const tick_base = "radar-beta\n axis A, B\n curve c{1,2}\n";
     const zero_ticks = try renderScene(
@@ -1737,18 +1757,18 @@ test "radar: graticule, ticks, and legend options" {
     );
     try expectValidScene(&zero_ticks);
     // One outer ring and 2 markers; one legend swatch rect.
-    try std.testing.expectEqual(@as(usize, 3), countItems(&zero_ticks, .ellipse));
+    try testing.expectEqual(@as(usize, 3), countItems(&zero_ticks, .ellipse));
     const many_ticks = try renderScene(
         arena,
         try arena.print("{s} ticks 100\n", .{tick_base}),
         .{},
     );
     try expectValidScene(&many_ticks);
-    try std.testing.expectEqual(@as(usize, 32 + 2), countItems(&many_ticks, .ellipse));
+    try testing.expectEqual(@as(usize, 32 + 2), countItems(&many_ticks, .ellipse));
 }
 
 test "radar: escaping and edge cases" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const hostile =
@@ -1757,9 +1777,9 @@ test "radar: escaping and edge cases" {
         "  curve c[\"<img src=x>\"]{1,2}\n";
     var hostile_buffer: [65536]u8 = undefined;
     const hostile_svg = try renderToString(arena, hostile, .{}, &hostile_buffer);
-    try std.testing.expect(mem.find(u8, hostile_svg, "&quot;q&quot; &amp; co") != null);
-    try std.testing.expect(mem.find(u8, hostile_svg, "&lt;img src=x&gt;") != null);
-    try std.testing.expect(mem.find(u8, hostile_svg, "<img") == null);
+    try testing.expect(mem.find(u8, hostile_svg, "&quot;q&quot; &amp; co") != null);
+    try testing.expect(mem.find(u8, hostile_svg, "&lt;img src=x&gt;") != null);
+    try testing.expect(mem.find(u8, hostile_svg, "<img") == null);
 
     const sources = [_][]const u8{
         "radar-beta",
@@ -1782,9 +1802,9 @@ test "radar: escaping and edge cases" {
         var second: [65536]u8 = undefined;
         const a = try renderToString(arena, source, .{}, &first);
         const b = try renderToString(arena, source, .{}, &second);
-        try std.testing.expectEqualStrings(a, b);
-        try std.testing.expect(mem.find(u8, a, "NaN") == null);
-        try std.testing.expect(mem.find(u8, a, "Infinity") == null);
+        try testing.expectEqualStrings(a, b);
+        try testing.expect(mem.find(u8, a, "NaN") == null);
+        try testing.expect(mem.find(u8, a, "Infinity") == null);
     }
     var huge: std.ArrayList(u8) = .empty;
     try huge.appendSlice(arena, "radar-beta\n axis A, B\n curve c{1");
@@ -1798,12 +1818,12 @@ test "radar: escaping and edge cases" {
         "radar-beta\n accTitle: Accessible\n accDescr: Description\n axis A, B\n curve c{1,2}\n",
         .{},
     );
-    try std.testing.expectEqualStrings("Accessible", accessible.title.?);
-    try std.testing.expectEqualStrings("Description", accessible.desc.?);
+    try testing.expectEqualStrings("Accessible", accessible.title.?);
+    try testing.expectEqualStrings("Description", accessible.desc.?);
 }
 
 test "radar: generated 8 axes, 6 curves, 50 points" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     var source: std.ArrayList(u8) = .empty;
@@ -1839,26 +1859,26 @@ test "radar: generated 8 axes, 6 curves, 50 points" {
     }
     try source.appendSlice(arena, "}\n");
     const model = try parse(arena, source.items);
-    try std.testing.expectEqual(@as(usize, 8), model.axes.len);
-    try std.testing.expectEqual(@as(usize, 6), model.curves.len);
-    try std.testing.expectEqual(@as(usize, 8), model.curves[5].values.len);
+    try testing.expectEqual(@as(usize, 8), model.axes.len);
+    try testing.expectEqual(@as(usize, 6), model.curves.len);
+    try testing.expectEqual(@as(usize, 8), model.curves[5].values.len);
     const sc = try renderScene(arena, source.items, .{});
     try expectValidScene(&sc);
     try expectTextInsideBoxes(&sc);
     // 6 curve polygons + 1 spoke path; 5 rings + 48 markers; 6 swatch rects.
-    try std.testing.expectEqual(@as(usize, 7), countItems(&sc, .path));
-    try std.testing.expectEqual(@as(usize, 5 + 48), countItems(&sc, .ellipse));
-    try std.testing.expectEqual(@as(usize, 6), countItems(&sc, .rect));
-    try std.testing.expectEqual(@as(usize, 8 + 6 + 1), countItems(&sc, .text));
+    try testing.expectEqual(@as(usize, 7), countItems(&sc, .path));
+    try testing.expectEqual(@as(usize, 5 + 48), countItems(&sc, .ellipse));
+    try testing.expectEqual(@as(usize, 6), countItems(&sc, .rect));
+    try testing.expectEqual(@as(usize, 8 + 6 + 1), countItems(&sc, .text));
     var first: [131072]u8 = undefined;
     var second: [131072]u8 = undefined;
     const a = try renderToString(arena, source.items, .{}, &first);
     const b = try renderToString(arena, source.items, .{}, &second);
-    try std.testing.expectEqualStrings(a, b);
-    try std.testing.expect(mem.find(u8, a, ">Axis 7</text>") != null);
-    try std.testing.expect(mem.find(u8, a, ">Curve 5</text>") != null);
-    try std.testing.expect(mem.find(u8, a, ">Generated radar</text>") != null);
-    try std.testing.expect(mem.find(u8, a, "NaN") == null);
+    try testing.expectEqualStrings(a, b);
+    try testing.expect(mem.find(u8, a, ">Axis 7</text>") != null);
+    try testing.expect(mem.find(u8, a, ">Curve 5</text>") != null);
+    try testing.expect(mem.find(u8, a, ">Generated radar</text>") != null);
+    try testing.expect(mem.find(u8, a, "NaN") == null);
 }
 
 pub fn renderScene(

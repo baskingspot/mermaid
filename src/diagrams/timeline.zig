@@ -21,8 +21,12 @@
 
 const std = @import("std");
 const ascii = std.ascii;
+const assert = std.debug.assert;
+const print = std.debug.print;
+const Io = std.Io;
 const mem = std.mem;
 const Allocator = mem.Allocator;
+const testing = std.testing;
 
 const Options = @import("../options.zig").Options;
 const scene = @import("../scene.zig");
@@ -36,21 +40,36 @@ pub const Direction = enum { lr, td };
 pub const Period = struct {
     /// Borrows the parsed `text`.
     text: []const u8,
-    /// Start and length of this period's events in `Model.events`.
-    event_start: usize = 0,
-    event_count: usize = 0,
-    /// Index into `Model.sections`, or -1 for periods before the first section.
-    section: i32 = -1,
+    /// Start and length of,
+    event_count: usize,
+    /// Index into `Mo,
+    pub fn init(text: []const u8) Period {
+        return .{
+            .text = text,
+            .event_start = 0,
+            .event_count = 0,
+            .section = -1,
+        };
+    }
 };
 
 pub const Model = struct {
-    title: ?[]const u8 = null,
-    acc_title: ?[]const u8 = null,
-    acc_descr: ?[]const u8 = null,
-    direction: Direction = .lr,
-    sections: []const []const u8 = &.{},
-    periods: []const Period = &.{},
-    events: []const []const u8 = &.{},
+    title: ?[]const u8,
+    acc_title: ?[]const u8,
+    acc_descr: ?[]const u8,
+    direction: Direction,
+    sections: []const []const u8,
+    periods: []const Period,
+    events: []const []const u8,
+    pub const empty: Model = .{
+        .title = null,
+        .acc_title = null,
+        .acc_descr = null,
+        .direction = .lr,
+        .sections = &.{},
+        .periods = &.{},
+        .events = &.{},
+    };
 };
 
 const LineIterator = struct {
@@ -252,7 +271,7 @@ fn addContinuation(
 }
 
 pub fn parse(arena: Allocator, text: []const u8) !Model {
-    var model: Model = .{};
+    var model: Model = .empty;
     var lines: LineIterator = .{ .rest = text };
     var header_seen = false;
     var sections: std.ArrayList([]const u8) = .empty;
@@ -328,7 +347,7 @@ const Label = struct {
 
 const TextStyle = struct {
     size: f32,
-    style: Style = .{},
+    style: Style = .empty,
     max_width: f32,
     line_step: f32,
 };
@@ -464,6 +483,7 @@ fn hex(rgb: u24) scene.Color {
         .r = @intCast((rgb >> 16) & 0xFF),
         .g = @intCast((rgb >> 8) & 0xFF),
         .b = @intCast(rgb & 0xFF),
+        .a = 1.0,
     };
 }
 
@@ -493,7 +513,7 @@ fn textOn(color: scene.Color, th: theme_mod.Theme) scene.Color {
     const brightness = 0.299 * @as(f32, @floatFromInt(color.r)) +
         0.587 * @as(f32, @floatFromInt(color.g)) +
         0.114 * @as(f32, @floatFromInt(color.b));
-    if (brightness < 140) return .{ .r = 0xFF, .g = 0xFF, .b = 0xFF };
+    if (brightness < 140) return .{ .r = 0xFF, .g = 0xFF, .b = 0xFF, .a = 1.0 };
     return th.text_color;
 }
 
@@ -519,7 +539,7 @@ const Group = struct {
     period_count: usize = 0,
     x: f32 = 0,
     w: f32 = 0,
-    header: Label = .{},
+    header: Label = .empty,
 };
 
 const Measured = struct {
@@ -779,7 +799,7 @@ fn layoutLr(
     else
         axis_y + tail;
 
-    var title_label: Label = .{};
+    var title_label: Label = .empty;
     if (model.title) |title| {
         const spec: TextStyle = .{
             .size = t_size,
@@ -941,7 +961,7 @@ fn layoutLr(
             y += card_h + event_gap;
         }
     }
-    std.debug.assert(at == item_count);
+    assert(at == item_count);
 
     return .{
         .view_box = .{ .x = 0, .y = 0, .w = total_w, .h = total_h },
@@ -1051,7 +1071,7 @@ fn layoutTd(
     const spine_bottom: f32 = if (has_rows) spine_last + tail + arrow_len else 0;
     const body_h = @max(rows_bottom, spine_bottom);
 
-    var title_label: Label = .{};
+    var title_label: Label = .empty;
     if (model.title) |title| {
         const spec: TextStyle = .{
             .size = t_size,
@@ -1210,7 +1230,7 @@ fn layoutTd(
             y += card_h + event_gap;
         }
     }
-    std.debug.assert(at == item_count);
+    assert(at == item_count);
 
     return .{
         .view_box = .{ .x = 0, .y = 0, .w = total_w, .h = total_h },
@@ -1247,8 +1267,8 @@ fn testStripFrontmatter(source: []const u8) []const u8 {
 }
 
 fn loadTimelineDocs(arena: Allocator) ![]const []const u8 {
-    const docs_json = try std.Io.Dir.cwd().readFileAlloc(
-        std.testing.io,
+    const docs_json = try Io.Dir.cwd().readFileAlloc(
+        testing.io,
         "corpus/mermaid-12.1.0/docs/timeline-docs.json",
         arena,
         .limited(1 << 20),
@@ -1261,26 +1281,26 @@ fn loadTimelineDocs(arena: Allocator) ![]const []const u8 {
 }
 
 fn expectPointInside(point: scene.Point, box: scene.Rect) !void {
-    try std.testing.expect(point.isFinite());
-    try std.testing.expect(point.x >= box.x);
-    try std.testing.expect(point.x <= box.x + box.w);
-    try std.testing.expect(point.y >= box.y);
-    try std.testing.expect(point.y <= box.y + box.h);
+    try testing.expect(point.isFinite());
+    try testing.expect(point.x >= box.x);
+    try testing.expect(point.x <= box.x + box.w);
+    try testing.expect(point.y >= box.y);
+    try testing.expect(point.y <= box.y + box.h);
 }
 
 fn expectRectInside(rect: scene.Rect, box: scene.Rect) !void {
-    try std.testing.expect(rect.isFinite());
-    try std.testing.expect(rect.x >= box.x);
-    try std.testing.expect(rect.y >= box.y);
-    try std.testing.expect(rect.x + rect.w <= box.x + box.w + 0.001);
-    try std.testing.expect(rect.y + rect.h <= box.y + box.h + 0.001);
+    try testing.expect(rect.isFinite());
+    try testing.expect(rect.x >= box.x);
+    try testing.expect(rect.y >= box.y);
+    try testing.expect(rect.x + rect.w <= box.x + box.w + 0.001);
+    try testing.expect(rect.y + rect.h <= box.y + box.h + 0.001);
 }
 
 fn expectSceneFiniteInside(sc: *const scene.Scene) !void {
     const box = sc.view_box;
-    try std.testing.expect(box.isFinite());
-    try std.testing.expect(box.w > 0);
-    try std.testing.expect(box.h > 0);
+    try testing.expect(box.isFinite());
+    try testing.expect(box.w > 0);
+    try testing.expect(box.h > 0);
     for (sc.items) |item| switch (item) {
         .rect => |r| try expectRectInside(r.rect, box),
         .ellipse => |e| try expectRectInside(e.rect, box),
@@ -1305,7 +1325,7 @@ fn expectSceneFiniteInside(sc: *const scene.Scene) !void {
 
 fn expectContains(haystack: []const u8, needle: []const u8) !void {
     if (mem.find(u8, haystack, needle) == null) {
-        std.debug.print("missing '{s}' in:\n{s}\n", .{ needle, haystack });
+        print("missing '{s}' in:\n{s}\n", .{ needle, haystack });
         return error.TestExpectedContains;
     }
 }
@@ -1314,23 +1334,23 @@ fn renderChecked(arena: Allocator, source: []const u8) ![]const u8 {
     const sc = try renderScene(arena, source, .{});
     try expectSceneFiniteInside(&sc);
     const buffer = try arena.alloc(u8, 1 << 20);
-    var writer: std.Io.Writer = .fixed(buffer);
+    var writer: Io.Writer = .fixed(buffer);
     try svg.write(&sc, &writer);
     const bytes = writer.buffered();
-    try std.testing.expectStringStartsWith(bytes, "<svg xmlns=\"http://www.w3.org/2000/svg\" ");
-    try std.testing.expectStringEndsWith(bytes, "</g></svg>");
-    try std.testing.expect(mem.find(u8, bytes, "NaN") == null);
-    try std.testing.expect(mem.find(u8, bytes, "inf") == null);
-    try std.testing.expect(mem.find(u8, bytes, "-0\"") == null);
+    try testing.expectStringStartsWith(bytes, "<svg xmlns=\"http://www.w3.org/2000/svg\" ");
+    try testing.expectStringEndsWith(bytes, "</g></svg>");
+    try testing.expect(mem.find(u8, bytes, "NaN") == null);
+    try testing.expect(mem.find(u8, bytes, "inf") == null);
+    try testing.expect(mem.find(u8, bytes, "-0\"") == null);
     return bytes;
 }
 
 test "timeline parses all 14 corpus docs examples" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const docs = try loadTimelineDocs(arena);
-    try std.testing.expectEqual(@as(usize, 14), docs.len);
+    try testing.expectEqual(@as(usize, 14), docs.len);
 
     var models: std.ArrayList(Model) = .empty;
     for (docs) |raw| {
@@ -1341,94 +1361,94 @@ test "timeline parses all 14 corpus docs examples" {
 
     // 0: title, four periods, and a continuation line for 2004.
     const m0 = models.items[0];
-    try std.testing.expectEqualStrings("History of Social Media Platform", m0.title.?);
-    try std.testing.expectEqual(Direction.lr, m0.direction);
-    try std.testing.expectEqual(@as(usize, 4), m0.periods.len);
-    try std.testing.expectEqual(@as(usize, 5), m0.events.len);
-    try std.testing.expectEqualStrings("2002", m0.periods[0].text);
-    try std.testing.expectEqualStrings("LinkedIn", m0.events[m0.periods[0].event_start]);
-    try std.testing.expectEqual(@as(usize, 2), m0.periods[1].event_count);
-    try std.testing.expectEqualStrings("Facebook", m0.events[m0.periods[1].event_start]);
-    try std.testing.expectEqualStrings("Google", m0.events[m0.periods[1].event_start + 1]);
-    try std.testing.expectEqual(@as(i32, -1), m0.periods[0].section);
+    try testing.expectEqualStrings("History of Social Media Platform", m0.title.?);
+    try testing.expectEqual(Direction.lr, m0.direction);
+    try testing.expectEqual(@as(usize, 4), m0.periods.len);
+    try testing.expectEqual(@as(usize, 5), m0.events.len);
+    try testing.expectEqualStrings("2002", m0.periods[0].text);
+    try testing.expectEqualStrings("LinkedIn", m0.events[m0.periods[0].event_start]);
+    try testing.expectEqual(@as(usize, 2), m0.periods[1].event_count);
+    try testing.expectEqualStrings("Facebook", m0.events[m0.periods[1].event_start]);
+    try testing.expectEqualStrings("Google", m0.events[m0.periods[1].event_start + 1]);
+    try testing.expectEqual(@as(i32, -1), m0.periods[0].section);
 
     // 1: two inline events on one period line.
     const m1 = models.items[1];
-    try std.testing.expectEqual(@as(usize, 2), m1.periods[1].event_count);
-    try std.testing.expectEqualStrings("Facebook", m1.events[m1.periods[1].event_start]);
-    try std.testing.expectEqualStrings("Google", m1.events[m1.periods[1].event_start + 1]);
+    try testing.expectEqual(@as(usize, 2), m1.periods[1].event_count);
+    try testing.expectEqualStrings("Facebook", m1.events[m1.periods[1].event_start]);
+    try testing.expectEqualStrings("Google", m1.events[m1.periods[1].event_start + 1]);
 
     // 2: two sections, five periods, <br> kept in model text for layout.
     const m2 = models.items[2];
-    try std.testing.expectEqual(@as(usize, 2), m2.sections.len);
-    try std.testing.expectEqualStrings("17th-20th century", m2.sections[0]);
-    try std.testing.expectEqualStrings("21st century", m2.sections[1]);
-    try std.testing.expectEqual(@as(usize, 5), m2.periods.len);
-    try std.testing.expectEqual(@as(i32, 0), m2.periods[0].section);
-    try std.testing.expectEqual(@as(i32, 1), m2.periods[3].section);
-    try std.testing.expectEqualStrings(
+    try testing.expectEqual(@as(usize, 2), m2.sections.len);
+    try testing.expectEqualStrings("17th-20th century", m2.sections[0]);
+    try testing.expectEqualStrings("21st century", m2.sections[1]);
+    try testing.expectEqual(@as(usize, 5), m2.periods.len);
+    try testing.expectEqual(@as(i32, 0), m2.periods[0].section);
+    try testing.expectEqual(@as(i32, 1), m2.periods[3].section);
+    try testing.expectEqualStrings(
         "Machinery, Water power, Steam <br>power",
         m2.events[m2.periods[0].event_start],
     );
 
     // 3: continuation events attach to the previous period.
     const m3 = models.items[3];
-    try std.testing.expectEqual(@as(usize, 4), m3.periods.len);
-    try std.testing.expectEqual(@as(usize, 1), m3.periods[1].event_count);
-    try std.testing.expectEqual(@as(usize, 2), m3.periods[2].event_count);
-    try std.testing.expectEqualStrings("2300 BC", m3.periods[2].text);
-    try std.testing.expectEqualStrings(
+    try testing.expectEqual(@as(usize, 4), m3.periods.len);
+    try testing.expectEqual(@as(usize, 1), m3.periods[1].event_count);
+    try testing.expectEqual(@as(usize, 2), m3.periods[2].event_count);
+    try testing.expectEqualStrings("2300 BC", m3.periods[2].text);
+    try testing.expectEqualStrings(
         "New styles of pottery and ways of burying the dead appear.",
         m3.events[m3.periods[2].event_start + 1],
     );
-    try std.testing.expectEqual(@as(usize, 2), m3.periods[3].event_count);
+    try testing.expectEqual(@as(usize, 2), m3.periods[3].event_count);
 
     // 4: continuation after multi-event periods, sections with <br>.
     const m4 = models.items[4];
-    try std.testing.expectEqual(@as(usize, 2), m4.sections.len);
-    try std.testing.expectEqualStrings("2023 Q1 <br> Release Personal Tier", m4.sections[0]);
-    try std.testing.expectEqual(@as(usize, 4), m4.periods.len);
-    try std.testing.expectEqual(@as(usize, 3), m4.periods[0].event_count);
-    try std.testing.expectEqual(@as(usize, 3), m4.periods[2].event_count);
-    try std.testing.expectEqualStrings("sub-point 1c", m4.events[m4.periods[0].event_start + 2]);
+    try testing.expectEqual(@as(usize, 2), m4.sections.len);
+    try testing.expectEqualStrings("2023 Q1 <br> Release Personal Tier", m4.sections[0]);
+    try testing.expectEqual(@as(usize, 4), m4.periods.len);
+    try testing.expectEqual(@as(usize, 3), m4.periods[0].event_count);
+    try testing.expectEqual(@as(usize, 3), m4.periods[2].event_count);
+    try testing.expectEqualStrings("sub-point 1c", m4.events[m4.periods[0].event_start + 2]);
 
     // 5: TD direction.
     const m5 = models.items[5];
-    try std.testing.expectEqual(Direction.td, m5.direction);
-    try std.testing.expectEqual(@as(usize, 4), m5.periods.len);
+    try testing.expectEqual(Direction.td, m5.direction);
+    try testing.expectEqual(@as(usize, 4), m5.periods.len);
 
     // 6: leading whitespace and blank lines.
     const m6 = models.items[6];
-    try std.testing.expectEqual(@as(usize, 4), m6.periods.len);
-    try std.testing.expectEqualStrings("History of Social Media Platform", m6.title.?);
+    try testing.expectEqual(@as(usize, 4), m6.periods.len);
+    try testing.expectEqualStrings("History of Social Media Platform", m6.title.?);
 
     // 7-13: config/theme variants; 7 has four periods, the rest seven.
     for (models.items[7..], 7..) |model, index| {
         if (index == 7) {
-            try std.testing.expectEqual(@as(usize, 4), model.periods.len);
+            try testing.expectEqual(@as(usize, 4), model.periods.len);
         } else {
-            try std.testing.expectEqual(@as(usize, 7), model.periods.len);
+            try testing.expectEqual(@as(usize, 7), model.periods.len);
         }
-        try std.testing.expectEqualStrings("History of Social Media Platform", model.title.?);
+        try testing.expectEqualStrings("History of Social Media Platform", model.title.?);
     }
 }
 
 test "all timeline docs examples render deterministic finite SVG" {
-    var parse_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var parse_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer parse_state.deinit();
     const docs = try loadTimelineDocs(parse_state.allocator());
-    try std.testing.expectEqual(@as(usize, 14), docs.len);
+    try testing.expectEqual(@as(usize, 14), docs.len);
 
     for (docs, 0..) |raw, index| {
         const source = testStripFrontmatter(raw);
-        var state_a: std.heap.ArenaAllocator = .init(std.testing.allocator);
+        var state_a: std.heap.ArenaAllocator = .init(testing.allocator);
         defer state_a.deinit();
-        var state_b: std.heap.ArenaAllocator = .init(std.testing.allocator);
+        var state_b: std.heap.ArenaAllocator = .init(testing.allocator);
         defer state_b.deinit();
         const bytes_a = try renderChecked(state_a.allocator(), source);
         const bytes_b = try renderChecked(state_b.allocator(), source);
-        try std.testing.expectEqualStrings(bytes_a, bytes_b);
-        try std.testing.expect(mem.find(u8, bytes_a, "&lt;br") == null);
+        try testing.expectEqualStrings(bytes_a, bytes_b);
+        try testing.expect(mem.find(u8, bytes_a, "&lt;br") == null);
         switch (index) {
             0 => {
                 try expectContains(bytes_a, "History of Social Media Platform");
@@ -1476,7 +1496,7 @@ test "all timeline docs examples render deterministic finite SVG" {
 }
 
 test "timeline parse handles punctuation, links, directions, and errors" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
@@ -1485,23 +1505,23 @@ test "timeline parse handles punctuation, links, directions, and errors" {
         "  section ;a;bc-123;\n" ++
         "  ;ta;sk1;: ;ev;ent1; : ;ev;ent2; : ;ev;ent3;\n";
     const m = try parse(arena, semis);
-    try std.testing.expectEqualStrings(";my;title;", m.title.?);
-    try std.testing.expectEqualStrings(";a;bc-123;", m.sections[0]);
-    try std.testing.expectEqualStrings(";ta;sk1;", m.periods[0].text);
-    try std.testing.expectEqual(@as(usize, 3), m.periods[0].event_count);
-    try std.testing.expectEqualStrings(";ev;ent1;", m.events[0]);
-    try std.testing.expectEqualStrings(";ev;ent2;", m.events[1]);
-    try std.testing.expectEqualStrings(";ev;ent3;", m.events[2]);
+    try testing.expectEqualStrings(";my;title;", m.title.?);
+    try testing.expectEqualStrings(";a;bc-123;", m.sections[0]);
+    try testing.expectEqualStrings(";ta;sk1;", m.periods[0].text);
+    try testing.expectEqual(@as(usize, 3), m.periods[0].event_count);
+    try testing.expectEqualStrings(";ev;ent1;", m.events[0]);
+    try testing.expectEqualStrings(";ev;ent2;", m.events[1]);
+    try testing.expectEqualStrings(";ev;ent3;", m.events[2]);
 
     const hashes = "timeline\n" ++
         "  title #my#title#\n" ++
         "  section #a#bc-123#\n" ++
         "  task1: #ev#ent1# : #ev#ent2# : #ev#ent3#\n";
     const mh = try parse(arena, hashes);
-    try std.testing.expectEqualStrings("#my#title#", mh.title.?);
-    try std.testing.expectEqualStrings("#a#bc-123#", mh.sections[0]);
-    try std.testing.expectEqualStrings("#ev#ent1#", mh.events[0]);
-    try std.testing.expectEqualStrings("#ev#ent3#", mh.events[2]);
+    try testing.expectEqualStrings("#my#title#", mh.title.?);
+    try testing.expectEqualStrings("#a#bc-123#", mh.sections[0]);
+    try testing.expectEqualStrings("#ev#ent1#", mh.events[0]);
+    try testing.expectEqualStrings("#ev#ent3#", mh.events[2]);
 
     const links = "timeline\n" ++
         "  section abc-123\n" ++
@@ -1509,48 +1529,48 @@ test "timeline parse handles punctuation, links, directions, and errors" {
         "  task2: event2: event3\n" ++
         "       : event4: event5\n";
     const ml = try parse(arena, links);
-    try std.testing.expectEqual(@as(usize, 2), ml.periods.len);
-    try std.testing.expectEqual(@as(usize, 1), ml.periods[0].event_count);
-    try std.testing.expectEqualStrings("[event1](http://example.com)", ml.events[0]);
-    try std.testing.expectEqual(@as(usize, 4), ml.periods[1].event_count);
-    try std.testing.expectEqualStrings("event4", ml.events[3]);
-    try std.testing.expectEqualStrings("event5", ml.events[4]);
+    try testing.expectEqual(@as(usize, 2), ml.periods.len);
+    try testing.expectEqual(@as(usize, 1), ml.periods[0].event_count);
+    try testing.expectEqualStrings("[event1](http://example.com)", ml.events[0]);
+    try testing.expectEqual(@as(usize, 4), ml.periods[1].event_count);
+    try testing.expectEqualStrings("event4", ml.events[3]);
+    try testing.expectEqualStrings("event5", ml.events[4]);
 
     const td = try parse(arena, "timeline TD\nsection abc-123\n");
-    try std.testing.expectEqual(Direction.td, td.direction);
-    try std.testing.expectEqual(@as(usize, 1), td.sections.len);
-    try std.testing.expectEqual(@as(usize, 0), td.periods.len);
+    try testing.expectEqual(Direction.td, td.direction);
+    try testing.expectEqual(@as(usize, 1), td.sections.len);
+    try testing.expectEqual(@as(usize, 0), td.periods.len);
     const lr = try parse(arena, "timeline LR\nsection abc-123\n");
-    try std.testing.expectEqual(Direction.lr, lr.direction);
+    try testing.expectEqual(Direction.lr, lr.direction);
 
     const bare = try parse(arena, "timeline\nsection abc-123\n task1\n task2\n");
-    try std.testing.expectEqual(@as(usize, 2), bare.periods.len);
-    try std.testing.expectEqual(@as(usize, 0), bare.periods[0].event_count);
-    try std.testing.expectEqualStrings("task2", bare.periods[1].text);
+    try testing.expectEqual(@as(usize, 2), bare.periods.len);
+    try testing.expectEqual(@as(usize, 0), bare.periods[0].event_count);
+    try testing.expectEqualStrings("task2", bare.periods[1].text);
 
     const access_source = "timeline\n" ++
         "accTitle: a neat title\n" ++
         "accDescr {\n  first line\n  second line\n}\n" ++
         "2002 : x\n";
     const access = try parse(arena, access_source);
-    try std.testing.expectEqualStrings("a neat title", access.acc_title.?);
-    try std.testing.expectEqualStrings("first line\nsecond line", access.acc_descr.?);
+    try testing.expectEqualStrings("a neat title", access.acc_title.?);
+    try testing.expectEqualStrings("first line\nsecond line", access.acc_descr.?);
 
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, ""));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "flowchart LR\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "timeline XX\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "timeline LR extra\n"));
-    try std.testing.expectError(error.EventWithoutPeriod, parse(arena, "timeline\n: orphan\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, ""));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "flowchart LR\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "timeline XX\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "timeline LR extra\n"));
+    try testing.expectError(error.EventWithoutPeriod, parse(arena, "timeline\n: orphan\n"));
 }
 
 test "timeline layout edge cases stay finite and inside the view box" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
     const empty = try renderScene(arena, "timeline\n", .{});
     try expectSceneFiniteInside(&empty);
-    try std.testing.expectEqual(@as(usize, 0), empty.items.len);
+    try testing.expectEqual(@as(usize, 0), empty.items.len);
 
     const sources = [_][]const u8{
         "timeline\n2002\n",
@@ -1564,7 +1584,7 @@ test "timeline layout edge cases stay finite and inside the view box" {
     for (sources) |source| {
         const sc = try renderScene(arena, source, .{});
         try expectSceneFiniteInside(&sc);
-        try std.testing.expect(sc.view_box.w > 0);
+        try testing.expect(sc.view_box.w > 0);
     }
 
     const long_word = try renderScene(
@@ -1579,11 +1599,11 @@ test "timeline layout edge cases stay finite and inside the view box" {
     for (long_word.items) |item| {
         if (item == .text) text_count += 1;
     }
-    try std.testing.expect(text_count >= 4);
+    try testing.expect(text_count >= 4);
 }
 
 test "timeline renders a generated 50-period diagram deterministically" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
@@ -1606,15 +1626,15 @@ test "timeline renders a generated 50-period diagram deterministically" {
             event_count += 2;
         }
     }
-    try std.testing.expectEqual(@as(usize, 50), period_count);
+    try testing.expectEqual(@as(usize, 50), period_count);
 
     const model = try parse(arena, source.items);
-    try std.testing.expectEqual(@as(usize, 50), model.periods.len);
-    try std.testing.expectEqual(@as(usize, 100), model.events.len);
+    try testing.expectEqual(@as(usize, 50), model.periods.len);
+    try testing.expectEqual(@as(usize, 100), model.events.len);
 
     const bytes_a = try renderChecked(arena, source.items);
     const bytes_b = try renderChecked(arena, source.items);
-    try std.testing.expectEqualStrings(bytes_a, bytes_b);
+    try testing.expectEqualStrings(bytes_a, bytes_b);
     try expectContains(bytes_a, "Generated Timeline");
     try expectContains(bytes_a, ">2049</text>");
 

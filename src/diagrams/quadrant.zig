@@ -15,6 +15,8 @@
 
 const std = @import("std");
 const ascii = std.ascii;
+const assert = std.debug.assert;
+const Io = std.Io;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
@@ -58,10 +60,19 @@ pub const PointStyle = struct {
 
 pub const Point = struct {
     label: []const u8,
-    class_name: []const u8 = "",
+    class_name: []const u8,
     x: f32,
     y: f32,
-    style: PointStyle = .{},
+    style: PointStyle,
+    pub fn init(label: []const u8, x: f32, y: f32) Point {
+        return .{
+            .label = label,
+            .x = x,
+            .y = y,
+            .class_name = "",
+            .style = .{},
+        };
+    }
 };
 
 pub const ClassDef = struct {
@@ -70,17 +81,28 @@ pub const ClassDef = struct {
 };
 
 pub const Model = struct {
-    title: ?[]const u8 = null,
-    acc_title: ?[]const u8 = null,
-    acc_descr: ?[]const u8 = null,
-    x_low: ?[]const u8 = null,
-    x_high: ?[]const u8 = null,
-    y_low: ?[]const u8 = null,
-    y_high: ?[]const u8 = null,
-    /// Quadrant 1 is top right, 2 top left, 3 bottom left, 4 bottom right.
-    quadrants: [4]?[]const u8 = .{ null, null, null, null },
-    points: []const Point = &.{},
-    classes: []const ClassDef = &.{},
+    title: ?[]const u8,
+    acc_title: ?[]const u8,
+    acc_descr: ?[]const u8,
+    x_low: ?[]const u8,
+    x_high: ?[]const u8,
+    y_low: ?[]const u8,
+    y_high: ?[]const u8,
+    /// Quadrant 1 is top right, 2,
+    points: []const Point,
+    classes: []const ClassDef,
+    pub const empty: Model = .{
+        .title = null,
+        .acc_title = null,
+        .acc_descr = null,
+        .x_low = null,
+        .x_high = null,
+        .y_low = null,
+        .y_high = null,
+        .quadrants = .{ null, null, null, null },
+        .points = &.{},
+        .classes = &.{},
+    };
 };
 
 const LineIterator = struct {
@@ -98,7 +120,7 @@ const LineIterator = struct {
 
 const Parser = struct {
     arena: Allocator,
-    model: Model = .{},
+    model: Model = .empty,
     points: std.ArrayList(Point) = .empty,
     classes: std.ArrayList(ClassDef) = .empty,
     lines: LineIterator,
@@ -329,12 +351,14 @@ fn parseHexColor(raw: []const u8) ?scene.Color {
             .r = hexDigit(hex_text[0]) * 17,
             .g = hexDigit(hex_text[1]) * 17,
             .b = hexDigit(hex_text[2]) * 17,
+            .a = 1.0,
         };
     }
     return .{
         .r = hexDigit(hex_text[0]) * 16 + hexDigit(hex_text[1]),
         .g = hexDigit(hex_text[2]) * 16 + hexDigit(hex_text[3]),
         .b = hexDigit(hex_text[4]) * 16 + hexDigit(hex_text[5]),
+        .a = 1.0,
     };
 }
 
@@ -503,7 +527,7 @@ fn emitAxes(arena: Allocator, items: *std.ArrayList(scene.Item), th: Theme, fram
         const y = top + frac * frame.side;
         op = pushSegment(ops, op, .{ .x = left, .y = y }, .{ .x = left - tick_length, .y = y });
     }
-    std.debug.assert(op == ops.len);
+    assert(op == ops.len);
     items.appendAssumeCapacity(.{ .path = .{ .ops = ops, .paint = .{
         .stroke = th.line_color,
         .stroke_width = th.stroke_width,
@@ -830,7 +854,7 @@ fn pointCandidates(cx: f32, cy: f32, reach: f32, w: f32, h: f32) [candidate_coun
         }, .end);
         index += 1;
     }
-    std.debug.assert(index == candidate_count);
+    assert(index == candidate_count);
     return out;
 }
 
@@ -1154,7 +1178,7 @@ fn stripFrontmatter(source: []const u8) []const u8 {
 
 fn renderSvg(arena: Allocator, source: []const u8, opts: Options) ![]const u8 {
     const sc = try renderScene(arena, source, opts);
-    var out: std.Io.Writer.Allocating = .init(arena);
+    var out: Io.Writer.Allocating = .init(arena);
     try svg_mod.write(&sc, &out.writer);
     return out.written();
 }
@@ -1404,7 +1428,7 @@ test "renders all 3 docs examples" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const docs_json = try std.Io.Dir.cwd().readFileAlloc(
+    const docs_json = try Io.Dir.cwd().readFileAlloc(
         testing.io,
         "corpus/mermaid-12.1.0/docs/quadrant-docs.json",
         arena,

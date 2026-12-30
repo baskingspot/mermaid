@@ -30,8 +30,11 @@
 
 const std = @import("std");
 const ascii = std.ascii;
+const print = std.debug.print;
+const Io = std.Io;
 const mem = std.mem;
 const Allocator = mem.Allocator;
+const testing = std.testing;
 
 const options = @import("../options.zig");
 const Options = options.Options;
@@ -68,11 +71,21 @@ pub const NodeKind = enum {
 /// every child index is smaller than its parent's index.
 pub const Node = struct {
     kind: NodeKind,
-    text: []const u8 = "",
-    min: u32 = 0,
-    max: ?u32 = null,
-    child_start: u32 = 0,
-    child_count: u32 = 0,
+    text: []const u8,
+    min: u32,
+    max: ?u32,
+    child_start: u32,
+    child_count: u32,
+    pub fn init(kind: NodeKind) Node {
+        return .{
+            .kind = kind,
+            .text = "",
+            .min = 0,
+            .max = null,
+            .child_start = 0,
+            .child_count = 0,
+        };
+    }
 };
 
 pub const Rule = struct {
@@ -83,13 +96,22 @@ pub const Rule = struct {
 /// Arena-owned railroad model. `title` is the visible title (`title "..."`);
 /// `acc_title` and `acc_descr` are the accessibility metadata.
 pub const Model = struct {
-    notation: Notation = .ebnf,
-    title: ?[]const u8 = null,
-    acc_title: ?[]const u8 = null,
-    acc_descr: ?[]const u8 = null,
-    nodes: []const Node = &.{},
-    children: []const u32 = &.{},
-    rules: []const Rule = &.{},
+    notation: Notation,
+    title: ?[]const u8,
+    acc_title: ?[]const u8,
+    acc_descr: ?[]const u8,
+    nodes: []const Node,
+    children: []const u32,
+    rules: []const Rule,
+    pub const empty: Model = .{
+        .notation = .ebnf,
+        .title = null,
+        .acc_title = null,
+        .acc_descr = null,
+        .nodes = &.{},
+        .children = &.{},
+        .rules = &.{},
+    };
 };
 
 // ---------------------------------------------------------------------------
@@ -105,7 +127,7 @@ const Parser = struct {
     nodes: std.ArrayList(Node) = .empty,
     children: std.ArrayList(u32) = .empty,
     rules: std.ArrayList(Rule) = .empty,
-    model: Model = .{},
+    model: Model = .empty,
 
     fn addNode(self: *Parser, node: Node) Error!u32 {
         const index = self.nodes.items.len;
@@ -1852,14 +1874,14 @@ pub fn renderScene(arena: Allocator, text: []const u8, opts: Options) Error!scen
 
 fn renderSvg(arena: Allocator, source: []const u8, opts: Options) ![]const u8 {
     const sc = try renderScene(arena, source, opts);
-    var out: std.Io.Writer.Allocating = .init(arena);
+    var out: Io.Writer.Allocating = .init(arena);
     try svg_mod.write(&sc, &out.writer);
     return out.written();
 }
 
 fn readDocs(arena: Allocator) ![]const std.json.Value {
-    const bytes = try std.Io.Dir.cwd().readFileAlloc(
-        std.testing.io,
+    const bytes = try Io.Dir.cwd().readFileAlloc(
+        testing.io,
         "corpus/mermaid-12.1.0/docs/railroad-docs.json",
         arena,
         .limited(1 << 20),
@@ -1874,26 +1896,26 @@ fn kidsOf(model: Model, index: u32) []const u32 {
 }
 
 fn expectPointInside(point: scene.Point, box: scene.Rect) !void {
-    try std.testing.expect(point.isFinite());
-    try std.testing.expect(point.x >= box.x - 0.01);
-    try std.testing.expect(point.y >= box.y - 0.01);
-    try std.testing.expect(point.x <= box.x + box.w + 0.01);
-    try std.testing.expect(point.y <= box.y + box.h + 0.01);
+    try testing.expect(point.isFinite());
+    try testing.expect(point.x >= box.x - 0.01);
+    try testing.expect(point.y >= box.y - 0.01);
+    try testing.expect(point.x <= box.x + box.w + 0.01);
+    try testing.expect(point.y <= box.y + box.h + 0.01);
 }
 
 fn expectRectInside(rect: scene.Rect, box: scene.Rect) !void {
-    try std.testing.expect(rect.isFinite());
-    try std.testing.expect(rect.x >= box.x - 0.01);
-    try std.testing.expect(rect.y >= box.y - 0.01);
-    try std.testing.expect(rect.x + rect.w <= box.x + box.w + 0.01);
-    try std.testing.expect(rect.y + rect.h <= box.y + box.h + 0.01);
+    try testing.expect(rect.isFinite());
+    try testing.expect(rect.x >= box.x - 0.01);
+    try testing.expect(rect.y >= box.y - 0.01);
+    try testing.expect(rect.x + rect.w <= box.x + box.w + 0.01);
+    try testing.expect(rect.y + rect.h <= box.y + box.h + 0.01);
 }
 
 fn expectSceneInside(sc: *const scene.Scene) !void {
     const box = sc.view_box;
-    try std.testing.expect(box.isFinite());
-    try std.testing.expect(box.w > 0);
-    try std.testing.expect(box.h > 0);
+    try testing.expect(box.isFinite());
+    try testing.expect(box.w > 0);
+    try testing.expect(box.h > 0);
     for (sc.items) |item| {
         switch (item) {
             .rect => |rect| try expectRectInside(rect.rect, box),
@@ -1912,18 +1934,18 @@ fn expectSceneInside(sc: *const scene.Scene) !void {
                         try expectPointInside(cubic.to, box);
                     },
                     .arc_to => |arc| {
-                        try std.testing.expect(std.math.isFinite(arc.rx));
-                        try std.testing.expect(std.math.isFinite(arc.ry));
-                        try std.testing.expect(arc.rx > 0);
-                        try std.testing.expect(arc.ry > 0);
+                        try testing.expect(std.math.isFinite(arc.rx));
+                        try testing.expect(std.math.isFinite(arc.ry));
+                        try testing.expect(arc.rx > 0);
+                        try testing.expect(arc.ry > 0);
                         try expectPointInside(arc.to, box);
                     },
                     .close => {},
                 };
             },
             .text => |t| {
-                try std.testing.expect(t.pos.isFinite());
-                try std.testing.expect(t.size > 0);
+                try testing.expect(t.pos.isFinite());
+                try testing.expect(t.size > 0);
                 try expectPointInside(t.pos, box);
             },
         }
@@ -1942,243 +1964,243 @@ fn expectTextExtentsInside(sc: *const scene.Scene, opts: Options) !void {
                 .middle => t.pos.x - width / 2.0,
                 .end => t.pos.x - width,
             };
-            try std.testing.expect(left >= box.x - 0.01);
-            try std.testing.expect(left + width <= box.x + box.w + 0.01);
-            try std.testing.expect(t.pos.y - t.size / 2.0 >= box.y - 0.01);
-            try std.testing.expect(t.pos.y + t.size / 2.0 <= box.y + box.h + 0.01);
+            try testing.expect(left >= box.x - 0.01);
+            try testing.expect(left + width <= box.x + box.w + 0.01);
+            try testing.expect(t.pos.y - t.size / 2.0 >= box.y - 0.01);
+            try testing.expect(t.pos.y + t.size / 2.0 <= box.y + box.h + 0.01);
         },
         else => {},
     };
 }
 
 fn expectSvgValid(bytes: []const u8) !void {
-    try std.testing.expectStringStartsWith(bytes, "<svg ");
-    try std.testing.expectStringEndsWith(bytes, "</svg>");
-    try std.testing.expect(mem.find(u8, bytes, "viewBox=\"") != null);
-    try std.testing.expect(mem.find(u8, bytes, "NaN") == null);
-    try std.testing.expect(mem.find(u8, bytes, "Infinity") == null);
-    try std.testing.expect(mem.find(u8, bytes, "-0\"") == null);
-    try std.testing.expect(mem.find(u8, bytes, "-0 ") == null);
+    try testing.expectStringStartsWith(bytes, "<svg ");
+    try testing.expectStringEndsWith(bytes, "</svg>");
+    try testing.expect(mem.find(u8, bytes, "viewBox=\"") != null);
+    try testing.expect(mem.find(u8, bytes, "NaN") == null);
+    try testing.expect(mem.find(u8, bytes, "Infinity") == null);
+    try testing.expect(mem.find(u8, bytes, "-0\"") == null);
+    try testing.expect(mem.find(u8, bytes, "-0 ") == null);
 }
 
 test "parse docs examples: EBNF structures" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const docs = try readDocs(arena);
-    try std.testing.expectEqual(@as(usize, 14), docs.len);
+    try testing.expectEqual(@as(usize, 14), docs.len);
 
     const digit_model = try parse(arena, docs[0].string);
-    try std.testing.expectEqual(Notation.ebnf, digit_model.notation);
-    try std.testing.expectEqualStrings("Digit Definition", digit_model.title.?);
-    try std.testing.expectEqual(@as(usize, 1), digit_model.rules.len);
+    try testing.expectEqual(Notation.ebnf, digit_model.notation);
+    try testing.expectEqualStrings("Digit Definition", digit_model.title.?);
+    try testing.expectEqual(@as(usize, 1), digit_model.rules.len);
     const digit_root = digit_model.rules[0].root;
     const digit_node = digit_model.nodes[digit_root];
-    try std.testing.expectEqual(NodeKind.choice, digit_node.kind);
-    try std.testing.expectEqual(@as(u32, 10), digit_node.child_count);
+    try testing.expectEqual(NodeKind.choice, digit_node.kind);
+    try testing.expectEqual(@as(u32, 10), digit_node.child_count);
     const digit_kids = kidsOf(digit_model, digit_root);
-    try std.testing.expectEqualStrings("0", digit_model.nodes[digit_kids[0]].text);
-    try std.testing.expectEqualStrings("9", digit_model.nodes[digit_kids[9]].text);
+    try testing.expectEqualStrings("0", digit_model.nodes[digit_kids[0]].text);
+    try testing.expectEqualStrings("9", digit_model.nodes[digit_kids[9]].text);
 
     const greeting = try parse(arena, docs[2].string);
     const greeting_node = greeting.nodes[greeting.rules[0].root];
-    try std.testing.expectEqual(NodeKind.sequence, greeting_node.kind);
-    try std.testing.expectEqual(@as(u32, 3), greeting_node.child_count);
+    try testing.expectEqual(NodeKind.sequence, greeting_node.kind);
+    try testing.expectEqual(@as(u32, 3), greeting_node.child_count);
     const greeting_kids = kidsOf(greeting, greeting.rules[0].root);
-    try std.testing.expectEqualStrings("Hello", greeting.nodes[greeting_kids[0]].text);
-    try std.testing.expectEqualStrings(" ", greeting.nodes[greeting_kids[1]].text);
-    try std.testing.expectEqualStrings("World", greeting.nodes[greeting_kids[2]].text);
+    try testing.expectEqualStrings("Hello", greeting.nodes[greeting_kids[0]].text);
+    try testing.expectEqualStrings(" ", greeting.nodes[greeting_kids[1]].text);
+    try testing.expectEqualStrings("World", greeting.nodes[greeting_kids[2]].text);
 
     const number = try parse(arena, docs[4].string);
-    try std.testing.expectEqual(@as(usize, 3), number.rules.len);
-    try std.testing.expectEqualStrings("Optional Sign", number.title.?);
+    try testing.expectEqual(@as(usize, 3), number.rules.len);
+    try testing.expectEqualStrings("Optional Sign", number.title.?);
     const number_node = number.nodes[number.rules[1].root];
-    try std.testing.expectEqual(NodeKind.sequence, number_node.kind);
+    try testing.expectEqual(NodeKind.sequence, number_node.kind);
     const number_kids = kidsOf(number, number.rules[1].root);
     const optional_node = number.nodes[number_kids[0]];
-    try std.testing.expectEqual(NodeKind.optional, optional_node.kind);
+    try testing.expectEqual(NodeKind.optional, optional_node.kind);
     const optional_kid = kidsOf(number, number_kids[0])[0];
-    try std.testing.expectEqual(NodeKind.nonterminal, number.nodes[optional_kid].kind);
-    try std.testing.expectEqualStrings("sign", number.nodes[optional_kid].text);
+    try testing.expectEqual(NodeKind.nonterminal, number.nodes[optional_kid].kind);
+    try testing.expectEqualStrings("sign", number.nodes[optional_kid].text);
     const plus_node = number.nodes[number_kids[1]];
-    try std.testing.expectEqual(NodeKind.repetition, plus_node.kind);
-    try std.testing.expectEqual(@as(u32, 1), plus_node.min);
-    try std.testing.expect(plus_node.max == null);
+    try testing.expectEqual(NodeKind.repetition, plus_node.kind);
+    try testing.expectEqual(@as(u32, 1), plus_node.min);
+    try testing.expect(plus_node.max == null);
 
     const identifier = try parse(arena, docs[5].string);
     const id_kids = kidsOf(identifier, identifier.rules[0].root);
     const star_node = identifier.nodes[id_kids[1]];
-    try std.testing.expectEqual(NodeKind.repetition, star_node.kind);
-    try std.testing.expectEqual(@as(u32, 0), star_node.min);
-    try std.testing.expect(star_node.max == null);
+    try testing.expectEqual(NodeKind.repetition, star_node.kind);
+    try testing.expectEqual(@as(u32, 0), star_node.min);
+    try testing.expect(star_node.max == null);
     const star_kid = kidsOf(identifier, id_kids[1])[0];
-    try std.testing.expectEqual(NodeKind.choice, identifier.nodes[star_kid].kind);
-    try std.testing.expectEqual(@as(u32, 3), identifier.nodes[star_kid].child_count);
+    try testing.expectEqual(NodeKind.choice, identifier.nodes[star_kid].kind);
+    try testing.expectEqual(@as(u32, 3), identifier.nodes[star_kid].child_count);
 
     const json_model = try parse(arena, docs[8].string);
-    try std.testing.expectEqualStrings("JSON Grammar", json_model.title.?);
-    try std.testing.expectEqual(@as(usize, 5), json_model.rules.len);
-    try std.testing.expectEqualStrings("json", json_model.rules[0].name);
-    try std.testing.expectEqualStrings("element", json_model.rules[1].name);
-    try std.testing.expectEqualStrings("member", json_model.rules[4].name);
+    try testing.expectEqualStrings("JSON Grammar", json_model.title.?);
+    try testing.expectEqual(@as(usize, 5), json_model.rules.len);
+    try testing.expectEqualStrings("json", json_model.rules[0].name);
+    try testing.expectEqualStrings("element", json_model.rules[1].name);
+    try testing.expectEqualStrings("member", json_model.rules[4].name);
 }
 
 test "parse docs examples: ABNF, PEG, and IR structures" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const docs = try readDocs(arena);
 
     const email = try parse(arena, docs[9].string);
-    try std.testing.expectEqual(Notation.abnf, email.notation);
-    try std.testing.expectEqualStrings("Email Address", email.title.?);
-    try std.testing.expectEqual(@as(usize, 4), email.rules.len);
+    try testing.expectEqual(Notation.abnf, email.notation);
+    try testing.expectEqualStrings("Email Address", email.title.?);
+    try testing.expectEqual(@as(usize, 4), email.rules.len);
     const address_node = email.nodes[email.rules[0].root];
-    try std.testing.expectEqual(NodeKind.sequence, address_node.kind);
-    try std.testing.expectEqual(@as(u32, 3), address_node.child_count);
+    try testing.expectEqual(NodeKind.sequence, address_node.kind);
+    try testing.expectEqual(@as(u32, 3), address_node.child_count);
     const address_kids = kidsOf(email, email.rules[0].root);
-    try std.testing.expectEqualStrings("local-part", email.nodes[address_kids[0]].text);
-    try std.testing.expectEqualStrings("@", email.nodes[address_kids[1]].text);
+    try testing.expectEqualStrings("local-part", email.nodes[address_kids[0]].text);
+    try testing.expectEqualStrings("@", email.nodes[address_kids[1]].text);
     const local = email.nodes[email.rules[1].root];
-    try std.testing.expectEqual(NodeKind.repetition, local.kind);
-    try std.testing.expectEqual(@as(u32, 1), local.min);
-    try std.testing.expect(local.max == null);
+    try testing.expectEqual(NodeKind.repetition, local.kind);
+    try testing.expectEqual(@as(u32, 1), local.min);
+    try testing.expect(local.max == null);
     const local_kid = kidsOf(email, email.rules[1].root)[0];
-    try std.testing.expectEqual(NodeKind.choice, email.nodes[local_kid].kind);
-    try std.testing.expectEqual(@as(u32, 4), email.nodes[local_kid].child_count);
+    try testing.expectEqual(NodeKind.choice, email.nodes[local_kid].kind);
+    try testing.expectEqual(@as(u32, 4), email.nodes[local_kid].child_count);
 
     const phone = try parse(arena, docs[10].string);
-    try std.testing.expectEqualStrings("Phone Number", phone.title.?);
+    try testing.expectEqualStrings("Phone Number", phone.title.?);
     const phone_node = phone.nodes[phone.rules[0].root];
-    try std.testing.expectEqual(NodeKind.sequence, phone_node.kind);
-    try std.testing.expectEqual(@as(u32, 2), phone_node.child_count);
+    try testing.expectEqual(NodeKind.sequence, phone_node.kind);
+    try testing.expectEqual(@as(u32, 2), phone_node.child_count);
     const phone_kids = kidsOf(phone, phone.rules[0].root);
-    try std.testing.expectEqual(NodeKind.optional, phone.nodes[phone_kids[0]].kind);
+    try testing.expectEqual(NodeKind.optional, phone.nodes[phone_kids[0]].kind);
 
     const calc = try parse(arena, docs[11].string);
-    try std.testing.expectEqual(Notation.peg, calc.notation);
-    try std.testing.expectEqualStrings("Calculator Grammar", calc.title.?);
-    try std.testing.expectEqual(@as(usize, 5), calc.rules.len);
-    try std.testing.expectEqualStrings("Expression", calc.rules[0].name);
+    try testing.expectEqual(Notation.peg, calc.notation);
+    try testing.expectEqualStrings("Calculator Grammar", calc.title.?);
+    try testing.expectEqual(@as(usize, 5), calc.rules.len);
+    try testing.expectEqualStrings("Expression", calc.rules[0].name);
     const expr_kids = kidsOf(calc, calc.rules[0].root);
     const repeat_node = calc.nodes[expr_kids[1]];
-    try std.testing.expectEqual(NodeKind.repetition, repeat_node.kind);
-    try std.testing.expectEqual(@as(u32, 0), repeat_node.min);
+    try testing.expectEqual(NodeKind.repetition, repeat_node.kind);
+    try testing.expectEqual(@as(u32, 0), repeat_node.min);
     const repeat_kid = kidsOf(calc, expr_kids[1])[0];
-    try std.testing.expectEqual(NodeKind.sequence, calc.nodes[repeat_kid].kind);
+    try testing.expectEqual(NodeKind.sequence, calc.nodes[repeat_kid].kind);
 
     const ident = try parse(arena, docs[12].string);
-    try std.testing.expectEqualStrings("Identifiers (keywords excluded)", ident.title.?);
+    try testing.expectEqualStrings("Identifiers (keywords excluded)", ident.title.?);
     const ident_kids = kidsOf(ident, ident.rules[0].root);
     const special_node = ident.nodes[ident_kids[0]];
-    try std.testing.expectEqual(NodeKind.special, special_node.kind);
-    try std.testing.expectEqualStrings("!Keyword", special_node.text);
+    try testing.expectEqual(NodeKind.special, special_node.kind);
+    try testing.expectEqualStrings("!Keyword", special_node.text);
 
     const ir = try parse(arena, docs[13].string);
-    try std.testing.expectEqual(Notation.railroad, ir.notation);
-    try std.testing.expectEqualStrings("Expression Grammar", ir.title.?);
-    try std.testing.expectEqual(@as(usize, 5), ir.rules.len);
+    try testing.expectEqual(Notation.railroad, ir.notation);
+    try testing.expectEqualStrings("Expression Grammar", ir.title.?);
+    try testing.expectEqual(@as(usize, 5), ir.rules.len);
     const ir_expr = ir.nodes[ir.rules[0].root];
-    try std.testing.expectEqual(NodeKind.sequence, ir_expr.kind);
+    try testing.expectEqual(NodeKind.sequence, ir_expr.kind);
     const ir_kids = kidsOf(ir, ir.rules[0].root);
-    try std.testing.expectEqualStrings("term", ir.nodes[ir_kids[0]].text);
-    try std.testing.expectEqual(NodeKind.repetition, ir.nodes[ir_kids[1]].kind);
-    try std.testing.expectEqual(@as(u32, 0), ir.nodes[ir_kids[1]].min);
+    try testing.expectEqualStrings("term", ir.nodes[ir_kids[0]].text);
+    try testing.expectEqual(NodeKind.repetition, ir.nodes[ir_kids[1]].kind);
+    try testing.expectEqual(@as(u32, 0), ir.nodes[ir_kids[1]].min);
     const digit_ir = ir.nodes[ir.rules[4].root];
-    try std.testing.expectEqual(NodeKind.choice, digit_ir.kind);
-    try std.testing.expectEqual(@as(u32, 10), digit_ir.child_count);
+    try testing.expectEqual(NodeKind.choice, digit_ir.kind);
+    try testing.expectEqual(@as(u32, 10), digit_ir.child_count);
 }
 
 test "EBNF spec cases and errors" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
     const terminal = try parse(arena, "railroad-ebnf-beta\nrule = \"terminal\" ;");
-    try std.testing.expectEqual(NodeKind.terminal, terminal.nodes[terminal.rules[0].root].kind);
-    try std.testing.expectEqualStrings("terminal", terminal.nodes[terminal.rules[0].root].text);
+    try testing.expectEqual(NodeKind.terminal, terminal.nodes[terminal.rules[0].root].kind);
+    try testing.expectEqualStrings("terminal", terminal.nodes[terminal.rules[0].root].text);
 
     const nonterminal = try parse(arena, "railroad-ebnf-beta\nrule = other_rule ;");
     const nonterminal_node = nonterminal.nodes[nonterminal.rules[0].root];
-    try std.testing.expectEqual(NodeKind.nonterminal, nonterminal_node.kind);
-    try std.testing.expectEqualStrings("other_rule", nonterminal_node.text);
+    try testing.expectEqual(NodeKind.nonterminal, nonterminal_node.kind);
+    try testing.expectEqualStrings("other_rule", nonterminal_node.text);
 
     const sequence = try parse(arena, "railroad-ebnf-beta\nrule = \"a\" \"b\" \"c\" ;");
-    try std.testing.expectEqual(@as(u32, 3), sequence.nodes[sequence.rules[0].root].child_count);
+    try testing.expectEqual(@as(u32, 3), sequence.nodes[sequence.rules[0].root].child_count);
 
     const choice = try parse(arena, "railroad-ebnf-beta\nrule = \"a\" | \"b\" | \"c\" ;");
-    try std.testing.expectEqual(@as(u32, 3), choice.nodes[choice.rules[0].root].child_count);
+    try testing.expectEqual(@as(u32, 3), choice.nodes[choice.rules[0].root].child_count);
 
     const w3c_optional = try parse(arena, "railroad-ebnf-beta\nrule = \"a\"? ;");
     const w3c_optional_node = w3c_optional.nodes[w3c_optional.rules[0].root];
-    try std.testing.expectEqual(NodeKind.optional, w3c_optional_node.kind);
+    try testing.expectEqual(NodeKind.optional, w3c_optional_node.kind);
 
     const iso_optional = try parse(arena, "railroad-ebnf-beta\nrule = [ \"a\" ] ;");
     const iso_optional_node = iso_optional.nodes[iso_optional.rules[0].root];
-    try std.testing.expectEqual(NodeKind.optional, iso_optional_node.kind);
+    try testing.expectEqual(NodeKind.optional, iso_optional_node.kind);
 
     const star = try parse(arena, "railroad-ebnf-beta\nrule = \"a\"* ;");
-    try std.testing.expectEqual(NodeKind.repetition, star.nodes[star.rules[0].root].kind);
-    try std.testing.expectEqual(@as(u32, 0), star.nodes[star.rules[0].root].min);
+    try testing.expectEqual(NodeKind.repetition, star.nodes[star.rules[0].root].kind);
+    try testing.expectEqual(@as(u32, 0), star.nodes[star.rules[0].root].min);
 
     const plus = try parse(arena, "railroad-ebnf-beta\nrule = \"a\"+ ;");
-    try std.testing.expectEqual(NodeKind.repetition, plus.nodes[plus.rules[0].root].kind);
-    try std.testing.expectEqual(@as(u32, 1), plus.nodes[plus.rules[0].root].min);
+    try testing.expectEqual(NodeKind.repetition, plus.nodes[plus.rules[0].root].kind);
+    try testing.expectEqual(@as(u32, 1), plus.nodes[plus.rules[0].root].min);
 
     const iso_repeat = try parse(arena, "railroad-ebnf-beta\nrule = { \"a\" } ;");
     const iso_repeat_node = iso_repeat.nodes[iso_repeat.rules[0].root];
-    try std.testing.expectEqual(NodeKind.repetition, iso_repeat_node.kind);
-    try std.testing.expectEqual(@as(u32, 0), iso_repeat.nodes[iso_repeat.rules[0].root].min);
+    try testing.expectEqual(NodeKind.repetition, iso_repeat_node.kind);
+    try testing.expectEqual(@as(u32, 0), iso_repeat.nodes[iso_repeat.rules[0].root].min);
 
     const special = try parse(arena, "railroad-ebnf-beta\nrule = ? special ? ;");
-    try std.testing.expectEqual(NodeKind.special, special.nodes[special.rules[0].root].kind);
-    try std.testing.expectEqualStrings("special", special.nodes[special.rules[0].root].text);
+    try testing.expectEqual(NodeKind.special, special.nodes[special.rules[0].root].kind);
+    try testing.expectEqualStrings("special", special.nodes[special.rules[0].root].text);
 
     const title = try parse(arena, "railroad-ebnf-beta\ntitle \"Test Grammar\"\nrule = \"a\" ;");
-    try std.testing.expectEqualStrings("Test Grammar", title.title.?);
+    try testing.expectEqualStrings("Test Grammar", title.title.?);
 
     const defines = try parse(arena, "railroad-ebnf-beta\ndefines ::= \"x\" ;");
-    try std.testing.expectEqual(@as(usize, 1), defines.rules.len);
+    try testing.expectEqual(@as(usize, 1), defines.rules.len);
 
     const comments = try parse(
         arena,
         "railroad-ebnf-beta\n(* iso comment *)\n/* block */\nrule = \"a\" , \"b\" ;",
     );
-    try std.testing.expectEqual(NodeKind.sequence, comments.nodes[comments.rules[0].root].kind);
-    try std.testing.expectEqual(@as(u32, 2), comments.nodes[comments.rules[0].root].child_count);
+    try testing.expectEqual(NodeKind.sequence, comments.nodes[comments.rules[0].root].kind);
+    try testing.expectEqual(@as(u32, 2), comments.nodes[comments.rules[0].root].child_count);
 
     const exception = try parse(arena, "railroad-ebnf-beta\nrule = \"a\" - \"b\" ;");
-    try std.testing.expectEqual(NodeKind.sequence, exception.nodes[exception.rules[0].root].kind);
+    try testing.expectEqual(NodeKind.sequence, exception.nodes[exception.rules[0].root].kind);
     const exception_kids = kidsOf(exception, exception.rules[0].root);
-    try std.testing.expectEqual(@as(usize, 3), exception_kids.len);
-    try std.testing.expectEqualStrings("-", exception.nodes[exception_kids[1]].text);
+    try testing.expectEqual(@as(usize, 3), exception_kids.len);
+    try testing.expectEqualStrings("-", exception.nodes[exception_kids[1]].text);
 
     const acc = try parse(
         arena,
         "railroad-ebnf-beta\naccTitle: Accessible\naccDescr {\n  first line\n  second line\n}\n" ++
             "rule = \"a\" ;",
     );
-    try std.testing.expectEqualStrings("Accessible", acc.acc_title.?);
-    try std.testing.expectEqualStrings("first line\nsecond line", acc.acc_descr.?);
+    try testing.expectEqualStrings("Accessible", acc.acc_title.?);
+    try testing.expectEqualStrings("first line\nsecond line", acc.acc_descr.?);
 
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "rule = \"a\" ;"));
-    try std.testing.expectError(
+    try testing.expectError(error.InvalidSyntax, parse(arena, "rule = \"a\" ;"));
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "railroad-ebnf-beta\nrule = \"a\""),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "railroad-ebnf-beta\nrule = \"unterminated ;"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "railroad-ebnf-beta\nrule = ( \"a\" ] ;"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "railroad-ebnf-beta\nrule = \"a\" $ ;"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "railroad-ebnf-beta\nrule = \"a\" ;\n/* unterminated"),
     );
@@ -2188,65 +2210,65 @@ test "EBNF spec cases and errors" {
         "%% leading comment\nrailroad-ebnf-beta\n%%{init: {}}%%\n" ++
             "rule = \"a\" ; %% trailing comment\n",
     );
-    try std.testing.expectEqual(@as(usize, 1), preprocessed.rules.len);
+    try testing.expectEqual(@as(usize, 1), preprocessed.rules.len);
 }
 
 test "ABNF spec cases and errors" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
     const string = try parse(arena, "railroad-abnf-beta\nrule = \"hello\" ;");
-    try std.testing.expectEqualStrings("hello", string.nodes[string.rules[0].root].text);
+    try testing.expectEqualStrings("hello", string.nodes[string.rules[0].root].text);
 
     const numval = try parse(arena, "railroad-abnf-beta\nrule = %x41 ;");
-    try std.testing.expectEqual(NodeKind.terminal, numval.nodes[numval.rules[0].root].kind);
-    try std.testing.expectEqualStrings("%x41", numval.nodes[numval.rules[0].root].text);
+    try testing.expectEqual(NodeKind.terminal, numval.nodes[numval.rules[0].root].kind);
+    try testing.expectEqualStrings("%x41", numval.nodes[numval.rules[0].root].text);
 
     const ref = try parse(arena, "railroad-abnf-beta\nrule = other-rule ;");
-    try std.testing.expectEqual(NodeKind.nonterminal, ref.nodes[ref.rules[0].root].kind);
-    try std.testing.expectEqualStrings("other-rule", ref.nodes[ref.rules[0].root].text);
+    try testing.expectEqual(NodeKind.nonterminal, ref.nodes[ref.rules[0].root].kind);
+    try testing.expectEqualStrings("other-rule", ref.nodes[ref.rules[0].root].text);
 
     const concat = try parse(arena, "railroad-abnf-beta\nrule = \"a\" \"b\" \"c\" ;");
-    try std.testing.expectEqual(@as(u32, 3), concat.nodes[concat.rules[0].root].child_count);
+    try testing.expectEqual(@as(u32, 3), concat.nodes[concat.rules[0].root].child_count);
 
     const alt = try parse(arena, "railroad-abnf-beta\nrule = \"a\" / \"b\" / \"c\" ;");
-    try std.testing.expectEqual(NodeKind.choice, alt.nodes[alt.rules[0].root].kind);
-    try std.testing.expectEqual(@as(u32, 3), alt.nodes[alt.rules[0].root].child_count);
+    try testing.expectEqual(NodeKind.choice, alt.nodes[alt.rules[0].root].kind);
+    try testing.expectEqual(@as(u32, 3), alt.nodes[alt.rules[0].root].child_count);
 
     const optional = try parse(arena, "railroad-abnf-beta\nrule = [ \"a\" ] ;");
-    try std.testing.expectEqual(NodeKind.optional, optional.nodes[optional.rules[0].root].kind);
+    try testing.expectEqual(NodeKind.optional, optional.nodes[optional.rules[0].root].kind);
 
     const zero_or_more = try parse(arena, "railroad-abnf-beta\nrule = *\"a\" ;");
     const zero_or_more_node = zero_or_more.nodes[zero_or_more.rules[0].root];
-    try std.testing.expectEqual(NodeKind.repetition, zero_or_more_node.kind);
-    try std.testing.expectEqual(@as(u32, 0), zero_or_more.nodes[zero_or_more.rules[0].root].min);
-    try std.testing.expect(zero_or_more.nodes[zero_or_more.rules[0].root].max == null);
+    try testing.expectEqual(NodeKind.repetition, zero_or_more_node.kind);
+    try testing.expectEqual(@as(u32, 0), zero_or_more.nodes[zero_or_more.rules[0].root].min);
+    try testing.expect(zero_or_more.nodes[zero_or_more.rules[0].root].max == null);
 
     const one_or_more = try parse(arena, "railroad-abnf-beta\nrule = 1*\"a\" ;");
-    try std.testing.expectEqual(@as(u32, 1), one_or_more.nodes[one_or_more.rules[0].root].min);
-    try std.testing.expect(one_or_more.nodes[one_or_more.rules[0].root].max == null);
+    try testing.expectEqual(@as(u32, 1), one_or_more.nodes[one_or_more.rules[0].root].min);
+    try testing.expect(one_or_more.nodes[one_or_more.rules[0].root].max == null);
 
     const bounded = try parse(arena, "railroad-abnf-beta\nrule = 2*3\"a\" ;");
-    try std.testing.expectEqual(@as(u32, 2), bounded.nodes[bounded.rules[0].root].min);
-    try std.testing.expectEqual(@as(u32, 3), bounded.nodes[bounded.rules[0].root].max.?);
+    try testing.expectEqual(@as(u32, 2), bounded.nodes[bounded.rules[0].root].min);
+    try testing.expectEqual(@as(u32, 3), bounded.nodes[bounded.rules[0].root].max.?);
 
     const exact = try parse(arena, "railroad-abnf-beta\nrule = 2\"a\" ;");
-    try std.testing.expectEqual(@as(u32, 2), exact.nodes[exact.rules[0].root].min);
-    try std.testing.expectEqual(@as(u32, 2), exact.nodes[exact.rules[0].root].max.?);
+    try testing.expectEqual(@as(u32, 2), exact.nodes[exact.rules[0].root].min);
+    try testing.expectEqual(@as(u32, 2), exact.nodes[exact.rules[0].root].max.?);
 
     const at_most_one = try parse(arena, "railroad-abnf-beta\nrule = 0*1\"a\" ;");
     const at_most_one_node = at_most_one.nodes[at_most_one.rules[0].root];
-    try std.testing.expectEqual(NodeKind.optional, at_most_one_node.kind);
+    try testing.expectEqual(NodeKind.optional, at_most_one_node.kind);
 
     const comment = try parse(
         arena,
         "railroad-abnf-beta\n; leading comment\nrule = \"a\" ;\n; trailing comment\n",
     );
-    try std.testing.expectEqual(@as(usize, 1), comment.rules.len);
+    try testing.expectEqual(@as(usize, 1), comment.rules.len);
 
     const title = try parse(arena, "railroad-abnf-beta\ntitle \"Test Grammar\"\nrule = \"a\" ;");
-    try std.testing.expectEqualStrings("Test Grammar", title.title.?);
+    try testing.expectEqualStrings("Test Grammar", title.title.?);
 
     const uri = try parse(
         arena,
@@ -2255,176 +2277,176 @@ test "ABNF spec cases and errors" {
             "scheme = ALPHA *( ALPHA / DIGIT / \"+\" / \"-\" / \".\" ) ;\n" ++
             "hier-part = \"//\" authority path-abempty ;",
     );
-    try std.testing.expectEqual(@as(usize, 3), uri.rules.len);
-    try std.testing.expectEqualStrings("URI", uri.rules[0].name);
-    try std.testing.expectEqualStrings("hier-part", uri.rules[2].name);
+    try testing.expectEqual(@as(usize, 3), uri.rules.len);
+    try testing.expectEqualStrings("URI", uri.rules[0].name);
+    try testing.expectEqualStrings("hier-part", uri.rules[2].name);
 
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "rule = \"a\" ;"));
-    try std.testing.expectError(
+    try testing.expectError(error.InvalidSyntax, parse(arena, "rule = \"a\" ;"));
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "railroad-abnf-beta\nrule = \"a\""),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "railroad-abnf-beta\nrule = %x ;"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "railroad-abnf-beta\nrule = 3*2\"a\" ;"),
     );
 }
 
 test "PEG spec cases and errors" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
     const literal = try parse(arena, "railroad-peg-beta\nrule <- \"hello\" ;");
-    try std.testing.expectEqualStrings("hello", literal.nodes[literal.rules[0].root].text);
+    try testing.expectEqualStrings("hello", literal.nodes[literal.rules[0].root].text);
 
     const ref = try parse(arena, "railroad-peg-beta\nrule <- other_rule ;");
-    try std.testing.expectEqual(NodeKind.nonterminal, ref.nodes[ref.rules[0].root].kind);
+    try testing.expectEqual(NodeKind.nonterminal, ref.nodes[ref.rules[0].root].kind);
 
     const sequence = try parse(arena, "railroad-peg-beta\nrule <- \"a\" \"b\" \"c\" ;");
-    try std.testing.expectEqual(@as(u32, 3), sequence.nodes[sequence.rules[0].root].child_count);
+    try testing.expectEqual(@as(u32, 3), sequence.nodes[sequence.rules[0].root].child_count);
 
     const choice = try parse(arena, "railroad-peg-beta\nrule <- \"a\" / \"b\" / \"c\" ;");
-    try std.testing.expectEqual(NodeKind.choice, choice.nodes[choice.rules[0].root].kind);
-    try std.testing.expectEqual(@as(u32, 3), choice.nodes[choice.rules[0].root].child_count);
+    try testing.expectEqual(NodeKind.choice, choice.nodes[choice.rules[0].root].kind);
+    try testing.expectEqual(@as(u32, 3), choice.nodes[choice.rules[0].root].child_count);
 
     const optional = try parse(arena, "railroad-peg-beta\nrule <- \"a\"? ;");
-    try std.testing.expectEqual(NodeKind.optional, optional.nodes[optional.rules[0].root].kind);
+    try testing.expectEqual(NodeKind.optional, optional.nodes[optional.rules[0].root].kind);
 
     const star = try parse(arena, "railroad-peg-beta\nrule <- \"a\"* ;");
-    try std.testing.expectEqual(@as(u32, 0), star.nodes[star.rules[0].root].min);
+    try testing.expectEqual(@as(u32, 0), star.nodes[star.rules[0].root].min);
 
     const plus = try parse(arena, "railroad-peg-beta\nrule <- \"a\"+ ;");
-    try std.testing.expectEqual(@as(u32, 1), plus.nodes[plus.rules[0].root].min);
+    try testing.expectEqual(@as(u32, 1), plus.nodes[plus.rules[0].root].min);
 
     const any = try parse(arena, "railroad-peg-beta\nrule <- . ;");
-    try std.testing.expectEqual(NodeKind.special, any.nodes[any.rules[0].root].kind);
-    try std.testing.expectEqualStrings(".", any.nodes[any.rules[0].root].text);
+    try testing.expectEqual(NodeKind.special, any.nodes[any.rules[0].root].kind);
+    try testing.expectEqualStrings(".", any.nodes[any.rules[0].root].text);
 
     const lookahead = try parse(arena, "railroad-peg-beta\nrule <- &\"a\" ;");
-    try std.testing.expectEqual(NodeKind.special, lookahead.nodes[lookahead.rules[0].root].kind);
-    try std.testing.expectEqualStrings("&\"a\"", lookahead.nodes[lookahead.rules[0].root].text);
+    try testing.expectEqual(NodeKind.special, lookahead.nodes[lookahead.rules[0].root].kind);
+    try testing.expectEqualStrings("&\"a\"", lookahead.nodes[lookahead.rules[0].root].text);
 
     const not_predicate = try parse(arena, "railroad-peg-beta\nrule <- !\"a\" ;");
     const not_predicate_node = not_predicate.nodes[not_predicate.rules[0].root];
-    try std.testing.expectEqual(NodeKind.special, not_predicate_node.kind);
-    try std.testing.expectEqualStrings("!\"a\"", not_predicate_node.text);
+    try testing.expectEqual(NodeKind.special, not_predicate_node.kind);
+    try testing.expectEqualStrings("!\"a\"", not_predicate_node.text);
 
     const title = try parse(arena, "railroad-peg-beta\ntitle \"Test Grammar\"\nrule <- \"a\" ;");
-    try std.testing.expectEqualStrings("Test Grammar", title.title.?);
+    try testing.expectEqualStrings("Test Grammar", title.title.?);
 
     const comments = try parse(
         arena,
         "railroad-peg-beta\n# leading comment\nrule <- \"a\" # trailing comment\n;\n",
     );
-    try std.testing.expectEqual(@as(usize, 1), comments.rules.len);
+    try testing.expectEqual(@as(usize, 1), comments.rules.len);
 
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "rule <- \"a\" ;"));
-    try std.testing.expectError(
+    try testing.expectError(error.InvalidSyntax, parse(arena, "rule <- \"a\" ;"));
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "railroad-peg-beta\nrule <- \"a\""),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "railroad-peg-beta\nrule <- \"a\"** ;"),
     );
 }
 
 test "IR spec cases and errors" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
     const terminal = try parse(arena, "railroad-beta\nrule = terminal(\"hello\") ;");
-    try std.testing.expectEqual(NodeKind.terminal, terminal.nodes[terminal.rules[0].root].kind);
-    try std.testing.expectEqualStrings("hello", terminal.nodes[terminal.rules[0].root].text);
+    try testing.expectEqual(NodeKind.terminal, terminal.nodes[terminal.rules[0].root].kind);
+    try testing.expectEqualStrings("hello", terminal.nodes[terminal.rules[0].root].text);
 
     const nonterminal = try parse(arena, "railroad-beta\nrule = nonterminal(\"expression\") ;");
     const ir_nonterminal_node = nonterminal.nodes[nonterminal.rules[0].root];
-    try std.testing.expectEqual(NodeKind.nonterminal, ir_nonterminal_node.kind);
+    try testing.expectEqual(NodeKind.nonterminal, ir_nonterminal_node.kind);
 
     const sequence = try parse(
         arena,
         "railroad-beta\nrule = sequence(terminal(\"a\"), terminal(\"b\"), terminal(\"c\")) ;",
     );
-    try std.testing.expectEqual(NodeKind.sequence, sequence.nodes[sequence.rules[0].root].kind);
-    try std.testing.expectEqual(@as(u32, 3), sequence.nodes[sequence.rules[0].root].child_count);
+    try testing.expectEqual(NodeKind.sequence, sequence.nodes[sequence.rules[0].root].kind);
+    try testing.expectEqual(@as(u32, 3), sequence.nodes[sequence.rules[0].root].child_count);
 
     const single = try parse(arena, "railroad-beta\nrule = sequence(terminal(\"a\")) ;");
-    try std.testing.expectEqual(NodeKind.terminal, single.nodes[single.rules[0].root].kind);
+    try testing.expectEqual(NodeKind.terminal, single.nodes[single.rules[0].root].kind);
 
     const choice = try parse(
         arena,
         "railroad-beta\nrule = choice(terminal(\"a\"), terminal(\"b\"), terminal(\"c\")) ;",
     );
-    try std.testing.expectEqual(NodeKind.choice, choice.nodes[choice.rules[0].root].kind);
+    try testing.expectEqual(NodeKind.choice, choice.nodes[choice.rules[0].root].kind);
 
     const single_choice = try parse(arena, "railroad-beta\nrule = choice(terminal(\"a\")) ;");
     const single_choice_node = single_choice.nodes[single_choice.rules[0].root];
-    try std.testing.expectEqual(NodeKind.terminal, single_choice_node.kind);
+    try testing.expectEqual(NodeKind.terminal, single_choice_node.kind);
 
     const optional = try parse(arena, "railroad-beta\nrule = optional(terminal(\"a\")) ;");
-    try std.testing.expectEqual(NodeKind.optional, optional.nodes[optional.rules[0].root].kind);
+    try testing.expectEqual(NodeKind.optional, optional.nodes[optional.rules[0].root].kind);
 
     const zero_or_more = try parse(arena, "railroad-beta\nrule = zeroOrMore(terminal(\"a\")) ;");
-    try std.testing.expectEqual(@as(u32, 0), zero_or_more.nodes[zero_or_more.rules[0].root].min);
+    try testing.expectEqual(@as(u32, 0), zero_or_more.nodes[zero_or_more.rules[0].root].min);
 
     const one_or_more = try parse(arena, "railroad-beta\nrule = oneOrMore(terminal(\"a\")) ;");
-    try std.testing.expectEqual(@as(u32, 1), one_or_more.nodes[one_or_more.rules[0].root].min);
+    try testing.expectEqual(@as(u32, 1), one_or_more.nodes[one_or_more.rules[0].root].min);
 
     const special = try parse(arena, "railroad-beta\nrule = special(\"any character\") ;");
-    try std.testing.expectEqual(NodeKind.special, special.nodes[special.rules[0].root].kind);
-    try std.testing.expectEqualStrings("any character", special.nodes[special.rules[0].root].text);
+    try testing.expectEqual(NodeKind.special, special.nodes[special.rules[0].root].kind);
+    try testing.expectEqualStrings("any character", special.nodes[special.rules[0].root].text);
 
     const title = try parse(
         arena,
         "railroad-beta\ntitle \"Test Grammar\"\nrule = terminal(\"a\") ;",
     );
-    try std.testing.expectEqualStrings("Test Grammar", title.title.?);
+    try testing.expectEqualStrings("Test Grammar", title.title.?);
 
     const multiple = try parse(
         arena,
         "railroad-beta\nrule1 = terminal(\"a\") ;\nrule2 = terminal(\"b\") ;\n" ++
             "rule3 = terminal(\"c\") ;",
     );
-    try std.testing.expectEqual(@as(usize, 3), multiple.rules.len);
-    try std.testing.expectEqualStrings("rule1", multiple.rules[0].name);
-    try std.testing.expectEqualStrings("rule3", multiple.rules[2].name);
+    try testing.expectEqual(@as(usize, 3), multiple.rules.len);
+    try testing.expectEqualStrings("rule1", multiple.rules[0].name);
+    try testing.expectEqualStrings("rule3", multiple.rules[2].name);
 
     const names = try parse(
         arena,
         "railroad-beta\nmy_rule = terminal(\"a\") ;\nrule123 = terminal(\"b\") ;",
     );
-    try std.testing.expectEqualStrings("my_rule", names.rules[0].name);
-    try std.testing.expectEqualStrings("rule123", names.rules[1].name);
+    try testing.expectEqualStrings("my_rule", names.rules[0].name);
+    try testing.expectEqualStrings("rule123", names.rules[1].name);
 
     const block_comment = try parse(
         arena,
         "railroad-beta\n/* this is a comment */\nrule = terminal(\"a\") ;",
     );
-    try std.testing.expectEqualStrings("a", block_comment.nodes[block_comment.rules[0].root].text);
+    try testing.expectEqualStrings("a", block_comment.nodes[block_comment.rules[0].root].text);
 
     const escaped = try parse(arena, "railroad-beta\nrule = terminal(\"\\\"\") ;");
-    try std.testing.expectEqualStrings("\"", escaped.nodes[escaped.rules[0].root].text);
+    try testing.expectEqualStrings("\"", escaped.nodes[escaped.rules[0].root].text);
 
     const empty = try parse(arena, "railroad-beta\ntitle \"Empty Grammar\"");
-    try std.testing.expectEqual(@as(usize, 0), empty.rules.len);
-    try std.testing.expectEqualStrings("Empty Grammar", empty.title.?);
+    try testing.expectEqual(@as(usize, 0), empty.rules.len);
+    try testing.expectEqualStrings("Empty Grammar", empty.title.?);
 
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "rule = terminal(\"a\") ;"));
-    try std.testing.expectError(
+    try testing.expectError(error.InvalidSyntax, parse(arena, "rule = terminal(\"a\") ;"));
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "railroad-beta\nrule = terminal(\"a\")"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "railroad-beta\nrule = terminal(\"unclosed) ;"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "railroad-beta\nrule = sequence() ;"),
     );
@@ -2442,85 +2464,85 @@ fn checkDocsExample(
     const svg = try renderSvg(arena, source, .{});
     try expectSvgValid(svg);
     const again = try renderSvg(arena, source, .{});
-    try std.testing.expectEqualStrings(svg, again);
+    try testing.expectEqualStrings(svg, again);
 
     for (model.rules) |rule| {
         const needle = try arena.print(">{s}</text>", .{rule.name});
         if (mem.find(u8, svg, needle) == null) {
-            std.debug.print("docs[{d}] missing rule label {s}\n", .{ index, rule.name });
+            print("docs[{d}] missing rule label {s}\n", .{ index, rule.name });
             return error.TestUnexpectedResult;
         }
     }
 
     switch (index) {
         0 => {
-            try std.testing.expect(mem.find(u8, svg, "<title>Digit Definition</title>") != null);
-            try std.testing.expect(mem.find(u8, svg, ">Digit Definition</text>") != null);
-            try std.testing.expect(mem.find(u8, svg, ">0</text>") != null);
-            try std.testing.expect(mem.find(u8, svg, ">9</text>") != null);
+            try testing.expect(mem.find(u8, svg, "<title>Digit Definition</title>") != null);
+            try testing.expect(mem.find(u8, svg, ">Digit Definition</text>") != null);
+            try testing.expect(mem.find(u8, svg, ">0</text>") != null);
+            try testing.expect(mem.find(u8, svg, ">9</text>") != null);
         },
         2 => {
-            try std.testing.expect(mem.find(u8, svg, ">Hello</text>") != null);
-            try std.testing.expect(mem.find(u8, svg, ">World</text>") != null);
-            try std.testing.expect(mem.find(u8, svg, "\u{2423}") != null);
+            try testing.expect(mem.find(u8, svg, ">Hello</text>") != null);
+            try testing.expect(mem.find(u8, svg, ">World</text>") != null);
+            try testing.expect(mem.find(u8, svg, "\u{2423}") != null);
         },
         7 => {
-            try std.testing.expect(
+            try testing.expect(
                 mem.find(u8, svg, ">Arithmetic Expression Grammar</text>") != null,
             );
-            try std.testing.expect(mem.find(u8, svg, ">expression</text>") != null);
-            try std.testing.expect(mem.find(u8, svg, ">factor</text>") != null);
+            try testing.expect(mem.find(u8, svg, ">expression</text>") != null);
+            try testing.expect(mem.find(u8, svg, ">factor</text>") != null);
         },
         8 => {
-            try std.testing.expect(mem.find(u8, svg, ">JSON Grammar</text>") != null);
-            try std.testing.expect(mem.find(u8, svg, ">element</text>") != null);
+            try testing.expect(mem.find(u8, svg, ">JSON Grammar</text>") != null);
+            try testing.expect(mem.find(u8, svg, ">element</text>") != null);
         },
         9 => {
-            try std.testing.expect(mem.find(u8, svg, ">Email Address</text>") != null);
-            try std.testing.expect(mem.find(u8, svg, ">local-part</text>") != null);
-            try std.testing.expect(mem.find(u8, svg, ">domain</text>") != null);
+            try testing.expect(mem.find(u8, svg, ">Email Address</text>") != null);
+            try testing.expect(mem.find(u8, svg, ">local-part</text>") != null);
+            try testing.expect(mem.find(u8, svg, ">domain</text>") != null);
         },
         10 => {
-            try std.testing.expect(mem.find(u8, svg, ">Phone Number</text>") != null);
-            try std.testing.expect(mem.find(u8, svg, ">country-code</text>") != null);
+            try testing.expect(mem.find(u8, svg, ">Phone Number</text>") != null);
+            try testing.expect(mem.find(u8, svg, ">country-code</text>") != null);
         },
         11 => {
-            try std.testing.expect(mem.find(u8, svg, ">Calculator Grammar</text>") != null);
-            try std.testing.expect(mem.find(u8, svg, ">Expression</text>") != null);
-            try std.testing.expect(mem.find(u8, svg, ">Digit</text>") != null);
+            try testing.expect(mem.find(u8, svg, ">Calculator Grammar</text>") != null);
+            try testing.expect(mem.find(u8, svg, ">Expression</text>") != null);
+            try testing.expect(mem.find(u8, svg, ">Digit</text>") != null);
         },
         12 => {
-            try std.testing.expect(
+            try testing.expect(
                 mem.find(u8, svg, ">Identifiers (keywords excluded)</text>") != null,
             );
-            try std.testing.expect(mem.find(u8, svg, "!Keyword") != null);
+            try testing.expect(mem.find(u8, svg, "!Keyword") != null);
         },
         13 => {
-            try std.testing.expect(mem.find(u8, svg, ">Expression Grammar</text>") != null);
-            try std.testing.expect(mem.find(u8, svg, ">expression</text>") != null);
-            try std.testing.expect(mem.find(u8, svg, ">number</text>") != null);
+            try testing.expect(mem.find(u8, svg, ">Expression Grammar</text>") != null);
+            try testing.expect(mem.find(u8, svg, ">expression</text>") != null);
+            try testing.expect(mem.find(u8, svg, ">number</text>") != null);
         },
         else => {},
     }
 }
 
 test "all 14 docs examples render deterministically inside finite bounds" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const docs = try readDocs(arena);
-    try std.testing.expectEqual(@as(usize, 14), docs.len);
+    try testing.expectEqual(@as(usize, 14), docs.len);
     for (docs, 0..) |doc, index| {
         try checkDocsExample(arena, doc.string, index);
     }
 }
 
 test "generated 50-alternative grammar renders deterministically" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    var out: std.Io.Writer.Allocating = .init(arena);
+    var out: Io.Writer.Allocating = .init(arena);
     try out.writer.writeAll("railroad-ebnf-beta\ntitle \"Generated\"\nbig = ");
     for (0..50) |index| {
         if (index > 0) try out.writer.writeAll(" | ");
@@ -2532,32 +2554,32 @@ test "generated 50-alternative grammar renders deterministically" {
     const source = out.written();
 
     const model = try parse(arena, source);
-    try std.testing.expectEqual(@as(usize, 5), model.rules.len);
+    try testing.expectEqual(@as(usize, 5), model.rules.len);
     const big = model.nodes[model.rules[0].root];
-    try std.testing.expectEqual(NodeKind.choice, big.kind);
-    try std.testing.expectEqual(@as(u32, 50), big.child_count);
+    try testing.expectEqual(NodeKind.choice, big.kind);
+    try testing.expectEqual(@as(u32, 50), big.child_count);
     const big_kids = kidsOf(model, model.rules[0].root);
-    try std.testing.expectEqualStrings("alt0", model.nodes[big_kids[0]].text);
-    try std.testing.expectEqualStrings("alt49", model.nodes[big_kids[49]].text);
+    try testing.expectEqualStrings("alt0", model.nodes[big_kids[0]].text);
+    try testing.expectEqualStrings("alt49", model.nodes[big_kids[49]].text);
 
     const sc = try renderScene(arena, source, .{});
     try expectSceneInside(&sc);
     try expectTextExtentsInside(&sc, .{});
-    try std.testing.expect(sc.view_box.w > 120);
-    try std.testing.expect(sc.view_box.h > 1000);
+    try testing.expect(sc.view_box.w > 120);
+    try testing.expect(sc.view_box.h > 1000);
     const svg = try renderSvg(arena, source, .{});
     try expectSvgValid(svg);
-    try std.testing.expect(mem.find(u8, svg, ">alt0</text>") != null);
-    try std.testing.expect(mem.find(u8, svg, ">alt25</text>") != null);
-    try std.testing.expect(mem.find(u8, svg, ">alt49</text>") != null);
-    try std.testing.expect(mem.find(u8, svg, ">series</text>") != null);
-    try std.testing.expect(mem.find(u8, svg, ">number</text>") != null);
+    try testing.expect(mem.find(u8, svg, ">alt0</text>") != null);
+    try testing.expect(mem.find(u8, svg, ">alt25</text>") != null);
+    try testing.expect(mem.find(u8, svg, ">alt49</text>") != null);
+    try testing.expect(mem.find(u8, svg, ">series</text>") != null);
+    try testing.expect(mem.find(u8, svg, ">number</text>") != null);
     const again = try renderSvg(arena, source, .{});
-    try std.testing.expectEqualStrings(svg, again);
+    try testing.expectEqualStrings(svg, again);
 }
 
 test "empty and title-only grammars render valid scenes" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
@@ -2576,39 +2598,39 @@ test "empty and title-only grammars render valid scenes" {
     }
 
     const titled = try renderSvg(arena, "railroad-ebnf-beta\ntitle \"Only Title\"", .{});
-    try std.testing.expect(mem.find(u8, titled, "<title>Only Title</title>") != null);
-    try std.testing.expect(mem.find(u8, titled, ">Only Title</text>") != null);
+    try testing.expect(mem.find(u8, titled, "<title>Only Title</title>") != null);
+    try testing.expect(mem.find(u8, titled, ">Only Title</text>") != null);
 
     const empty_rule = try renderSvg(arena, "railroad-ebnf-beta\nempty = ;", .{});
     try expectSvgValid(empty_rule);
-    try std.testing.expect(mem.find(u8, empty_rule, ">empty</text>") != null);
+    try testing.expect(mem.find(u8, empty_rule, ">empty</text>") != null);
 
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, ""));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "flowchart TD\nA --> B"));
-    try std.testing.expectError(
+    try testing.expectError(error.InvalidSyntax, parse(arena, ""));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "flowchart TD\nA --> B"));
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "railroad-betaX\nrule = \"a\" ;"),
     );
 }
 
 test "nesting limit and model validation" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    var deep: std.Io.Writer.Allocating = .init(arena);
+    var deep: Io.Writer.Allocating = .init(arena);
     try deep.writer.writeAll("railroad-ebnf-beta\nrule = ");
     for (0..max_nesting + 2) |_| try deep.writer.writeAll("( ");
     try deep.writer.writeAll("\"a\"");
     for (0..max_nesting + 2) |_| try deep.writer.writeAll(" )");
     try deep.writer.writeAll(" ;");
-    try std.testing.expectError(error.NestingTooDeep, parse(arena, deep.written()));
+    try testing.expectError(error.NestingTooDeep, parse(arena, deep.written()));
 
     // Layout rejects a manually built model whose rule root is out of range.
     const bad: Model = .{
         .rules = &.{.{ .name = "bad", .root = 7 }},
     };
-    try std.testing.expectError(error.InvalidModel, layout(arena, bad, .{}));
+    try testing.expectError(error.InvalidModel, layout(arena, bad, .{}));
 
     // A manual model with a child index out of range is rejected too.
     const bad_child: Model = .{
@@ -2620,11 +2642,11 @@ test "nesting limit and model validation" {
         .children = &.{5},
         .rules = &.{.{ .name = "bad", .root = 0 }},
     };
-    try std.testing.expectError(error.InvalidModel, layout(arena, bad_child, .{}));
+    try testing.expectError(error.InvalidModel, layout(arena, bad_child, .{}));
 }
 
 test "repetition count labels render for bounded and minimum repeats" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
@@ -2634,18 +2656,18 @@ test "repetition count labels render for bounded and minimum repeats" {
     try expectTextExtentsInside(&sc, .{});
     const svg = try renderSvg(arena, source, .{});
     try expectSvgValid(svg);
-    try std.testing.expect(mem.find(u8, svg, "2\u{2013}3\u{00D7}") != null);
-    try std.testing.expect(mem.find(u8, svg, "2\u{00D7}") != null);
-    try std.testing.expect(mem.find(u8, svg, "1\u{2013}2\u{00D7}") != null);
-    try std.testing.expect(mem.find(u8, svg, "\u{2264}3\u{00D7}") != null);
+    try testing.expect(mem.find(u8, svg, "2\u{2013}3\u{00D7}") != null);
+    try testing.expect(mem.find(u8, svg, "2\u{00D7}") != null);
+    try testing.expect(mem.find(u8, svg, "1\u{2013}2\u{00D7}") != null);
+    try testing.expect(mem.find(u8, svg, "\u{2264}3\u{00D7}") != null);
 
     const many = try parse(arena, "railroad-ebnf-beta\nrule = \"a\"+ /* loop */ ;");
-    try std.testing.expectEqual(NodeKind.repetition, many.nodes[many.rules[0].root].kind);
+    try testing.expectEqual(NodeKind.repetition, many.nodes[many.rules[0].root].kind);
     const many_svg = try renderSvg(arena, "railroad-ebnf-beta\nrule = \"a\"+ ;", .{});
     try expectSvgValid(many_svg);
-    try std.testing.expect(mem.find(u8, many_svg, ">a</text>") != null);
+    try testing.expect(mem.find(u8, many_svg, ">a</text>") != null);
 
     const zero_or_more = try renderSvg(arena, "railroad-ebnf-beta\nrule = \"a\"* ;", .{});
     try expectSvgValid(zero_or_more);
-    try std.testing.expect(mem.find(u8, zero_or_more, ">a</text>") != null);
+    try testing.expect(mem.find(u8, zero_or_more, ">a</text>") != null);
 }

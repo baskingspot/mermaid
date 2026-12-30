@@ -6,6 +6,7 @@
 //! the default 16 px font size. No allocator; every field is a value.
 
 const std = @import("std");
+const testing = std.testing;
 
 const scene = @import("scene.zig");
 const Color = scene.Color;
@@ -15,9 +16,11 @@ fn hex(rgb: u24) Color {
         .r = @intCast((rgb >> 16) & 0xFF),
         .g = @intCast((rgb >> 8) & 0xFF),
         .b = @intCast(rgb & 0xFF),
+        .a = 1.0,
     };
 }
 
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
 pub const Theme = struct {
     background: Color = hex(0xFFFFFF),
     primary_color: Color = hex(0xECECFF),
@@ -68,28 +71,28 @@ pub const default: Theme = .{};
 
 test "default theme values match Mermaid 12.1.0" {
     const t = default;
-    try std.testing.expectEqual(@as(u8, 0xEC), t.primary_color.r);
-    try std.testing.expectEqual(@as(u8, 0xFF), t.primary_color.b);
-    try std.testing.expectEqual(@as(u8, 0x93), t.primary_border.r);
-    try std.testing.expectEqual(@as(u8, 0xDB), t.primary_border.b);
-    try std.testing.expectEqual(@as(u8, 0xFF), t.background.r);
-    try std.testing.expectEqual(@as(u8, 0xDE), t.secondary_color.b);
-    try std.testing.expectEqual(@as(u8, 0x33), t.secondary_border.b);
-    try std.testing.expectEqual(@as(u8, 0xF9), t.tertiary.r);
-    try std.testing.expectEqual(@as(u8, 0xEC), t.tertiary.b);
-    try std.testing.expectEqual(@as(f32, 0.5), t.label_background.a);
-    try std.testing.expectEqual(@as(u8, 0xAD), t.note_bkg.b);
-    try std.testing.expectEqual(@as(u8, 0x00), t.actor_text.r);
-    try std.testing.expectEqual(@as(u8, 0x66), t.activation_border.r);
-    try std.testing.expectEqual(@as(u8, 0x55), t.@"error".r);
-    try std.testing.expectEqual(@as(u8, 0x22), t.@"error".g);
-    try std.testing.expectEqualStrings(
+    try testing.expectEqual(@as(u8, 0xEC), t.primary_color.r);
+    try testing.expectEqual(@as(u8, 0xFF), t.primary_color.b);
+    try testing.expectEqual(@as(u8, 0x93), t.primary_border.r);
+    try testing.expectEqual(@as(u8, 0xDB), t.primary_border.b);
+    try testing.expectEqual(@as(u8, 0xFF), t.background.r);
+    try testing.expectEqual(@as(u8, 0xDE), t.secondary_color.b);
+    try testing.expectEqual(@as(u8, 0x33), t.secondary_border.b);
+    try testing.expectEqual(@as(u8, 0xF9), t.tertiary.r);
+    try testing.expectEqual(@as(u8, 0xEC), t.tertiary.b);
+    try testing.expectEqual(@as(f32, 0.5), t.label_background.a);
+    try testing.expectEqual(@as(u8, 0xAD), t.note_bkg.b);
+    try testing.expectEqual(@as(u8, 0x00), t.actor_text.r);
+    try testing.expectEqual(@as(u8, 0x66), t.activation_border.r);
+    try testing.expectEqual(@as(u8, 0x55), t.@"error".r);
+    try testing.expectEqual(@as(u8, 0x22), t.@"error".g);
+    try testing.expectEqualStrings(
         "\"trebuchet ms\", verdana, arial, sans-serif",
         t.font_family,
     );
-    try std.testing.expectEqual(@as(f32, 16), t.font_size);
-    try std.testing.expectEqual(@as(f32, 5), t.radius);
-    try std.testing.expectEqual(@as(f32, 8), t.diagram_padding);
-    try std.testing.expectEqual(@as(f32, 120), t.wrapping_width);
-    try std.testing.expectEqual(@as(f32, 1.5), t.label_line_height);
+    try testing.expectEqual(@as(f32, 16), t.font_size);
+    try testing.expectEqual(@as(f32, 5), t.radius);
+    try testing.expectEqual(@as(f32, 8), t.diagram_padding);
+    try testing.expectEqual(@as(f32, 120), t.wrapping_width);
+    try testing.expectEqual(@as(f32, 1.5), t.label_line_height);
 }

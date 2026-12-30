@@ -33,6 +33,8 @@
 //! to the row (as Pele does) instead of overflowing.
 
 const std = @import("std");
+const print = std.debug.print;
+const Io = std.Io;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
@@ -115,39 +117,67 @@ pub const StyleValue = union(enum) {
 /// Parsed CSS-ish declaration subset: `fill`, `stroke`, `stroke-width`,
 /// `color`, and `stroke-dasharray`. Unknown declarations are ignored.
 pub const Style = struct {
-    fill: StyleValue = .unset,
-    stroke: StyleValue = .unset,
-    text_color: StyleValue = .unset,
-    stroke_width: ?f32 = null,
-    dash: ?[]const f32 = null,
+    fill: StyleValue,
+    stroke: StyleValue,
+    text_color: StyleValue,
+    stroke_width: ?f32,
+    dash: ?[]const f32,
+    pub const empty: Style = .{
+        .fill = .unset,
+        .stroke = .unset,
+        .text_color = .unset,
+        .stroke_width = null,
+        .dash = null,
+    };
 };
 
 pub const Block = struct {
     id: []const u8,
     label: []const u8,
-    kind: Kind = .leaf,
-    shape: Shape = .none,
-    /// Columns occupied in the parent grid (minimum 1).
-    span: u32 = 1,
-    /// Grid width for this block's children; 0 is `columns auto` (one row).
-    columns: u32 = 0,
-    /// Bitmask of `right=1, left=2, up=4, down=8` for block arrows.
-    arrow_mask: u8 = 0,
-    /// Indices into `Model.blocks`.
-    children: []const u32 = &.{},
-    classes: []const []const u8 = &.{},
-    style: Style = .{},
+    kind: Kind,
+    shape: Shape,
+    /// Columns occ,
+    /// Grid width for,
+    /// Bitmask of `righ,
+    /// Indices into `Model.blo,
+    classes: []const []const u8,
+    style: Style,
+    pub fn init(id: []const u8, label: []const u8) Block {
+        return .{
+            .id = id,
+            .label = label,
+            .kind = .leaf,
+            .shape = .none,
+            .span = 1,
+            .columns = 0,
+            .arrow_mask = 0,
+            .children = &.{},
+            .classes = &.{},
+            .style = Style.empty,
+        };
+    }
 };
 
 pub const Edge = struct {
     /// Indices into `Model.blocks`.
     start: u32,
     end: u32,
-    label: []const u8 = "",
-    start_arrow: ArrowKind = .none,
-    end_arrow: ArrowKind = .none,
-    thick: bool = false,
-    dotted: bool = false,
+    label: []const u8,
+    start_arrow: ArrowKind,
+    end_arrow: ArrowKind,
+    thick: bool,
+    dotted: bool,
+    pub fn init(start: u32, end: u32) Edge {
+        return .{
+            .start = start,
+            .end = end,
+            .label = "",
+            .start_arrow = .none,
+            .end_arrow = .none,
+            .thick = false,
+            .dotted = false,
+        };
+    }
 };
 
 pub const ClassDef = struct {
@@ -158,8 +188,15 @@ pub const ClassDef = struct {
 pub const Model = struct {
     /// Block 0 is the implicit root container (`id` "root", not addressable).
     blocks: []const Block,
-    edges: []const Edge = &.{},
-    class_defs: []const ClassDef = &.{},
+    edges: []const Edge,
+    class_defs: []const ClassDef,
+    pub fn init(blocks: []const Block) Model {
+        return .{
+            .blocks = blocks,
+            .edges = &.{},
+            .class_defs = &.{},
+        };
+    }
 };
 
 const PendingStyle = struct {
@@ -182,7 +219,7 @@ const BuilderBlock = struct {
     arrow_mask: u8 = 0,
     children: std.ArrayList(u32) = .empty,
     classes: std.ArrayList([]const u8) = .empty,
-    style: Style = .{},
+    style: Style = .empty,
 };
 
 const ParsedNode = struct {
@@ -928,7 +965,7 @@ const Parser = struct {
     }
 
     fn parseStyleDecls(arena: Allocator, raw: []const u8) !Style {
-        var style: Style = .{};
+        var style: Style = .empty;
         var rest = raw;
         while (rest.len > 0) {
             const end = mem.findAny(u8, rest, ",;") orelse rest.len;
@@ -967,13 +1004,13 @@ const Parser = struct {
             const r = hexDigit(value[1]) orelse return null;
             const g = hexDigit(value[2]) orelse return null;
             const b = hexDigit(value[3]) orelse return null;
-            return .{ .r = r * 17, .g = g * 17, .b = b * 17 };
+            return .{ .r = r * 17, .g = g * 17, .b = b * 17, .a = 1.0 };
         }
         if (value.len == 7) {
             const r = hexPair(value[1], value[2]) orelse return null;
             const g = hexPair(value[3], value[4]) orelse return null;
             const b = hexPair(value[5], value[6]) orelse return null;
-            return .{ .r = r, .g = g, .b = b };
+            return .{ .r = r, .g = g, .b = b, .a = 1.0 };
         }
         return null;
     }
@@ -1127,7 +1164,7 @@ const View = struct {
     style: ResolvedStyle = .{
         .fill = null,
         .stroke = null,
-        .text_color = .{ .r = 0, .g = 0, .b = 0 },
+        .text_color = .{ .r = 0, .g = 0, .b = 0, .a = 1.0 },
         .stroke_width = 1,
         .dash = &.{},
     },
@@ -1181,7 +1218,7 @@ fn resolveStyle(
     class_defs: []const ClassDef,
     th: theme_mod.Theme,
 ) ResolvedStyle {
-    var style: Style = .{};
+    var style: Style = .empty;
     for (block.classes) |name| {
         for (class_defs) |def| {
             if (mem.eql(u8, def.name, name)) {
@@ -2014,6 +2051,8 @@ fn emitScene(
         .items = items.items,
         .background = th.background,
         .font_family = th.font_family,
+        .title = null,
+        .desc = null,
     };
 }
 
@@ -2683,7 +2722,7 @@ fn emitEdgeLabels(
 // Tests ---------------------------------------------------------------------
 
 fn readDocs(arena: Allocator) ![]const std.json.Value {
-    const bytes = try std.Io.Dir.cwd().readFileAlloc(
+    const bytes = try Io.Dir.cwd().readFileAlloc(
         testing.io,
         "corpus/mermaid-12.1.0/docs/block-docs.json",
         arena,
@@ -2695,7 +2734,7 @@ fn readDocs(arena: Allocator) ![]const std.json.Value {
 
 fn renderSvg(arena: Allocator, source: []const u8, opts: Options, buffer: []u8) ![]const u8 {
     const sc = try renderScene(arena, source, opts);
-    var writer: std.Io.Writer = .fixed(buffer);
+    var writer: Io.Writer = .fixed(buffer);
     try svg_mod.write(&sc, &writer);
     return writer.buffered();
 }
@@ -2776,19 +2815,19 @@ test "block: all 30 docs examples parse and render deterministically" {
     for (items, 0..) |item, index| {
         const source = item.string;
         const first = renderSvg(arena, source, .{}, first_buf) catch |err| {
-            std.debug.print("block docs[{d}] render failed: {s}\n", .{ index, @errorName(err) });
+            print("block docs[{d}] render failed: {s}\n", .{ index, @errorName(err) });
             return err;
         };
         const sc = renderScene(arena, source, .{}) catch |err| {
-            std.debug.print("block docs[{d}] scene failed: {s}\n", .{ index, @errorName(err) });
+            print("block docs[{d}] scene failed: {s}\n", .{ index, @errorName(err) });
             return err;
         };
         expectCleanSvg(first) catch |err| {
-            std.debug.print("block docs[{d}] invalid svg\n", .{index});
+            print("block docs[{d}] invalid svg\n", .{index});
             return err;
         };
         expectSceneInsideBox(sc) catch |err| {
-            std.debug.print("block docs[{d}] outside view box\n", .{index});
+            print("block docs[{d}] outside view box\n", .{index});
             return err;
         };
         try testing.expect(sc.items.len > 0);
@@ -2813,7 +2852,7 @@ test "block: parse structure for nested blocks, spans, arrows and styles" {
     const b_block = findBlock(first, "B") orelse return error.TestUnexpectedResult;
     try testing.expectEqualStrings("A wide one in the middle", b_block.label);
     try testing.expectEqual(Shape.square, b_block.shape);
-    const expected_b_fill: scene.Color = .{ .r = 0x99, .g = 0x66, .b = 0x99 };
+    const expected_b_fill: scene.Color = .{ .r = 0x99, .g = 0x66, .b = 0x99, .a = 1.0 };
     try testing.expectEqual(expected_b_fill, b_block.style.fill.color);
     try testing.expectEqual(@as(f32, 4), b_block.style.stroke_width.?);
     try testing.expectEqual(@as(usize, 2), first.edges.len);
@@ -2853,7 +2892,7 @@ test "block: parse structure for nested blocks, spans, arrows and styles" {
     const a_block = findBlock(styles, "A") orelse return error.TestUnexpectedResult;
     try testing.expectEqualStrings("blue", a_block.classes[0]);
     const b_style = findBlock(styles, "B") orelse return error.TestUnexpectedResult;
-    const expected_style_fill: scene.Color = .{ .r = 0xBB, .g = 0xBB, .b = 0xFF };
+    const expected_style_fill: scene.Color = .{ .r = 0xBB, .g = 0xBB, .b = 0xFF, .a = 1.0 };
     try testing.expectEqual(expected_style_fill, b_style.style.fill.color);
     try testing.expectEqual(@as(f32, 2), b_style.style.stroke_width.?);
     try testing.expectEqual(@as(usize, 2), b_style.style.dash.?.len);
@@ -3084,7 +3123,7 @@ test "block: entities, line breaks, style order and unknown ids" {
         "block\n  style A fill:#123456\n  style unknown fill:#abcdef\n  A\n",
     );
     const a_block = findBlock(ordered, "A") orelse return error.TestUnexpectedResult;
-    const expected: scene.Color = .{ .r = 0x12, .g = 0x34, .b = 0x56 };
+    const expected: scene.Color = .{ .r = 0x12, .g = 0x34, .b = 0x56, .a = 1.0 };
     try testing.expectEqual(expected, a_block.style.fill.color);
     const ordered_svg = try renderSvg(
         arena,

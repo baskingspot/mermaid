@@ -6,7 +6,7 @@ Working notes for AI coding agents in baskingspot/mermaid.
 
 Mermaid diagrams to SVG in Zig, with no browser and no Node. It is incubating: unstable, with no promises about its API.
 
-The repository is a scaffold. `docs/slop/design.md` holds the proposed pipeline and the open decisions. `docs/slop/references.md` records what was checked in Pele and mermaid-rs-renderer. Read both before changing the shape.
+All 33 Mermaid 12.1.0 docs types are implemented over the layered pipeline in `docs/slop/design.md`. `docs/slop/divergences.md` records every known difference from Mermaid, and `docs/slop/performance.md` records the benchmark baseline. Read those before changing behavior; `docs/slop/references.md` records what was checked in Pele and mermaid-rs-renderer.
 
 ## Sources of truth
 
@@ -19,7 +19,7 @@ The repository is a scaffold. `docs/slop/design.md` holds the proposed pipeline 
 
 ## What the org has
 
-`baskingspot/svg` and `baskingspot/raster` are rasterizers limited to 256 px per side and do not draw text, so they cannot render full diagrams. `baskingspot/text` has Unicode data and segmentation, not font metrics. `baskingspot/testingx` runs tests and benchmarks, `baskingspot/cli` parses flags, and `baskingspot/stdx` holds containers and strict parsers.
+`baskingspot/svg` renders SVG to caller-owned pixels, including text when the caller supplies font faces (`baskingspot/font`), at any size. It does not draw `foreignObject` (mermaid emits plain `<text>`), `vector-effect`, scripts, or animation. `baskingspot/raster` fills and strokes paths and glyph outlines, with `Workspace`/`GrowingScratch` for larger canvases; it does not load fonts. `baskingspot/font` parses and shapes OpenType fonts and returns outlines. None of these is a runtime dependency of mermaid: mermaid emits self-contained SVG with `<text>` and a generic `font-family`, which svg can parse and rasterize with a caller font for visual checks. `baskingspot/text` has Unicode data and segmentation, not font metrics. `baskingspot/testingx` runs tests and benchmarks, `baskingspot/cli` parses flags, and `baskingspot/stdx` holds containers and strict parsers.
 
 ## Environment
 

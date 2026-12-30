@@ -13,9 +13,12 @@
 //! allocates the scene's item and path arrays in `arena` as well.
 
 const std = @import("std");
+const assert = std.debug.assert;
+const Io = std.Io;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
+const testing = std.testing;
 
 const options = @import("../options.zig");
 const Options = options.Options;
@@ -66,11 +69,18 @@ pub const Slice = struct {
 };
 
 pub const Model = struct {
-    title: ?[]const u8 = null,
-    acc_title: ?[]const u8 = null,
-    acc_descr: ?[]const u8 = null,
-    show_data: bool = false,
-    slices: []const Slice = &.{},
+    title: ?[]const u8,
+    acc_title: ?[]const u8,
+    acc_descr: ?[]const u8,
+    show_data: bool,
+    slices: []const Slice,
+    pub const empty: Model = .{
+        .title = null,
+        .acc_title = null,
+        .acc_descr = null,
+        .show_data = false,
+        .slices = &.{},
+    };
 };
 
 const LineIterator = struct {
@@ -87,7 +97,7 @@ const LineIterator = struct {
 };
 
 pub fn parse(arena: Allocator, text: []const u8) !Model {
-    var model: Model = .{};
+    var model: Model = .empty;
     var slices: std.ArrayList(Slice) = .empty;
     var lines: LineIterator = .{ .rest = text };
     var header_seen = false;
@@ -489,8 +499,8 @@ pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
         } };
         item_index += 1;
     }
-    std.debug.assert(item_index == item_count);
-    std.debug.assert(op_index == wedge_count * 4);
+    assert(item_index == item_count);
+    assert(op_index == wedge_count * 4);
 
     return .{
         .view_box = .{ .x = 0, .y = 0, .w = width, .h = height },
@@ -563,6 +573,7 @@ fn hex(rgb: u24) scene.Color {
         .r = @intCast((rgb >> 16) & 0xFF),
         .g = @intCast((rgb >> 8) & 0xFF),
         .b = @intCast(rgb & 0xFF),
+        .a = 1.0,
     };
 }
 
@@ -600,51 +611,51 @@ fn testStripFrontmatter(source: []const u8) []const u8 {
 }
 
 fn renderPie(source: []const u8, opts: Options, buffer: []u8) ![]const u8 {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const sc = try renderScene(arena, source, opts);
-    var writer: std.Io.Writer = .fixed(buffer);
+    var writer: Io.Writer = .fixed(buffer);
     try svg_mod.write(&sc, &writer);
     return writer.buffered();
 }
 
 test "parse docs example 1" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const model = try parse(arena, docs_pie_1);
-    try std.testing.expectEqualStrings("Pets adopted by volunteers", model.title.?);
-    try std.testing.expect(!model.show_data);
-    try std.testing.expectEqual(@as(usize, 3), model.slices.len);
-    try std.testing.expectEqualStrings("Dogs", model.slices[0].label);
-    try std.testing.expectEqual(@as(f64, 386), model.slices[0].value);
-    try std.testing.expectEqualStrings("Cats", model.slices[1].label);
-    try std.testing.expectEqual(@as(f64, 85), model.slices[1].value);
-    try std.testing.expectEqualStrings("Rats", model.slices[2].label);
-    try std.testing.expectEqual(@as(f64, 15), model.slices[2].value);
+    try testing.expectEqualStrings("Pets adopted by volunteers", model.title.?);
+    try testing.expect(!model.show_data);
+    try testing.expectEqual(@as(usize, 3), model.slices.len);
+    try testing.expectEqualStrings("Dogs", model.slices[0].label);
+    try testing.expectEqual(@as(f64, 386), model.slices[0].value);
+    try testing.expectEqualStrings("Cats", model.slices[1].label);
+    try testing.expectEqual(@as(f64, 85), model.slices[1].value);
+    try testing.expectEqualStrings("Rats", model.slices[2].label);
+    try testing.expectEqual(@as(f64, 15), model.slices[2].value);
 }
 
 test "parse docs example 2 after frontmatter" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const model = try parse(arena, testStripFrontmatter(docs_pie_2));
-    try std.testing.expect(model.show_data);
-    try std.testing.expectEqualStrings("Key elements in Product X", model.title.?);
-    try std.testing.expectEqual(@as(usize, 4), model.slices.len);
-    try std.testing.expectEqualStrings("Calcium", model.slices[0].label);
-    try std.testing.expectEqual(@as(f64, 42.96), model.slices[0].value);
-    try std.testing.expectEqualStrings("Potassium", model.slices[1].label);
-    try std.testing.expectEqual(@as(f64, 50.05), model.slices[1].value);
-    try std.testing.expectEqualStrings("Magnesium", model.slices[2].label);
-    try std.testing.expectEqual(@as(f64, 10.01), model.slices[2].value);
-    try std.testing.expectEqualStrings("Iron", model.slices[3].label);
-    try std.testing.expectEqual(@as(f64, 5), model.slices[3].value);
+    try testing.expect(model.show_data);
+    try testing.expectEqualStrings("Key elements in Product X", model.title.?);
+    try testing.expectEqual(@as(usize, 4), model.slices.len);
+    try testing.expectEqualStrings("Calcium", model.slices[0].label);
+    try testing.expectEqual(@as(f64, 42.96), model.slices[0].value);
+    try testing.expectEqualStrings("Potassium", model.slices[1].label);
+    try testing.expectEqual(@as(f64, 50.05), model.slices[1].value);
+    try testing.expectEqualStrings("Magnesium", model.slices[2].label);
+    try testing.expectEqual(@as(f64, 10.01), model.slices[2].value);
+    try testing.expectEqualStrings("Iron", model.slices[3].label);
+    try testing.expectEqual(@as(f64, 5), model.slices[3].value);
 }
 
 test "parse unquoted labels, spacing, comments, and accessors" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const source =
@@ -659,21 +670,21 @@ test "parse unquoted labels, spacing, comments, and accessors" {
         "beta:40.5\n" ++
         "\"gam ma\" : 0\n";
     const model = try parse(arena, source);
-    try std.testing.expect(model.show_data);
-    try std.testing.expectEqualStrings("a 60/40 pie", model.title.?);
-    try std.testing.expectEqualStrings("a neat acc title", model.acc_title.?);
-    try std.testing.expectEqualStrings("first line\nsecond line", model.acc_descr.?);
-    try std.testing.expectEqual(@as(usize, 3), model.slices.len);
-    try std.testing.expectEqualStrings("alpha", model.slices[0].label);
-    try std.testing.expectEqual(@as(f64, 60), model.slices[0].value);
-    try std.testing.expectEqualStrings("beta", model.slices[1].label);
-    try std.testing.expectEqual(@as(f64, 40.5), model.slices[1].value);
-    try std.testing.expectEqualStrings("gam ma", model.slices[2].label);
-    try std.testing.expectEqual(@as(f64, 0), model.slices[2].value);
+    try testing.expect(model.show_data);
+    try testing.expectEqualStrings("a 60/40 pie", model.title.?);
+    try testing.expectEqualStrings("a neat acc title", model.acc_title.?);
+    try testing.expectEqualStrings("first line\nsecond line", model.acc_descr.?);
+    try testing.expectEqual(@as(usize, 3), model.slices.len);
+    try testing.expectEqualStrings("alpha", model.slices[0].label);
+    try testing.expectEqual(@as(f64, 60), model.slices[0].value);
+    try testing.expectEqualStrings("beta", model.slices[1].label);
+    try testing.expectEqual(@as(f64, 40.5), model.slices[1].value);
+    try testing.expectEqualStrings("gam ma", model.slices[2].label);
+    try testing.expectEqual(@as(f64, 0), model.slices[2].value);
 }
 
 test "parse escapes, accDescr colon form, and no-space sections" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const source =
@@ -683,54 +694,54 @@ test "parse escapes, accDescr colon form, and no-space sections" {
         "\"a \\\"quote\\\"\" : 1\n" ++
         "'single' : 2\n";
     const model = try parse(arena, source);
-    try std.testing.expectEqualStrings("t", model.acc_title.?);
-    try std.testing.expectEqualStrings("one line", model.acc_descr.?);
-    try std.testing.expectEqualStrings("a \"quote\"", model.slices[0].label);
-    try std.testing.expectEqualStrings("single", model.slices[1].label);
+    try testing.expectEqualStrings("t", model.acc_title.?);
+    try testing.expectEqualStrings("one line", model.acc_descr.?);
+    try testing.expectEqualStrings("a \"quote\"", model.slices[0].label);
+    try testing.expectEqualStrings("single", model.slices[1].label);
 }
 
 test "parse errors" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, ""));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "flowchart LR\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "pie\nnot a section\n"));
-    try std.testing.expectError(error.NoSlices, parse(arena, "pie\n"));
-    try std.testing.expectError(error.NoSlices, parse(arena, "pie title only\n"));
-    try std.testing.expectError(error.InvalidNumber, parse(arena, "pie\n\"a\" : abc\n"));
-    try std.testing.expectError(error.InvalidNumber, parse(arena, "pie\n\"a\" : 1.2.3\n"));
-    try std.testing.expectError(error.InvalidNumber, parse(arena, "pie\n\"a\" : 1e5\n"));
-    try std.testing.expectError(error.InvalidNumber, parse(arena, "pie\n\"a\" : 5.\n"));
-    try std.testing.expectError(error.InvalidNumber, parse(arena, "pie\n\"a\" : NaN\n"));
-    try std.testing.expectError(error.InvalidNumber, parse(arena, "pie\n\"a\" : inf\n"));
-    try std.testing.expectError(error.NegativeValue, parse(arena, "pie\n\"a\" : -60.67\n"));
-    try std.testing.expectError(error.ZeroTotal, parse(arena, "pie\n\"a\" : 0\n\"b\" : 0\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "pie\n\"a : 1\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "pie\n\"a\" 1\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "pie\naccDescr {\n  open\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "pie bogus\n\"a\" : 1\n"));
-    try std.testing.expectError(error.InvalidNumber, parse(arena, "pie\n\"a\" : 1 extra\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, ""));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "flowchart LR\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "pie\nnot a section\n"));
+    try testing.expectError(error.NoSlices, parse(arena, "pie\n"));
+    try testing.expectError(error.NoSlices, parse(arena, "pie title only\n"));
+    try testing.expectError(error.InvalidNumber, parse(arena, "pie\n\"a\" : abc\n"));
+    try testing.expectError(error.InvalidNumber, parse(arena, "pie\n\"a\" : 1.2.3\n"));
+    try testing.expectError(error.InvalidNumber, parse(arena, "pie\n\"a\" : 1e5\n"));
+    try testing.expectError(error.InvalidNumber, parse(arena, "pie\n\"a\" : 5.\n"));
+    try testing.expectError(error.InvalidNumber, parse(arena, "pie\n\"a\" : NaN\n"));
+    try testing.expectError(error.InvalidNumber, parse(arena, "pie\n\"a\" : inf\n"));
+    try testing.expectError(error.NegativeValue, parse(arena, "pie\n\"a\" : -60.67\n"));
+    try testing.expectError(error.ZeroTotal, parse(arena, "pie\n\"a\" : 0\n\"b\" : 0\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "pie\n\"a : 1\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "pie\n\"a\" 1\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "pie\naccDescr {\n  open\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "pie bogus\n\"a\" : 1\n"));
+    try testing.expectError(error.InvalidNumber, parse(arena, "pie\n\"a\" : 1 extra\n"));
 }
 
 test "render docs example 1" {
     var buffer: [8192]u8 = undefined;
     const rendered = try renderPie(docs_pie_1, .{}, &buffer);
-    try std.testing.expectStringStartsWith(rendered, "<svg ");
-    try std.testing.expect(
+    try testing.expectStringStartsWith(rendered, "<svg ");
+    try testing.expect(
         mem.find(u8, rendered, "<title>Pets adopted by volunteers</title>") != null,
     );
-    try std.testing.expect(mem.find(u8, rendered, ">Pets adopted by volunteers</text>") != null);
-    try std.testing.expect(mem.find(u8, rendered, ">Dogs</text>") != null);
-    try std.testing.expect(mem.find(u8, rendered, ">Cats</text>") != null);
-    try std.testing.expect(mem.find(u8, rendered, ">Rats</text>") != null);
+    try testing.expect(mem.find(u8, rendered, ">Pets adopted by volunteers</text>") != null);
+    try testing.expect(mem.find(u8, rendered, ">Dogs</text>") != null);
+    try testing.expect(mem.find(u8, rendered, ">Cats</text>") != null);
+    try testing.expect(mem.find(u8, rendered, ">Rats</text>") != null);
     // Slices at least 8% get an inside percentage label; the 3% Rats wedge
     // is too thin and keeps only its legend entry.
-    try std.testing.expect(mem.find(u8, rendered, ">79%</text>") != null);
-    try std.testing.expect(mem.find(u8, rendered, ">17%</text>") != null);
-    try std.testing.expect(mem.find(u8, rendered, "<path ") != null);
-    try std.testing.expect(mem.find(u8, rendered, "NaN") == null);
-    try std.testing.expect(mem.find(u8, rendered, "inf") == null);
+    try testing.expect(mem.find(u8, rendered, ">79%</text>") != null);
+    try testing.expect(mem.find(u8, rendered, ">17%</text>") != null);
+    try testing.expect(mem.find(u8, rendered, "<path ") != null);
+    try testing.expect(mem.find(u8, rendered, "NaN") == null);
+    try testing.expect(mem.find(u8, rendered, "inf") == null);
 }
 
 const test_fallback_scale: f32 = 1.18;
@@ -753,7 +764,7 @@ fn textBox(t: scene.Text, wide: Options) scene.Rect {
 }
 
 test "fallback font text extents stay inside the view box with margin" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const opts: Options = .{};
@@ -771,26 +782,26 @@ test "fallback font text extents stay inside the view box with margin" {
         for (sc.items) |item| switch (item) {
             .text => |t| {
                 const rect = textBox(t, wide);
-                try std.testing.expect(rect.x >= box.x + 4);
-                try std.testing.expect(rect.y >= box.y + 4);
-                try std.testing.expect(rect.x + rect.w <= box.x + box.w - 4);
-                try std.testing.expect(rect.y + rect.h <= box.y + box.h - 4);
+                try testing.expect(rect.x >= box.x + 4);
+                try testing.expect(rect.y >= box.y + 4);
+                try testing.expect(rect.x + rect.w <= box.x + box.w - 4);
+                try testing.expect(rect.y + rect.h <= box.y + box.h - 4);
                 texts += 1;
             },
             else => {},
         };
-        try std.testing.expect(texts > 0);
+        try testing.expect(texts > 0);
     }
 }
 
 test "render docs example 2 with showData" {
     var buffer: [16384]u8 = undefined;
     const rendered = try renderPie(testStripFrontmatter(docs_pie_2), .{}, &buffer);
-    try std.testing.expect(mem.find(u8, rendered, ">Calcium: 42.96 (40%)</text>") != null);
-    try std.testing.expect(mem.find(u8, rendered, ">Potassium: 50.05 (46%)</text>") != null);
-    try std.testing.expect(mem.find(u8, rendered, ">Magnesium: 10.01 (9%)</text>") != null);
-    try std.testing.expect(mem.find(u8, rendered, ">Iron: 5 (5%)</text>") != null);
-    try std.testing.expect(mem.find(u8, rendered, "Key elements in Product X") != null);
+    try testing.expect(mem.find(u8, rendered, ">Calcium: 42.96 (40%)</text>") != null);
+    try testing.expect(mem.find(u8, rendered, ">Potassium: 50.05 (46%)</text>") != null);
+    try testing.expect(mem.find(u8, rendered, ">Magnesium: 10.01 (9%)</text>") != null);
+    try testing.expect(mem.find(u8, rendered, ">Iron: 5 (5%)</text>") != null);
+    try testing.expect(mem.find(u8, rendered, "Key elements in Product X") != null);
 }
 
 test "render is deterministic and finite" {
@@ -798,47 +809,47 @@ test "render is deterministic and finite" {
     var second: [8192]u8 = undefined;
     const a = try renderPie(docs_pie_1, .{}, &first);
     const b = try renderPie(docs_pie_1, .{}, &second);
-    try std.testing.expectEqualStrings(a, b);
-    try std.testing.expect(mem.find(u8, a, "-0\"") == null);
+    try testing.expectEqualStrings(a, b);
+    try testing.expect(mem.find(u8, a, "-0\"") == null);
 }
 
 test "single slice renders a full circle with two arcs" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const sc = try renderScene(arena, "pie\n\"Only\" : 1\n", .{});
     // One wedge, one inside percentage label, one legend swatch and label.
-    try std.testing.expectEqual(@as(usize, 4), sc.items.len);
+    try testing.expectEqual(@as(usize, 4), sc.items.len);
     var path_count: usize = 0;
     var arc_count: usize = 0;
     for (sc.items) |item| {
         switch (item) {
             .path => |path| {
                 path_count += 1;
-                try std.testing.expectEqual(@as(usize, 4), path.ops.len);
+                try testing.expectEqual(@as(usize, 4), path.ops.len);
                 for (path.ops) |op| {
                     if (op == .arc_to) {
                         arc_count += 1;
-                        try std.testing.expect(op.arc_to.large_arc);
-                        try std.testing.expect(op.arc_to.sweep);
+                        try testing.expect(op.arc_to.large_arc);
+                        try testing.expect(op.arc_to.sweep);
                     }
                 }
             },
             else => {},
         }
     }
-    try std.testing.expectEqual(@as(usize, 1), path_count);
-    try std.testing.expectEqual(@as(usize, 2), arc_count);
-    try std.testing.expectEqual(@as(f32, 120), sc.items[0].path.ops[1].arc_to.rx);
+    try testing.expectEqual(@as(usize, 1), path_count);
+    try testing.expectEqual(@as(usize, 2), arc_count);
+    try testing.expectEqual(@as(f32, 120), sc.items[0].path.ops[1].arc_to.rx);
 }
 
 test "zero slice stays in legend with no wedge" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const source = "pie\n\"dogs\" : 0\n\"rats\" : 40.12\n";
     const model = try parse(arena, source);
-    try std.testing.expectEqual(@as(usize, 2), model.slices.len);
+    try testing.expectEqual(@as(usize, 2), model.slices.len);
     const sc = try layout(arena, model, .{});
     var paths: usize = 0;
     var texts: usize = 0;
@@ -849,13 +860,13 @@ test "zero slice stays in legend with no wedge" {
             else => {},
         }
     }
-    try std.testing.expectEqual(@as(usize, 1), paths);
+    try testing.expectEqual(@as(usize, 1), paths);
     // One legend text per slice plus one inside percentage label.
-    try std.testing.expectEqual(@as(usize, 3), texts);
+    try testing.expectEqual(@as(usize, 3), texts);
 }
 
 test "every item stays inside the view box" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const opts: Options = .{};
@@ -867,22 +878,22 @@ test "every item stays inside the view box" {
     for (sources) |source| {
         const sc = try renderScene(arena, source, opts);
         const box = sc.view_box;
-        try std.testing.expect(box.isFinite());
-        try std.testing.expect(box.w > 0);
-        try std.testing.expect(box.h > 0);
+        try testing.expect(box.isFinite());
+        try testing.expect(box.w > 0);
+        try testing.expect(box.h > 0);
         for (sc.items) |item| {
             switch (item) {
                 .rect => |rect| {
-                    try std.testing.expect(rect.rect.x >= box.x);
-                    try std.testing.expect(rect.rect.y >= box.y);
-                    try std.testing.expect(rect.rect.x + rect.rect.w <= box.x + box.w);
-                    try std.testing.expect(rect.rect.y + rect.rect.h <= box.y + box.h);
+                    try testing.expect(rect.rect.x >= box.x);
+                    try testing.expect(rect.rect.y >= box.y);
+                    try testing.expect(rect.rect.x + rect.rect.w <= box.x + box.w);
+                    try testing.expect(rect.rect.y + rect.rect.h <= box.y + box.h);
                 },
                 .text => |t| {
-                    try std.testing.expect(t.pos.x >= box.x);
-                    try std.testing.expect(t.pos.x <= box.x + box.w);
-                    try std.testing.expect(t.pos.y >= box.y);
-                    try std.testing.expect(t.pos.y <= box.y + box.h);
+                    try testing.expect(t.pos.x >= box.x);
+                    try testing.expect(t.pos.x <= box.x + box.w);
+                    try testing.expect(t.pos.y >= box.y);
+                    try testing.expect(t.pos.y <= box.y + box.h);
                 },
                 .path => |path| {
                     for (path.ops) |op| switch (op) {
@@ -902,7 +913,7 @@ test "every item stays inside the view box" {
                     };
                 },
                 .ellipse => |ellipse| {
-                    try std.testing.expect(ellipse.rect.isFinite());
+                    try testing.expect(ellipse.rect.isFinite());
                 },
             }
         }
@@ -910,9 +921,9 @@ test "every item stays inside the view box" {
 }
 
 fn checkInside(point: scene.Point, box: scene.Rect) !void {
-    try std.testing.expect(point.isFinite());
-    try std.testing.expect(point.x >= box.x);
-    try std.testing.expect(point.x <= box.x + box.w);
-    try std.testing.expect(point.y >= box.y);
-    try std.testing.expect(point.y <= box.y + box.h);
+    try testing.expect(point.isFinite());
+    try testing.expect(point.x >= box.x);
+    try testing.expect(point.x <= box.x + box.w);
+    try testing.expect(point.y >= box.y);
+    try testing.expect(point.y <= box.y + box.h);
 }

@@ -15,6 +15,7 @@
 //! arena storage.
 
 const std = @import("std");
+const Io = std.Io;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
@@ -74,9 +75,20 @@ pub const Edge = struct {
     rhs: u32,
     lhs_side: Side,
     rhs_side: Side,
-    lhs_into: bool = false,
-    rhs_into: bool = false,
-    label: ?[]const u8 = null,
+    lhs_into: bool,
+    rhs_into: bool,
+    label: ?[]const u8,
+    pub fn init(lhs: u32, rhs: u32, lhs_side: Side, rhs_side: Side) Edge {
+        return .{
+            .lhs = lhs,
+            .rhs = rhs,
+            .lhs_side = lhs_side,
+            .rhs_side = rhs_side,
+            .lhs_into = false,
+            .rhs_into = false,
+            .label = null,
+        };
+    }
 };
 
 pub const Align = struct {
@@ -90,14 +102,24 @@ pub const DeclItem = union(enum) {
 };
 
 pub const Model = struct {
-    title: ?[]const u8 = null,
-    acc_title: ?[]const u8 = null,
-    acc_descr: ?[]const u8 = null,
-    groups: []const Group = &.{},
-    nodes: []const Node = &.{},
-    edges: []const Edge = &.{},
-    aligns: []const Align = &.{},
-    decl_order: []const DeclItem = &.{},
+    title: ?[]const u8,
+    acc_title: ?[]const u8,
+    acc_descr: ?[]const u8,
+    groups: []const Group,
+    nodes: []const Node,
+    edges: []const Edge,
+    aligns: []const Align,
+    decl_order: []const DeclItem,
+    pub const empty: Model = .{
+        .title = null,
+        .acc_title = null,
+        .acc_descr = null,
+        .groups = &.{},
+        .nodes = &.{},
+        .edges = &.{},
+        .aligns = &.{},
+        .decl_order = &.{},
+    };
 };
 
 // ---------------------------------------------------------------------------
@@ -224,7 +246,7 @@ const Parser = struct {
     decl_order: std.ArrayList(DeclItem) = .empty,
     entries: std.StringHashMapUnmanaged(Entry) = .empty,
     header_seen: bool = false,
-    model: Model = .{},
+    model: Model = .empty,
 
     fn run(self: *Parser) !void {
         while (self.lines.next()) |raw_line| {
@@ -1919,7 +1941,7 @@ fn stripCommentLines(arena: Allocator, source: []const u8) ![]const u8 {
 
 fn renderSvg(arena: Allocator, source: []const u8) ![]const u8 {
     const sc = try renderScene(arena, source, .{});
-    var out: std.Io.Writer.Allocating = .init(arena);
+    var out: Io.Writer.Allocating = .init(arena);
     try svg.write(&sc, &out.writer);
     return out.written();
 }
@@ -1992,7 +2014,7 @@ fn textHaystack(arena: Allocator, sc: *const scene.Scene) ![]const u8 {
 }
 
 fn loadDocs(arena: Allocator, path: []const u8) ![]const []const u8 {
-    const docs_json = try std.Io.Dir.cwd().readFileAlloc(
+    const docs_json = try Io.Dir.cwd().readFileAlloc(
         testing.io,
         path,
         arena,

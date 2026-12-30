@@ -144,7 +144,7 @@ const DividerOut = struct {
 
 const FrameMeta = struct {
     kind: model.FrameKind,
-    label: text.PreparedText = .{},
+    label: text.PreparedText = .empty,
     color: ?[]const u8 = null,
     tab_w: f32 = 0,
     actor_lo: u32 = math.maxInt(u32),
@@ -243,7 +243,7 @@ fn prepareBoxTitles(arena: Allocator, opts: Options, m: *const model.Model) ![]t
     const titles = try arena.alloc(text.PreparedText, m.boxes.len);
     for (m.boxes, 0..) |box, i| {
         const name = box.name orelse {
-            titles[i] = .{};
+            titles[i] = .empty;
             continue;
         };
         const wrap = model.Model.resolveWrap(box.wrap, false);
@@ -518,7 +518,7 @@ const Collector = struct {
     fn addDivider(self: *Collector, div: *const model.Divider) !void {
         if (self.frame_stack.items.len == 0) return;
         const slot = self.frame_stack.items[self.frame_stack.items.len - 1];
-        var label: text.PreparedText = .{};
+        var label: text.PreparedText = .empty;
         if (div.label.len > 0) {
             const display = try self.arena.print("[{s}]", .{div.label});
             label = try self.prepare(display, div.wrap, self.th.font_size, false);

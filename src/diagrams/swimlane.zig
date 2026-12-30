@@ -22,8 +22,10 @@
 //! outlive the model, scene, and SVG bytes.
 
 const std = @import("std");
+const Io = std.Io;
 const mem = std.mem;
 const Allocator = mem.Allocator;
+const testing = std.testing;
 
 const Options = @import("../options.zig").Options;
 const scene = @import("../scene.zig");
@@ -121,7 +123,7 @@ fn findTextPos(sc: *const scene.Scene, needle: []const u8) ?scene.Point {
 }
 
 fn writeSvg(arena: Allocator, sc: *const scene.Scene) ![]const u8 {
-    var out: std.Io.Writer.Allocating = .init(arena);
+    var out: Io.Writer.Allocating = .init(arena);
     try svg.write(sc, &out.writer);
     return out.written();
 }
@@ -129,29 +131,29 @@ fn writeSvg(arena: Allocator, sc: *const scene.Scene) ![]const u8 {
 fn checkScene(arena: Allocator, source: []const u8, opts: Options) ![]const u8 {
     const parsed = try parse(arena, source);
     const sc = try layout(arena, &parsed, opts);
-    try std.testing.expect(sc.view_box.isFinite());
-    try std.testing.expect(sc.view_box.w > 0 and sc.view_box.h > 0);
+    try testing.expect(sc.view_box.isFinite());
+    try testing.expect(sc.view_box.w > 0 and sc.view_box.h > 0);
     const report = inspectScene(arena, &sc, opts) catch |err| switch (err) {
         error.EmptyTextItem => return error.TestUnexpectedResult,
         else => return err,
     };
     for (report.lanes) |lane| {
-        try std.testing.expect(lane.w > 0 and lane.h > 0);
+        try testing.expect(lane.w > 0 and lane.h > 0);
     }
     // Every lane frame lies inside the view box with the diagram padding.
     for (report.lanes) |lane| {
-        try std.testing.expect(lane.x >= sc.view_box.x - 0.01);
-        try std.testing.expect(lane.y >= sc.view_box.y - 0.01);
-        try std.testing.expect(lane.x + lane.w <= sc.view_box.x + sc.view_box.w + 0.01);
-        try std.testing.expect(lane.y + lane.h <= sc.view_box.y + sc.view_box.h + 0.01);
+        try testing.expect(lane.x >= sc.view_box.x - 0.01);
+        try testing.expect(lane.y >= sc.view_box.y - 0.01);
+        try testing.expect(lane.x + lane.w <= sc.view_box.x + sc.view_box.w + 0.01);
+        try testing.expect(lane.y + lane.h <= sc.view_box.y + sc.view_box.h + 0.01);
     }
     const bytes = try writeSvg(arena, &sc);
-    try std.testing.expectStringStartsWith(bytes, "<svg ");
-    try std.testing.expectStringEndsWith(bytes, "</svg>");
-    try std.testing.expect(mem.find(u8, bytes, "NaN") == null);
-    try std.testing.expect(mem.find(u8, bytes, "Infinity") == null);
-    try std.testing.expect(mem.find(u8, bytes, "=-0") == null);
-    try std.testing.expect(mem.find(u8, bytes, "-0.0") == null);
+    try testing.expectStringStartsWith(bytes, "<svg ");
+    try testing.expectStringEndsWith(bytes, "</svg>");
+    try testing.expect(mem.find(u8, bytes, "NaN") == null);
+    try testing.expect(mem.find(u8, bytes, "Infinity") == null);
+    try testing.expect(mem.find(u8, bytes, "=-0") == null);
+    try testing.expect(mem.find(u8, bytes, "-0.0") == null);
     return bytes;
 }
 
@@ -204,11 +206,11 @@ fn labelAppears(
 }
 
 test "swimlane all 13 docs examples render lanes with titles and labels" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const io = std.testing.io;
-    const raw = try std.Io.Dir.cwd().readFileAlloc(
+    const io = testing.io;
+    const raw = try Io.Dir.cwd().readFileAlloc(
         io,
         "corpus/mermaid-12.1.0/docs/swimlane-docs.json",
         arena,
@@ -216,28 +218,28 @@ test "swimlane all 13 docs examples render lanes with titles and labels" {
     );
     const parsed_json = try std.json.parseFromSliceLeaky(std.json.Value, arena, raw, .{});
     const docs = parsed_json.array.items;
-    try std.testing.expectEqual(@as(usize, 13), docs.len);
+    try testing.expectEqual(@as(usize, 13), docs.len);
     const opts: Options = .{};
     for (docs, 0..) |doc, index| {
         const source = try stripDoc(arena, doc.string);
         const m = try parse(arena, source);
-        try std.testing.expect(m.subgraphs.len > 0);
+        try testing.expect(m.subgraphs.len > 0);
         const bytes = try checkScene(arena, source, opts);
         const again = try checkScene(arena, source, opts);
-        try std.testing.expectEqualStrings(bytes, again);
+        try testing.expectEqualStrings(bytes, again);
 
         const sc = try layout(arena, &m, opts);
         const report = try inspectScene(arena, &sc, opts);
         // One lane frame per subgraph in the swimlane docs (all top-level).
-        try std.testing.expectEqual(m.subgraphs.len, report.lanes.len);
+        try testing.expectEqual(m.subgraphs.len, report.lanes.len);
         for (report.lanes, 0..) |lane, i| {
             for (report.lanes[i + 1 ..]) |other| {
-                try std.testing.expect(!rectsOverlap(lane, other));
+                try testing.expect(!rectsOverlap(lane, other));
             }
         }
         for (m.subgraphs) |sg| {
-            try std.testing.expect(sg.title.len > 0);
-            try std.testing.expect(mem.find(u8, report.text, sg.title) != null);
+            try testing.expect(sg.title.len > 0);
+            try testing.expect(mem.find(u8, report.text, sg.title) != null);
             // The lane's title and at least one member label sit inside the
             // lane frame, so the frame belongs to the lane and not another.
             const title_pos = findTextPos(&sc, sg.title) orelse return error.TestUnexpectedResult;
@@ -245,7 +247,7 @@ test "swimlane all 13 docs examples render lanes with titles and labels" {
             for (report.lanes) |lane| {
                 if (pointInRect(lane, title_pos)) lane_rect = lane;
             }
-            try std.testing.expect(lane_rect != null);
+            try testing.expect(lane_rect != null);
             var member_inside = false;
             for (sg.nodes) |member| {
                 const v = m.findVertex(member) orelse continue;
@@ -255,19 +257,19 @@ test "swimlane all 13 docs examples render lanes with titles and labels" {
                     }
                 }
             }
-            try std.testing.expect(member_inside);
+            try testing.expect(member_inside);
         }
         for (m.vertices) |v| {
             if (v.text.len == 0) continue;
             if (m.subgraph_index.get(v.id) != null) continue;
-            try std.testing.expect(try labelAppears(arena, report.text, v.text, v.label_type));
+            try testing.expect(try labelAppears(arena, report.text, v.text, v.label_type));
         }
         _ = index;
     }
 }
 
 test "swimlane lane titles with labels, acc metadata, and classes" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const opts: Options = .{};
@@ -280,10 +282,10 @@ test "swimlane lane titles with labels, acc metadata, and classes" {
         "    approve[Approve quote]\n  end\n" ++
         "  lead --> quote --> review --> approve\n";
     const labelled_bytes = try checkScene(arena, labelled, opts);
-    try std.testing.expect(mem.find(u8, labelled_bytes, ">Sales team</text>") != null);
-    try std.testing.expect(mem.find(u8, labelled_bytes, ">Finance team</text>") != null);
-    try std.testing.expect(mem.find(u8, labelled_bytes, ">Qualify lead</text>") != null);
-    try std.testing.expect(mem.find(u8, labelled_bytes, ">Approve quote</text>") != null);
+    try testing.expect(mem.find(u8, labelled_bytes, ">Sales team</text>") != null);
+    try testing.expect(mem.find(u8, labelled_bytes, ">Finance team</text>") != null);
+    try testing.expect(mem.find(u8, labelled_bytes, ">Qualify lead</text>") != null);
+    try testing.expect(mem.find(u8, labelled_bytes, ">Approve quote</text>") != null);
 
     // accTitle/accDescr become SVG title/desc.
     const accessible = "swimlane-beta LR\n" ++
@@ -294,11 +296,11 @@ test "swimlane lane titles with labels, acc metadata, and classes" {
         "  subgraph Support\n    triage[Triage]\n  end\n" ++
         "  request --> triage\n";
     const acc_scene = try renderScene(arena, accessible, opts);
-    try std.testing.expectEqualStrings("Support escalation", acc_scene.title.?);
-    try std.testing.expect(mem.find(u8, acc_scene.desc.?, "triaged by support") != null);
+    try testing.expectEqualStrings("Support escalation", acc_scene.title.?);
+    try testing.expect(mem.find(u8, acc_scene.desc.?, "triaged by support") != null);
     const acc_bytes = try writeSvg(arena, &acc_scene);
-    try std.testing.expect(mem.find(u8, acc_bytes, "<title>Support escalation</title>") != null);
-    try std.testing.expect(mem.find(u8, acc_bytes, "<desc>") != null);
+    try testing.expect(mem.find(u8, acc_bytes, "<title>Support escalation</title>") != null);
+    try testing.expect(mem.find(u8, acc_bytes, "<desc>") != null);
 
     // classDef/class on a node inside a lane keeps the styling in the scene.
     const styled = "swimlane-beta LR\n" ++
@@ -308,14 +310,14 @@ test "swimlane lane titles with labels, acc metadata, and classes" {
         "  classDef attention fill:#fff2cc,stroke:#d6a500,color:#111;\n" ++
         "  class review attention;\n";
     const styled_bytes = try checkScene(arena, styled, opts);
-    try std.testing.expect(mem.find(u8, styled_bytes, "fill=\"#fff2cc\"") != null);
-    try std.testing.expect(mem.find(u8, styled_bytes, "stroke=\"#d6a500\"") != null);
-    try std.testing.expect(mem.find(u8, styled_bytes, ">Operations</text>") != null);
-    try std.testing.expect(mem.find(u8, styled_bytes, ">Legal</text>") != null);
+    try testing.expect(mem.find(u8, styled_bytes, "fill=\"#fff2cc\"") != null);
+    try testing.expect(mem.find(u8, styled_bytes, "stroke=\"#d6a500\"") != null);
+    try testing.expect(mem.find(u8, styled_bytes, ">Operations</text>") != null);
+    try testing.expect(mem.find(u8, styled_bytes, ">Legal</text>") != null);
 }
 
 test "swimlane directions, shapes, cycles, and edge labels" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const opts: Options = .{};
@@ -330,10 +332,10 @@ test "swimlane directions, shapes, cycles, and edge labels" {
         "  fix --> task\n";
     const lr_bytes = try checkScene(arena, lr, opts);
     for ([_][]const u8{ "Start", "Do work", "Fix issues", "Ready?", "Done", "Yes", "No" }) |label| {
-        try std.testing.expect(mem.find(u8, lr_bytes, label) != null);
+        try testing.expect(mem.find(u8, lr_bytes, label) != null);
     }
-    try std.testing.expect(mem.find(u8, lr_bytes, "<ellipse") != null);
-    try std.testing.expect(mem.find(u8, lr_bytes, "<path ") != null);
+    try testing.expect(mem.find(u8, lr_bytes, "<ellipse") != null);
+    try testing.expect(mem.find(u8, lr_bytes, "<path ") != null);
 
     const tb = "swimlane-beta TB\n" ++
         "  subgraph Intake\n    collect[Collect request]\n" ++
@@ -353,11 +355,11 @@ test "swimlane directions, shapes, cycles, and edge labels" {
     _ = tokens.next();
     const w = try std.fmt.parseFloat(f32, tokens.next().?);
     const h = try std.fmt.parseFloat(f32, tokens.next().?);
-    try std.testing.expect(h > w);
+    try testing.expect(h > w);
 }
 
 test "swimlane edge cases stay finite and deterministic" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const sources = [_][]const u8{
@@ -371,29 +373,29 @@ test "swimlane edge cases stay finite and deterministic" {
     for (sources) |source| {
         const first = try checkScene(arena, source, .{});
         const second = try checkScene(arena, source, .{});
-        try std.testing.expectEqualStrings(first, second);
+        try testing.expectEqualStrings(first, second);
     }
 }
 
 test "swimlane malformed input returns a clean error" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    try std.testing.expectError(
+    try testing.expectError(
         error.SyntaxError,
         renderScene(arena, "swimlane-beta LR\n  subgraph L\n    A -->\n  end\n", .{}),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.SyntaxError,
         renderScene(arena, "swimlane-beta LR\n  subgraph L\n    A[unclosed\n", .{}),
     );
 }
 
 test "swimlane generated larger diagram is deterministic and finite" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    var out: std.Io.Writer.Allocating = .init(arena);
+    var out: Io.Writer.Allocating = .init(arena);
     try out.writer.writeAll("swimlane-beta LR\n");
     for (0..6) |lane| {
         try out.writer.print("  subgraph lane{d} [Lane {d}]\n", .{ lane, lane });
@@ -416,7 +418,7 @@ test "swimlane generated larger diagram is deterministic and finite" {
     }
     const first = try checkScene(arena, out.written(), .{});
     const second = try checkScene(arena, out.written(), .{});
-    try std.testing.expectEqualStrings(first, second);
-    try std.testing.expect(mem.find(u8, first, ">Lane 5</text>") != null);
-    try std.testing.expect(mem.find(u8, first, ">Step 5-9</text>") != null);
+    try testing.expectEqualStrings(first, second);
+    try testing.expect(mem.find(u8, first, ">Lane 5</text>") != null);
+    try testing.expect(mem.find(u8, first, ">Step 5-9</text>") != null);
 }

@@ -34,6 +34,8 @@
 
 const std = @import("std");
 const ascii = std.ascii;
+const print = std.debug.print;
+const Io = std.Io;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
@@ -78,46 +80,94 @@ pub const JsonRow = struct {
 pub const Entity = struct {
     id: []const u8,
     label: []const u8,
-    label_type: LabelType = .text,
-    kind: EntityKind = .usecase,
-    shape: UseCaseShape = .ellipse,
-    actor_type: ActorType = .normal,
-    icon: ?[]const u8 = null,
-    business: bool = false,
-    stereotype: ?[]const u8 = null,
-    parent_id: ?[]const u8 = null,
-    note_target: ?[]const u8 = null,
-    json_rows: []const JsonRow = &.{},
-    classes: []const []const u8 = &.{},
-    styles: []const []const u8 = &.{},
-    explicit: bool = false,
+    label_type: LabelType,
+    kind: EntityKind,
+    shape: UseCaseShape,
+    actor_type: ActorType,
+    icon: ?[]const u8,
+    business: bool,
+    stereotype: ?[]const u8,
+    parent_id: ?[]const u8,
+    note_target: ?[]const u8,
+    json_rows: []const JsonRow,
+    classes: []const []const u8,
+    styles: []const []const u8,
+    explicit: bool,
+    pub fn init(id: []const u8, label: []const u8) Entity {
+        return .{
+            .id = id,
+            .label = label,
+            .label_type = .text,
+            .kind = .usecase,
+            .shape = .ellipse,
+            .actor_type = .normal,
+            .icon = null,
+            .business = false,
+            .stereotype = null,
+            .parent_id = null,
+            .note_target = null,
+            .json_rows = &.{},
+            .classes = &.{},
+            .styles = &.{},
+            .explicit = false,
+        };
+    }
 };
 
 pub const Boundary = struct {
     id: []const u8,
     label: []const u8,
-    label_type: LabelType = .text,
-    boundary_type: BoundaryType = .rect,
-    members: []const []const u8 = &.{},
-    classes: []const []const u8 = &.{},
-    styles: []const []const u8 = &.{},
+    label_type: LabelType,
+    boundary_type: BoundaryType,
+    members: []const []const u8,
+    classes: []const []const u8,
+    styles: []const []const u8,
+    pub fn init(id: []const u8, label: []const u8) Boundary {
+        return .{
+            .id = id,
+            .label = label,
+            .label_type = .text,
+            .boundary_type = .rect,
+            .members = &.{},
+            .classes = &.{},
+            .styles = &.{},
+        };
+    }
 };
 
 pub const Relationship = struct {
     id: []const u8,
-    explicit_id: bool = false,
+    explicit_id: bool,
     source: []const u8,
     target: []const u8,
-    rel_type: RelationshipType = .association,
-    arrow_start: ArrowMarker = .none,
-    arrow_end: ArrowMarker = .point,
-    label: ?[]const u8 = null,
-    label_type: LabelType = .text,
-    min_len: u8 = 1,
-    classes: []const []const u8 = &.{},
-    styles: []const []const u8 = &.{},
-    animate: bool = false,
-    animation: ?[]const u8 = null,
+    rel_type: RelationshipType,
+    arrow_start: ArrowMarker,
+    arrow_end: ArrowMarker,
+    label: ?[]const u8,
+    label_type: LabelType,
+    min_len: u8,
+    classes: []const []const u8,
+    styles: []const []const u8,
+    animate: bool,
+    animation: ?[]const u8,
+    pub fn init(id: []const u8, source: []const u8, target: []const u8) Relationship {
+        return .{
+            .id = id,
+            .source = source,
+            .target = target,
+            .explicit_id = false,
+            .rel_type = .association,
+            .arrow_start = .none,
+            .arrow_end = .point,
+            .label = null,
+            .label_type = .text,
+            .min_len = 1,
+            .classes = &.{},
+            .styles = &.{},
+            .animate = false,
+            .animation = null,
+        };
+    }
 };
 
 pub const ClassDef = struct {
@@ -126,14 +176,24 @@ pub const ClassDef = struct {
 };
 
 pub const Model = struct {
-    direction: Direction = .LR,
-    entities: []const Entity = &.{},
-    boundaries: []const Boundary = &.{},
-    relationships: []const Relationship = &.{},
-    classes: []const ClassDef = &.{},
-    title: ?[]const u8 = null,
-    acc_title: ?[]const u8 = null,
-    acc_descr: ?[]const u8 = null,
+    direction: Direction,
+    entities: []const Entity,
+    boundaries: []const Boundary,
+    relationships: []const Relationship,
+    classes: []const ClassDef,
+    title: ?[]const u8,
+    acc_title: ?[]const u8,
+    acc_descr: ?[]const u8,
+    pub const empty: Model = .{
+        .direction = .LR,
+        .entities = &.{},
+        .boundaries = &.{},
+        .relationships = &.{},
+        .classes = &.{},
+        .title = null,
+        .acc_title = null,
+        .acc_descr = null,
+    };
 };
 
 // ---------------------------------------------------------------------------
@@ -1644,13 +1704,13 @@ fn parseHexColor(value: []const u8) ?scene.Color {
         const r = parseHexDigit(hex[0]) orelse return null;
         const g = parseHexDigit(hex[1]) orelse return null;
         const b = parseHexDigit(hex[2]) orelse return null;
-        return .{ .r = r * 17, .g = g * 17, .b = b * 17 };
+        return .{ .r = r * 17, .g = g * 17, .b = b * 17, .a = 1.0 };
     }
     if (hex.len == 6 or hex.len == 8) {
         const r = std.fmt.parseInt(u8, hex[0..2], 16) catch return null;
         const g = std.fmt.parseInt(u8, hex[2..4], 16) catch return null;
         const b = std.fmt.parseInt(u8, hex[4..6], 16) catch return null;
-        return .{ .r = r, .g = g, .b = b };
+        return .{ .r = r, .g = g, .b = b, .a = 1.0 };
     }
     return null;
 }
@@ -1665,7 +1725,7 @@ fn parseHexDigit(c: u8) ?u8 {
 }
 
 fn rgbColor(r: u8, g: u8, b: u8) scene.Color {
-    return .{ .r = r, .g = g, .b = b };
+    return .{ .r = r, .g = g, .b = b, .a = 1.0 };
 }
 
 fn parseNamedColor(value: []const u8) ?scene.Color {
@@ -1955,30 +2015,30 @@ const NodeView = struct {
     entity_index: usize,
     w: f32 = 0.0,
     h: f32 = 0.0,
-    label: Label = .{},
+    label: Label = .empty,
     has_stereo: bool = false,
-    stereo: Label = .{},
+    stereo: Label = .empty,
     json_key_w: f32 = 0.0,
     json_value_w: f32 = 0.0,
     json_header_h: f32 = 0.0,
     json_row_h: f32 = 0.0,
     style: ResolvedStyle = .{},
     fill: ?scene.Color = null,
-    stroke: scene.Color = .{ .r = 0x93, .g = 0x70, .b = 0xDB },
+    stroke: scene.Color = .{ .r = 0x93, .g = 0x70, .b = 0xDB, .a = 1.0 },
     stroke_width: f32 = 1.0,
-    text_color: scene.Color = .{ .r = 0x33, .g = 0x33, .b = 0x33 },
+    text_color: scene.Color = .{ .r = 0x33, .g = 0x33, .b = 0x33, .a = 1.0 },
     font_size: f32 = 16.0,
     small_size: f32 = 14.0,
     tiny_size: f32 = 13.0,
 };
 
 const BoundaryInfo = struct {
-    label: Label = .{},
+    label: Label = .empty,
     style: ResolvedStyle = .{},
     fill: ?scene.Color = null,
-    stroke: scene.Color = .{ .r = 0xAA, .g = 0xAA, .b = 0x33 },
+    stroke: scene.Color = .{ .r = 0xAA, .g = 0xAA, .b = 0x33, .a = 1.0 },
     stroke_width: f32 = 1.0,
-    text_color: scene.Color = .{ .r = 0x33, .g = 0x33, .b = 0x33 },
+    text_color: scene.Color = .{ .r = 0x33, .g = 0x33, .b = 0x33, .a = 1.0 },
     tab_h: f32 = 0.0,
 };
 
@@ -2003,14 +2063,14 @@ const EdgeView = struct {
     label_h: f32 = 0.0,
     label_x: f32 = 0.0,
     label_y: f32 = 0.0,
-    label_color: scene.Color = .{ .r = 0x33, .g = 0x33, .b = 0x33 },
+    label_color: scene.Color = .{ .r = 0x33, .g = 0x33, .b = 0x33, .a = 1.0 },
     self_loop: bool = false,
     from_place: graph.NodePlacement = .{ .x = 0, .y = 0, .w = 0, .h = 0 },
     reach: f32 = 0.0,
     spread: f32 = 0.0,
     arrow_start: ArrowMarker = .none,
     arrow_end: ArrowMarker = .none,
-    stroke: scene.Color = .{ .r = 0x33, .g = 0x33, .b = 0x33 },
+    stroke: scene.Color = .{ .r = 0x33, .g = 0x33, .b = 0x33, .a = 1.0 },
     stroke_width: f32 = 1.0,
     dash: []const f32 = &.{},
 };
@@ -3225,7 +3285,7 @@ fn stripFrontmatter(source: []const u8) []const u8 {
 
 fn renderSvg(arena: Allocator, source: []const u8, opts: Options) ![]const u8 {
     const sc = try renderScene(arena, source, opts);
-    var out: std.Io.Writer.Allocating = .init(arena);
+    var out: Io.Writer.Allocating = .init(arena);
     try svg_mod.write(&sc, &out.writer);
     return out.written();
 }
@@ -3292,7 +3352,7 @@ fn expectCleanSvg(bytes: []const u8) !void {
 }
 
 fn readDocs(arena: Allocator) ![]const std.json.Value {
-    const bytes = try std.Io.Dir.cwd().readFileAlloc(
+    const bytes = try Io.Dir.cwd().readFileAlloc(
         testing.io,
         "corpus/mermaid-12.1.0/docs/usecase-docs.json",
         arena,
@@ -3379,7 +3439,7 @@ test "usecase: all 24 docs examples parse and render deterministically" {
     for (items, 0..) |item, index| {
         const source = stripFrontmatter(item.string);
         const first = renderSvg(arena, source, .{}) catch |err| {
-            std.debug.print("usecase docs[{d}] render failed: {s}\n", .{ index, @errorName(err) });
+            print("usecase docs[{d}] render failed: {s}\n", .{ index, @errorName(err) });
             return err;
         };
         try expectCleanSvg(first);
@@ -3388,7 +3448,7 @@ test "usecase: all 24 docs examples parse and render deterministically" {
         try testing.expect(sc.items.len > 0);
         try testing.expect(mem.find(u8, first, "<text ") != null);
         if (!hasAll(first, expected[index])) {
-            std.debug.print("usecase docs[{d}] missing expected text\n", .{index});
+            print("usecase docs[{d}] missing expected text\n", .{index});
             return error.TestUnexpectedResult;
         }
         const second = try renderSvg(arena, source, .{});

@@ -20,6 +20,7 @@
 //! the model, scene, or SVG bytes are in use.
 
 const std = @import("std");
+const Io = std.Io;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
@@ -45,17 +46,35 @@ pub const Identification = enum { identifying, non_identifying };
 pub const Attribute = struct {
     type: []const u8,
     name: []const u8,
-    keys: []const []const u8 = &.{},
-    keys_text: []const u8 = "",
-    comment: ?[]const u8 = null,
+    keys: []const []const u8,
+    keys_text: []const u8,
+    comment: ?[]const u8,
+    pub fn init(type: []const u8, name: []const u8) Attribute {
+        return .{
+            .type = type,
+            .name = name,
+            .keys = &.{},
+            .keys_text = "",
+            .comment = null,
+        };
+    }
 };
 
 pub const Entity = struct {
     id: []const u8,
     label: []const u8,
-    attributes: []const Attribute = &.{},
-    css: []const []const u8 = &.{},
-    styles: []const []const u8 = &.{},
+    attributes: []const Attribute,
+    css: []const []const u8,
+    styles: []const []const u8,
+    pub fn init(id: []const u8, label: []const u8) Entity {
+        return .{
+            .id = id,
+            .label = label,
+            .attributes = &.{},
+            .css = &.{},
+            .styles = &.{},
+        };
+    }
 };
 
 pub const Relationship = struct {
@@ -64,14 +83,38 @@ pub const Relationship = struct {
     left: Cardinality,
     right: Cardinality,
     identification: Identification,
-    label: []const u8 = "",
+    label: []const u8,
+    pub fn init(
+        from: u32,
+        to: u32,
+        left: Cardinality,
+        right: Cardinality,
+        identification: Identification,
+    ) Relationship {
+        return .{
+            .from = from,
+            .to = to,
+            .left = left,
+            .right = right,
+            .identification = identification,
+            .label = "",
+        };
+    }
 };
 
 pub const Subgraph = struct {
     id: []const u8,
     title: []const u8,
-    parent: ?u32 = null,
-    members: []const u32 = &.{},
+    parent: ?u32,
+    members: []const u32,
+    pub fn init(id: []const u8, title: []const u8) Subgraph {
+        return .{
+            .id = id,
+            .title = title,
+            .parent = null,
+            .members = &.{},
+        };
+    }
 };
 
 pub const ClassDef = struct {
@@ -80,13 +123,22 @@ pub const ClassDef = struct {
 };
 
 pub const Model = struct {
-    entities: []const Entity = &.{},
-    relationships: []const Relationship = &.{},
-    subgraphs: []const Subgraph = &.{},
-    class_defs: []const ClassDef = &.{},
-    direction: Direction = .TB,
-    title: ?[]const u8 = null,
-    desc: ?[]const u8 = null,
+    entities: []const Entity,
+    relationships: []const Relationship,
+    subgraphs: []const Subgraph,
+    class_defs: []const ClassDef,
+    direction: Direction,
+    title: ?[]const u8,
+    desc: ?[]const u8,
+    pub const empty: Model = .{
+        .entities = &.{},
+        .relationships = &.{},
+        .subgraphs = &.{},
+        .class_defs = &.{},
+        .direction = .TB,
+        .title = null,
+        .desc = null,
+    };
 };
 
 // ---------------------------------------------------------------------------
@@ -104,38 +156,38 @@ const Style = struct {
 };
 
 const named_colors: std.StaticStringMap(Color) = .initComptime(.{
-    .{ "red", Color{ .r = 0xFF, .g = 0x00, .b = 0x00 } },
-    .{ "black", Color{ .r = 0x00, .g = 0x00, .b = 0x00 } },
-    .{ "white", Color{ .r = 0xFF, .g = 0xFF, .b = 0xFF } },
-    .{ "blue", Color{ .r = 0x00, .g = 0x00, .b = 0xFF } },
-    .{ "green", Color{ .r = 0x00, .g = 0x80, .b = 0x00 } },
-    .{ "lime", Color{ .r = 0x00, .g = 0xFF, .b = 0x00 } },
-    .{ "yellow", Color{ .r = 0xFF, .g = 0xFF, .b = 0x00 } },
-    .{ "orange", Color{ .r = 0xFF, .g = 0xA5, .b = 0x00 } },
-    .{ "purple", Color{ .r = 0x80, .g = 0x00, .b = 0x80 } },
-    .{ "pink", Color{ .r = 0xFF, .g = 0xC0, .b = 0xCB } },
-    .{ "gray", Color{ .r = 0x80, .g = 0x80, .b = 0x80 } },
-    .{ "grey", Color{ .r = 0x80, .g = 0x80, .b = 0x80 } },
-    .{ "silver", Color{ .r = 0xC0, .g = 0xC0, .b = 0xC0 } },
-    .{ "cyan", Color{ .r = 0x00, .g = 0xFF, .b = 0xFF } },
-    .{ "aqua", Color{ .r = 0x00, .g = 0xFF, .b = 0xFF } },
-    .{ "magenta", Color{ .r = 0xFF, .g = 0x00, .b = 0xFF } },
-    .{ "fuchsia", Color{ .r = 0xFF, .g = 0x00, .b = 0xFF } },
-    .{ "navy", Color{ .r = 0x00, .g = 0x00, .b = 0x80 } },
-    .{ "teal", Color{ .r = 0x00, .g = 0x80, .b = 0x80 } },
-    .{ "maroon", Color{ .r = 0x80, .g = 0x00, .b = 0x00 } },
-    .{ "olive", Color{ .r = 0x80, .g = 0x80, .b = 0x00 } },
-    .{ "brown", Color{ .r = 0xA5, .g = 0x2A, .b = 0x2A } },
-    .{ "gold", Color{ .r = 0xFF, .g = 0xD7, .b = 0x00 } },
-    .{ "indigo", Color{ .r = 0x4B, .g = 0x00, .b = 0x82 } },
-    .{ "violet", Color{ .r = 0xEE, .g = 0x82, .b = 0xEE } },
-    .{ "coral", Color{ .r = 0xFF, .g = 0x7F, .b = 0x50 } },
-    .{ "salmon", Color{ .r = 0xFA, .g = 0x80, .b = 0x72 } },
-    .{ "darkred", Color{ .r = 0x8B, .g = 0x00, .b = 0x00 } },
-    .{ "darkblue", Color{ .r = 0x00, .g = 0x00, .b = 0x8B } },
-    .{ "darkgreen", Color{ .r = 0x00, .g = 0x64, .b = 0x00 } },
-    .{ "lightblue", Color{ .r = 0xAD, .g = 0xD8, .b = 0xE6 } },
-    .{ "lightgreen", Color{ .r = 0x90, .g = 0xEE, .b = 0x90 } },
+    .{ "red", Color{ .r = 0xFF, .g = 0x00, .b = 0x00, .a = 1.0 } },
+    .{ "black", Color{ .r = 0x00, .g = 0x00, .b = 0x00, .a = 1.0 } },
+    .{ "white", Color{ .r = 0xFF, .g = 0xFF, .b = 0xFF, .a = 1.0 } },
+    .{ "blue", Color{ .r = 0x00, .g = 0x00, .b = 0xFF, .a = 1.0 } },
+    .{ "green", Color{ .r = 0x00, .g = 0x80, .b = 0x00, .a = 1.0 } },
+    .{ "lime", Color{ .r = 0x00, .g = 0xFF, .b = 0x00, .a = 1.0 } },
+    .{ "yellow", Color{ .r = 0xFF, .g = 0xFF, .b = 0x00, .a = 1.0 } },
+    .{ "orange", Color{ .r = 0xFF, .g = 0xA5, .b = 0x00, .a = 1.0 } },
+    .{ "purple", Color{ .r = 0x80, .g = 0x00, .b = 0x80, .a = 1.0 } },
+    .{ "pink", Color{ .r = 0xFF, .g = 0xC0, .b = 0xCB, .a = 1.0 } },
+    .{ "gray", Color{ .r = 0x80, .g = 0x80, .b = 0x80, .a = 1.0 } },
+    .{ "grey", Color{ .r = 0x80, .g = 0x80, .b = 0x80, .a = 1.0 } },
+    .{ "silver", Color{ .r = 0xC0, .g = 0xC0, .b = 0xC0, .a = 1.0 } },
+    .{ "cyan", Color{ .r = 0x00, .g = 0xFF, .b = 0xFF, .a = 1.0 } },
+    .{ "aqua", Color{ .r = 0x00, .g = 0xFF, .b = 0xFF, .a = 1.0 } },
+    .{ "magenta", Color{ .r = 0xFF, .g = 0x00, .b = 0xFF, .a = 1.0 } },
+    .{ "fuchsia", Color{ .r = 0xFF, .g = 0x00, .b = 0xFF, .a = 1.0 } },
+    .{ "navy", Color{ .r = 0x00, .g = 0x00, .b = 0x80, .a = 1.0 } },
+    .{ "teal", Color{ .r = 0x00, .g = 0x80, .b = 0x80, .a = 1.0 } },
+    .{ "maroon", Color{ .r = 0x80, .g = 0x00, .b = 0x00, .a = 1.0 } },
+    .{ "olive", Color{ .r = 0x80, .g = 0x80, .b = 0x00, .a = 1.0 } },
+    .{ "brown", Color{ .r = 0xA5, .g = 0x2A, .b = 0x2A, .a = 1.0 } },
+    .{ "gold", Color{ .r = 0xFF, .g = 0xD7, .b = 0x00, .a = 1.0 } },
+    .{ "indigo", Color{ .r = 0x4B, .g = 0x00, .b = 0x82, .a = 1.0 } },
+    .{ "violet", Color{ .r = 0xEE, .g = 0x82, .b = 0xEE, .a = 1.0 } },
+    .{ "coral", Color{ .r = 0xFF, .g = 0x7F, .b = 0x50, .a = 1.0 } },
+    .{ "salmon", Color{ .r = 0xFA, .g = 0x80, .b = 0x72, .a = 1.0 } },
+    .{ "darkred", Color{ .r = 0x8B, .g = 0x00, .b = 0x00, .a = 1.0 } },
+    .{ "darkblue", Color{ .r = 0x00, .g = 0x00, .b = 0x8B, .a = 1.0 } },
+    .{ "darkgreen", Color{ .r = 0x00, .g = 0x64, .b = 0x00, .a = 1.0 } },
+    .{ "lightblue", Color{ .r = 0xAD, .g = 0xD8, .b = 0xE6, .a = 1.0 } },
+    .{ "lightgreen", Color{ .r = 0x90, .g = 0xEE, .b = 0x90, .a = 1.0 } },
     .{ "transparent", Color{ .r = 0x00, .g = 0x00, .b = 0x00, .a = 0 } },
 });
 
@@ -361,7 +413,7 @@ fn parseChannel(raw: []const u8) ?u8 {
 }
 
 fn resolveStyle(arena: Allocator, m: *const Model, e: Entity) !Style {
-    var style: Style = .{};
+    var style: Style = .empty;
     for (m.class_defs) |def| {
         if (mem.eql(u8, def.name, "default")) try applyStyle(arena, &style, def.raw);
     }
@@ -2273,7 +2325,7 @@ pub fn layout(arena: Allocator, m: *const Model, opts: Options) !scene.Scene {
     }
     const edges = try arena.alloc(graph.EdgeInput, m.relationships.len);
     for (m.relationships, 0..) |rel, i| {
-        edges[i] = .{ .from = rel.from, .to = rel.to };
+        edges[i] = .{ .from = rel.from, .to = rel.to, .min_len = 1 };
     }
     const owners = try buildOwners(arena, m);
     const cross_x = directionUsesCrossX(m.direction);
@@ -2424,7 +2476,7 @@ fn expectSvgValid(bytes: []const u8) !void {
 fn checkScene(arena: Allocator, source: []const u8) ![]const u8 {
     const sc = try renderScene(arena, source, .{});
     try expectFiniteScene(&sc);
-    var out: std.Io.Writer.Allocating = .init(arena);
+    var out: Io.Writer.Allocating = .init(arena);
     try svg.write(&sc, &out.writer);
     const bytes = out.written();
     try expectSvgValid(bytes);
@@ -2588,7 +2640,7 @@ test "er: entities, aliases, attributes, keys, comments" {
     try testing.expectEqualStrings("This ❤ Unicode", unicode_entity.label);
     const sc = try renderScene(arena, source, .{});
     try expectFiniteScene(&sc);
-    var out: std.Io.Writer.Allocating = .init(arena);
+    var out: Io.Writer.Allocating = .init(arena);
     try svg.write(&sc, &out.writer);
     const hay = try textHaystack(arena, out.written());
     try expectModelLabels(&m, hay);
@@ -2620,7 +2672,7 @@ test "er: subgraphs nest and referenced subgraph ids become entities" {
     try testing.expect(m.subgraphs[0].members.len == 0);
     const sc = try renderScene(arena, source, .{});
     try expectFiniteScene(&sc);
-    var out: std.Io.Writer.Allocating = .init(arena);
+    var out: Io.Writer.Allocating = .init(arena);
     try svg.write(&sc, &out.writer);
     const hay = try textHaystack(arena, out.written());
     try expectModelLabels(&m, hay);
@@ -2670,7 +2722,7 @@ test "er: all 25 docs examples render deterministic with labels" {
     var state = testArena();
     defer state.deinit();
     const arena = state.allocator();
-    const json = try std.Io.Dir.cwd().readFileAlloc(
+    const json = try Io.Dir.cwd().readFileAlloc(
         testing.io,
         "corpus/mermaid-12.1.0/docs/er-docs.json",
         arena,

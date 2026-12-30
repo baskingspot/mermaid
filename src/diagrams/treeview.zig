@@ -14,9 +14,12 @@
 //! and `arena` alive while the model or a scene built from it is used.
 
 const std = @import("std");
+const assert = std.debug.assert;
+const Io = std.Io;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
+const testing = std.testing;
 
 const Options = @import("../options.zig").Options;
 const scene = @import("../scene.zig");
@@ -31,24 +34,38 @@ pub const no_parent: u32 = math.maxInt(u32);
 pub const Node = struct {
     /// Display name without surrounding quotes or the trailing directory slash.
     name: []const u8,
-    node_type: NodeType = .file,
-    /// Indentation width as written; box-drawing rows expand to 4 spaces per depth.
-    indent: u32 = 0,
-    /// Zero-based tree depth derived from the indentation stack.
-    depth: u32 = 0,
-    /// Index into `Model.nodes`, or `no_parent` for top-level rows.
-    parent: u32 = no_parent,
-    css_class: ?[]const u8 = null,
-    /// Raw `icon(name)` annotation; `"none"` hides the row's icon.
-    icon: ?[]const u8 = null,
-    description: ?[]const u8 = null,
+    node_type: NodeType,
+    /// Indentation w,
+    /// Zero-based t,
+    /// Index into `M,
+    css_class: ?[]const u8,
+    /// Raw `icon(name)` an,
+    description: ?[]const u8,
+    pub fn init(name: []const u8) Node {
+        return .{
+            .name = name,
+            .node_type = .file,
+            .indent = 0,
+            .depth = 0,
+            .parent = no_parent,
+            .css_class = null,
+            .icon = null,
+            .description = null,
+        };
+    }
 };
 
 pub const Model = struct {
-    title: ?[]const u8 = null,
-    acc_title: ?[]const u8 = null,
-    acc_descr: ?[]const u8 = null,
-    nodes: []const Node = &.{},
+    title: ?[]const u8,
+    acc_title: ?[]const u8,
+    acc_descr: ?[]const u8,
+    nodes: []const Node,
+    pub const empty: Model = .{
+        .title = null,
+        .acc_title = null,
+        .acc_descr = null,
+        .nodes = &.{},
+    };
 };
 
 const box_chars = [_][]const u8{
@@ -315,7 +332,7 @@ fn preprocessBoxDrawing(
 }
 
 fn parsePrepared(arena: Allocator, lines: []const []const u8) !Model {
-    var model: Model = .{};
+    var model: Model = .empty;
     var nodes: std.ArrayList(Node) = .empty;
     var stack: std.ArrayList(u32) = .empty;
     for (lines) |raw_line| {
@@ -545,8 +562,8 @@ pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
     emitHighlights(items, &item_index, frame, th);
     emitGuides(items, &item_index, ops_pool, &op_index, frame, th);
     emitRows(items, &item_index, frame, th);
-    std.debug.assert(item_index == items.len);
-    std.debug.assert(op_index == ops_pool.len);
+    assert(item_index == items.len);
+    assert(op_index == ops_pool.len);
 
     return .{
         .view_box = .{ .x = 0, .y = 0, .w = view_w, .h = view_h },
@@ -756,7 +773,7 @@ fn writeGuide(
         ops[write_pos + 1] = .{ .line_to = .{ .x = tick, .y = cy } };
         write_pos += 2;
     }
-    std.debug.assert(write_pos == ops.len);
+    assert(write_pos == ops.len);
 }
 
 fn emitRows(items: []scene.Item, item_index: *usize, frame: Frame, th: Theme) void {
@@ -864,32 +881,32 @@ fn testStripFrontmatter(source: []const u8) []const u8 {
 }
 
 fn expectInvalid(arena: Allocator, source: []const u8) !void {
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, source));
+    try testing.expectError(error.InvalidSyntax, parse(arena, source));
 }
 
 fn expectInsidePoint(point: scene.Point, box: scene.Rect) !void {
     const epsilon: f32 = 0.01;
-    try std.testing.expect(point.isFinite());
-    try std.testing.expect(point.x >= box.x - epsilon);
-    try std.testing.expect(point.x <= box.x + box.w + epsilon);
-    try std.testing.expect(point.y >= box.y - epsilon);
-    try std.testing.expect(point.y <= box.y + box.h + epsilon);
+    try testing.expect(point.isFinite());
+    try testing.expect(point.x >= box.x - epsilon);
+    try testing.expect(point.x <= box.x + box.w + epsilon);
+    try testing.expect(point.y >= box.y - epsilon);
+    try testing.expect(point.y <= box.y + box.h + epsilon);
 }
 
 fn expectInsideRect(rect: scene.Rect, box: scene.Rect) !void {
     const epsilon: f32 = 0.01;
-    try std.testing.expect(rect.isFinite());
-    try std.testing.expect(rect.x >= box.x - epsilon);
-    try std.testing.expect(rect.y >= box.y - epsilon);
-    try std.testing.expect(rect.x + rect.w <= box.x + box.w + epsilon);
-    try std.testing.expect(rect.y + rect.h <= box.y + box.h + epsilon);
+    try testing.expect(rect.isFinite());
+    try testing.expect(rect.x >= box.x - epsilon);
+    try testing.expect(rect.y >= box.y - epsilon);
+    try testing.expect(rect.x + rect.w <= box.x + box.w + epsilon);
+    try testing.expect(rect.y + rect.h <= box.y + box.h + epsilon);
 }
 
 fn checkScene(sc: scene.Scene, opts: Options) !void {
     const box = sc.view_box;
-    try std.testing.expect(box.isFinite());
-    try std.testing.expect(box.w > 0);
-    try std.testing.expect(box.h > 0);
+    try testing.expect(box.isFinite());
+    try testing.expect(box.w > 0);
+    try testing.expect(box.h > 0);
     for (sc.items) |item| {
         switch (item) {
             .rect => |shape| try expectInsideRect(shape.rect, box),
@@ -927,11 +944,11 @@ fn expectTextInside(t: scene.Text, opts: Options, box: scene.Rect) !void {
         .middle => t.pos.x - width / 2.0,
         .end => t.pos.x - width,
     };
-    try std.testing.expect(left >= box.x - epsilon);
-    try std.testing.expect(left + width <= box.x + box.w + epsilon);
+    try testing.expect(left >= box.x - epsilon);
+    try testing.expect(left + width <= box.x + box.w + epsilon);
     const half_height = t.size * 0.6;
-    try std.testing.expect(t.pos.y - half_height >= box.y - epsilon);
-    try std.testing.expect(t.pos.y + half_height <= box.y + box.h + epsilon);
+    try testing.expect(t.pos.y - half_height >= box.y - epsilon);
+    try testing.expect(t.pos.y + half_height <= box.y + box.h + epsilon);
 }
 
 fn checkRenderedSvg(arena: Allocator, source: []const u8, opts: Options) !void {
@@ -939,50 +956,50 @@ fn checkRenderedSvg(arena: Allocator, source: []const u8, opts: Options) !void {
     const sc = try layout(arena, model, opts);
     try checkScene(sc, opts);
     const buffer = try arena.alloc(u8, 1 << 20);
-    var writer: std.Io.Writer = .fixed(buffer);
+    var writer: Io.Writer = .fixed(buffer);
     try svg_mod.write(&sc, &writer);
     const rendered = writer.buffered();
-    try std.testing.expectStringStartsWith(rendered, "<svg xmlns=");
-    try std.testing.expectStringEndsWith(rendered, "</svg>");
+    try testing.expectStringStartsWith(rendered, "<svg xmlns=");
+    try testing.expectStringEndsWith(rendered, "</svg>");
     for (model.nodes) |node| {
         if (node.name.len > 0) {
-            try std.testing.expect(mem.find(u8, rendered, node.name) != null);
+            try testing.expect(mem.find(u8, rendered, node.name) != null);
         }
         if (node.description) |desc| {
-            if (desc.len > 0) try std.testing.expect(mem.find(u8, rendered, desc) != null);
+            if (desc.len > 0) try testing.expect(mem.find(u8, rendered, desc) != null);
         }
     }
     const again = try renderScene(arena, source, opts);
     const buffer2 = try arena.alloc(u8, 1 << 20);
-    var writer2: std.Io.Writer = .fixed(buffer2);
+    var writer2: Io.Writer = .fixed(buffer2);
     try svg_mod.write(&again, &writer2);
-    try std.testing.expectEqualStrings(rendered, writer2.buffered());
+    try testing.expectEqualStrings(rendered, writer2.buffered());
 }
 
 test "every treeview docs example parses, renders, and is deterministic" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const docs_json = try std.Io.Dir.cwd().readFileAlloc(
-        std.testing.io,
+    const docs_json = try Io.Dir.cwd().readFileAlloc(
+        testing.io,
         "corpus/mermaid-12.1.0/docs/treeview-docs.json",
         arena,
         .limited(1 << 20),
     );
     const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, docs_json, .{});
     const examples = parsed.array.items;
-    try std.testing.expectEqual(@as(usize, 13), examples.len);
+    try testing.expectEqual(@as(usize, 13), examples.len);
     for (examples) |example| {
         try checkRenderedSvg(arena, testStripFrontmatter(example.string), .{});
     }
 }
 
 test "docs examples expose box conversion, annotations, and metadata" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const docs_json = try std.Io.Dir.cwd().readFileAlloc(
-        std.testing.io,
+    const docs_json = try Io.Dir.cwd().readFileAlloc(
+        testing.io,
         "corpus/mermaid-12.1.0/docs/treeview-docs.json",
         arena,
         .limited(1 << 20),
@@ -996,114 +1013,114 @@ test "docs examples expose box conversion, annotations, and metadata" {
 
     // Example 0: box-drawing rows convert to a tree.
     const basic = models.items[0];
-    try std.testing.expectEqual(@as(usize, 5), basic.nodes.len);
-    try std.testing.expectEqualStrings("src", basic.nodes[0].name);
-    try std.testing.expectEqual(NodeType.directory, basic.nodes[0].node_type);
-    try std.testing.expectEqual(@as(u32, 0), basic.nodes[0].depth);
-    try std.testing.expectEqualStrings("index.ts", basic.nodes[1].name);
-    try std.testing.expectEqual(@as(u32, 1), basic.nodes[1].depth);
-    try std.testing.expectEqualStrings("utils.ts", basic.nodes[2].name);
-    try std.testing.expectEqual(@as(u32, 1), basic.nodes[2].depth);
-    try std.testing.expectEqualStrings("package.json", basic.nodes[3].name);
-    try std.testing.expectEqual(@as(u32, 0), basic.nodes[3].depth);
-    try std.testing.expectEqualStrings("README.md", basic.nodes[4].name);
+    try testing.expectEqual(@as(usize, 5), basic.nodes.len);
+    try testing.expectEqualStrings("src", basic.nodes[0].name);
+    try testing.expectEqual(NodeType.directory, basic.nodes[0].node_type);
+    try testing.expectEqual(@as(u32, 0), basic.nodes[0].depth);
+    try testing.expectEqualStrings("index.ts", basic.nodes[1].name);
+    try testing.expectEqual(@as(u32, 1), basic.nodes[1].depth);
+    try testing.expectEqualStrings("utils.ts", basic.nodes[2].name);
+    try testing.expectEqual(@as(u32, 1), basic.nodes[2].depth);
+    try testing.expectEqualStrings("package.json", basic.nodes[3].name);
+    try testing.expectEqual(@as(u32, 0), basic.nodes[3].depth);
+    try testing.expectEqualStrings("README.md", basic.nodes[4].name);
 
     // Example 1: annotations and highlights.
     const annotated = models.items[1];
-    try std.testing.expectEqual(@as(usize, 6), annotated.nodes.len);
-    try std.testing.expectEqualStrings("App.tsx", annotated.nodes[1].name);
-    try std.testing.expectEqualStrings("highlight", annotated.nodes[1].css_class.?);
-    try std.testing.expectEqualStrings("logos:react", annotated.nodes[1].icon.?);
-    try std.testing.expectEqualStrings("main component", annotated.nodes[1].description.?);
-    try std.testing.expectEqualStrings("entry point", annotated.nodes[2].description.?);
-    try std.testing.expectEqualStrings(".env", annotated.nodes[3].name);
-    try std.testing.expectEqualStrings("environment variables", annotated.nodes[3].description.?);
-    try std.testing.expectEqual(@as(usize, 6), annotated.nodes.len);
+    try testing.expectEqual(@as(usize, 6), annotated.nodes.len);
+    try testing.expectEqualStrings("App.tsx", annotated.nodes[1].name);
+    try testing.expectEqualStrings("highlight", annotated.nodes[1].css_class.?);
+    try testing.expectEqualStrings("logos:react", annotated.nodes[1].icon.?);
+    try testing.expectEqualStrings("main component", annotated.nodes[1].description.?);
+    try testing.expectEqualStrings("entry point", annotated.nodes[2].description.?);
+    try testing.expectEqualStrings(".env", annotated.nodes[3].name);
+    try testing.expectEqualStrings("environment variables", annotated.nodes[3].description.?);
+    try testing.expectEqual(@as(usize, 6), annotated.nodes.len);
 
     // Example 2: deep box-drawing tree.
     const deep = models.items[2];
-    try std.testing.expectEqual(@as(usize, 9), deep.nodes.len);
-    try std.testing.expectEqual(@as(u32, 3), deep.nodes[3].depth);
-    try std.testing.expectEqual(@as(u32, 2), deep.nodes[3].parent);
-    try std.testing.expectEqual(@as(u32, 1), deep.nodes[5].parent);
-    try std.testing.expectEqualStrings("parser", deep.nodes[6].name);
-    try std.testing.expectEqual(@as(u32, 1), deep.nodes[6].depth);
-    try std.testing.expectEqual(@as(u32, 6), deep.nodes[7].parent);
+    try testing.expectEqual(@as(usize, 9), deep.nodes.len);
+    try testing.expectEqual(@as(u32, 3), deep.nodes[3].depth);
+    try testing.expectEqual(@as(u32, 2), deep.nodes[3].parent);
+    try testing.expectEqual(@as(u32, 1), deep.nodes[5].parent);
+    try testing.expectEqualStrings("parser", deep.nodes[6].name);
+    try testing.expectEqual(@as(u32, 1), deep.nodes[6].depth);
+    try testing.expectEqual(@as(u32, 6), deep.nodes[7].parent);
 
     // Examples 3-4: indent format.
     const indented = models.items[3];
-    try std.testing.expectEqual(@as(usize, 4), indented.nodes.len);
-    try std.testing.expectEqual(@as(u32, 1), indented.nodes[1].depth);
-    try std.testing.expectEqualStrings("highlight", indented.nodes[1].css_class.?);
+    try testing.expectEqual(@as(usize, 4), indented.nodes.len);
+    try testing.expectEqual(@as(u32, 1), indented.nodes[1].depth);
+    try testing.expectEqualStrings("highlight", indented.nodes[1].css_class.?);
     const described = models.items[4];
-    try std.testing.expectEqualStrings("app entry point", described.nodes[1].description.?);
-    try std.testing.expectEqualStrings("runtime configuration", described.nodes[2].description.?);
-    try std.testing.expectEqualStrings("project manifest", described.nodes[3].description.?);
+    try testing.expectEqualStrings("app entry point", described.nodes[1].description.?);
+    try testing.expectEqualStrings("runtime configuration", described.nodes[2].description.?);
+    try testing.expectEqualStrings("project manifest", described.nodes[3].description.?);
 
     // Example 7: explicit icon annotation.
-    try std.testing.expectEqualStrings("logos:react", models.items[7].nodes[1].icon.?);
+    try testing.expectEqualStrings("logos:react", models.items[7].nodes[1].icon.?);
     // Example 8: icon(none) is preserved.
-    try std.testing.expectEqualStrings("none", models.items[8].nodes[1].icon.?);
+    try testing.expectEqualStrings("none", models.items[8].nodes[1].icon.?);
 
     // Example 9: nested rows with a directory root line.
     const project = models.items[9];
-    try std.testing.expectEqual(@as(usize, 7), project.nodes.len);
-    try std.testing.expectEqualStrings("my-project", project.nodes[0].name);
-    try std.testing.expectEqualStrings("src", project.nodes[1].name);
-    try std.testing.expectEqual(@as(u32, 2), project.nodes[2].depth);
-    try std.testing.expectEqualStrings("highlight", project.nodes[2].css_class.?);
-    try std.testing.expectEqualStrings("Dockerfile", project.nodes[5].name);
+    try testing.expectEqual(@as(usize, 7), project.nodes.len);
+    try testing.expectEqualStrings("my-project", project.nodes[0].name);
+    try testing.expectEqualStrings("src", project.nodes[1].name);
+    try testing.expectEqual(@as(u32, 2), project.nodes[2].depth);
+    try testing.expectEqualStrings("highlight", project.nodes[2].css_class.?);
+    try testing.expectEqualStrings("Dockerfile", project.nodes[5].name);
 
     // Examples 10-11: quoted names and emoji names.
     const quoted = models.items[10];
-    try std.testing.expectEqual(@as(usize, 4), quoted.nodes.len);
-    try std.testing.expectEqualStrings("packages", quoted.nodes[0].name);
-    try std.testing.expectEqualStrings("mermaid", quoted.nodes[1].name);
-    try std.testing.expectEqualStrings("src", quoted.nodes[2].name);
-    try std.testing.expectEqual(@as(u32, 1), quoted.nodes[3].depth);
+    try testing.expectEqual(@as(usize, 4), quoted.nodes.len);
+    try testing.expectEqualStrings("packages", quoted.nodes[0].name);
+    try testing.expectEqualStrings("mermaid", quoted.nodes[1].name);
+    try testing.expectEqualStrings("src", quoted.nodes[2].name);
+    try testing.expectEqual(@as(u32, 1), quoted.nodes[3].depth);
     const emoji = models.items[11];
-    try std.testing.expectEqual(@as(usize, 7), emoji.nodes.len);
-    try std.testing.expectEqualStrings("🚀 rocket-app", emoji.nodes[0].name);
-    try std.testing.expectEqualStrings("📦 packages", emoji.nodes[1].name);
-    try std.testing.expectEqualStrings("📝 README.md", emoji.nodes[5].name);
+    try testing.expectEqual(@as(usize, 7), emoji.nodes.len);
+    try testing.expectEqualStrings("🚀 rocket-app", emoji.nodes[0].name);
+    try testing.expectEqualStrings("📦 packages", emoji.nodes[1].name);
+    try testing.expectEqualStrings("📝 README.md", emoji.nodes[5].name);
 }
 
 test "box-drawing variants: heavy glyphs, dashes, tabs, and decoration rows" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const heavy = "treeView-beta\nroot/\n┣━━ src/\n┃   ┗━━ index.js\n" ++
         "┗━━ README.md\n";
     const heavy_model = try parse(arena, heavy);
-    try std.testing.expectEqual(@as(usize, 4), heavy_model.nodes.len);
-    try std.testing.expectEqual(@as(u32, 2), heavy_model.nodes[2].depth);
-    try std.testing.expectEqual(@as(u32, 1), heavy_model.nodes[3].depth);
+    try testing.expectEqual(@as(usize, 4), heavy_model.nodes.len);
+    try testing.expectEqual(@as(u32, 2), heavy_model.nodes[2].depth);
+    try testing.expectEqual(@as(u32, 1), heavy_model.nodes[3].depth);
 
     const dashes = "treeView-beta\nroot/\n├─── a.txt\n├──b.txt\n└─ c.txt\n";
     const dash_model = try parse(arena, dashes);
-    try std.testing.expectEqual(@as(usize, 4), dash_model.nodes.len);
-    for (dash_model.nodes[1..]) |node| try std.testing.expectEqual(@as(u32, 1), node.depth);
+    try testing.expectEqual(@as(usize, 4), dash_model.nodes.len);
+    for (dash_model.nodes[1..]) |node| try testing.expectEqual(@as(u32, 1), node.depth);
 
     const tabbed = "treeView-beta\n├── src/\n\t├── index.ts\n\t└── utils.ts\n";
     const tab_model = try parse(arena, tabbed);
-    try std.testing.expectEqual(@as(usize, 3), tab_model.nodes.len);
-    try std.testing.expectEqual(@as(u32, 0), tab_model.nodes[0].depth);
-    try std.testing.expectEqual(@as(u32, 1), tab_model.nodes[1].depth);
-    try std.testing.expectEqual(@as(u32, 1), tab_model.nodes[2].depth);
+    try testing.expectEqual(@as(usize, 3), tab_model.nodes.len);
+    try testing.expectEqual(@as(u32, 0), tab_model.nodes[0].depth);
+    try testing.expectEqual(@as(u32, 1), tab_model.nodes[1].depth);
+    try testing.expectEqual(@as(u32, 1), tab_model.nodes[2].depth);
 
     const decoration = "treeView-beta\n├── a.txt\n│\n└── b.txt\n";
     const deco_model = try parse(arena, decoration);
-    try std.testing.expectEqual(@as(usize, 2), deco_model.nodes.len);
+    try testing.expectEqual(@as(usize, 2), deco_model.nodes.len);
 
     const comments = "treeView-beta\n%% leading\n├── a.txt %% node comment\n\n" ++
         "└── b.txt\n";
     const comment_model = try parse(arena, comments);
-    try std.testing.expectEqual(@as(usize, 2), comment_model.nodes.len);
-    try std.testing.expectEqualStrings("a.txt", comment_model.nodes[0].name);
+    try testing.expectEqual(@as(usize, 2), comment_model.nodes.len);
+    try testing.expectEqualStrings("a.txt", comment_model.nodes[0].name);
 }
 
 test "annotation grammar matches the treeview parser specs" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const source = "treeView-beta\n" ++
@@ -1123,31 +1140,31 @@ test "annotation grammar matches the treeview parser specs" {
         "├── But  _  _ton💓.tsx\n" ++
         "└── index.js  \n";
     const model = try parse(arena, source);
-    try std.testing.expectEqual(@as(usize, 15), model.nodes.len);
-    try std.testing.expectEqualStrings("my file.js", model.nodes[0].name);
-    try std.testing.expectEqualStrings("my folder", model.nodes[1].name);
-    try std.testing.expectEqual(NodeType.directory, model.nodes[1].node_type);
-    try std.testing.expectEqualStrings("", model.nodes[2].name);
-    try std.testing.expectEqualStrings("my-class", model.nodes[3].css_class.?);
-    try std.testing.expectEqualStrings("folder", model.nodes[4].icon.?);
-    try std.testing.expectEqualStrings("logos:react", model.nodes[5].icon.?);
-    try std.testing.expectEqualStrings("entry point", model.nodes[6].description.?);
-    try std.testing.expect(model.nodes[7].description == null);
-    try std.testing.expectEqualStrings("none", model.nodes[8].icon.?);
-    try std.testing.expectEqualStrings("src", model.nodes[9].name);
-    try std.testing.expectEqualStrings("none", model.nodes[9].icon.?);
-    try std.testing.expectEqualStrings("app.ts", model.nodes[10].name);
-    try std.testing.expectEqualStrings("none", model.nodes[10].icon.?);
-    try std.testing.expectEqualStrings("highlight", model.nodes[10].css_class.?);
-    try std.testing.expectEqualStrings("entry point", model.nodes[10].description.?);
-    try std.testing.expectEqualStrings("My Documents", model.nodes[11].name);
-    try std.testing.expectEqualStrings("some description", model.nodes[12].description.?);
-    try std.testing.expectEqualStrings("But  _  _ton💓.tsx", model.nodes[13].name);
-    try std.testing.expectEqualStrings("index.js", model.nodes[14].name);
+    try testing.expectEqual(@as(usize, 15), model.nodes.len);
+    try testing.expectEqualStrings("my file.js", model.nodes[0].name);
+    try testing.expectEqualStrings("my folder", model.nodes[1].name);
+    try testing.expectEqual(NodeType.directory, model.nodes[1].node_type);
+    try testing.expectEqualStrings("", model.nodes[2].name);
+    try testing.expectEqualStrings("my-class", model.nodes[3].css_class.?);
+    try testing.expectEqualStrings("folder", model.nodes[4].icon.?);
+    try testing.expectEqualStrings("logos:react", model.nodes[5].icon.?);
+    try testing.expectEqualStrings("entry point", model.nodes[6].description.?);
+    try testing.expect(model.nodes[7].description == null);
+    try testing.expectEqualStrings("none", model.nodes[8].icon.?);
+    try testing.expectEqualStrings("src", model.nodes[9].name);
+    try testing.expectEqualStrings("none", model.nodes[9].icon.?);
+    try testing.expectEqualStrings("app.ts", model.nodes[10].name);
+    try testing.expectEqualStrings("none", model.nodes[10].icon.?);
+    try testing.expectEqualStrings("highlight", model.nodes[10].css_class.?);
+    try testing.expectEqualStrings("entry point", model.nodes[10].description.?);
+    try testing.expectEqualStrings("My Documents", model.nodes[11].name);
+    try testing.expectEqualStrings("some description", model.nodes[12].description.?);
+    try testing.expectEqualStrings("But  _  _ton💓.tsx", model.nodes[13].name);
+    try testing.expectEqualStrings("index.js", model.nodes[14].name);
 }
 
 test "metadata lines populate title and accessibility fields" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const source = "treeView-beta\n" ++
@@ -1156,24 +1173,24 @@ test "metadata lines populate title and accessibility fields" {
         "accDescr: A description\n" ++
         "├── file.txt\n";
     const model = try parse(arena, source);
-    try std.testing.expectEqualStrings("My Tree", model.title.?);
-    try std.testing.expectEqualStrings("Accessible Title", model.acc_title.?);
-    try std.testing.expectEqualStrings("A description", model.acc_descr.?);
-    try std.testing.expectEqual(@as(usize, 1), model.nodes.len);
+    try testing.expectEqualStrings("My Tree", model.title.?);
+    try testing.expectEqualStrings("Accessible Title", model.acc_title.?);
+    try testing.expectEqualStrings("A description", model.acc_descr.?);
+    try testing.expectEqual(@as(usize, 1), model.nodes.len);
     const sc = try layout(arena, model, .{});
     try checkScene(sc, .{});
-    try std.testing.expectEqualStrings("Accessible Title", sc.title.?);
-    try std.testing.expectEqualStrings("A description", sc.desc.?);
+    try testing.expectEqualStrings("Accessible Title", sc.title.?);
+    try testing.expectEqualStrings("A description", sc.desc.?);
     const buffer = try arena.alloc(u8, 1 << 16);
-    var writer: std.Io.Writer = .fixed(buffer);
+    var writer: Io.Writer = .fixed(buffer);
     try svg_mod.write(&sc, &writer);
-    try std.testing.expect(mem.find(u8, writer.buffered(), ">My Tree</text>") != null);
-    try std.testing.expect(mem.find(u8, writer.buffered(), ">Accessible Title</title>") != null);
-    try std.testing.expect(mem.find(u8, writer.buffered(), ">A description</desc>") != null);
+    try testing.expect(mem.find(u8, writer.buffered(), ">My Tree</text>") != null);
+    try testing.expect(mem.find(u8, writer.buffered(), ">Accessible Title</title>") != null);
+    try testing.expect(mem.find(u8, writer.buffered(), ">A description</desc>") != null);
 }
 
 test "empty, malformed, and invalid input" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     try expectInvalid(arena, "");
@@ -1188,13 +1205,13 @@ test "empty, malformed, and invalid input" {
 
     // A header with no rows renders a minimal valid scene.
     const empty = try parse(arena, "treeView-beta\n");
-    try std.testing.expectEqual(@as(usize, 0), empty.nodes.len);
+    try testing.expectEqual(@as(usize, 0), empty.nodes.len);
     const sc = try layout(arena, empty, .{});
     try checkScene(sc, .{});
 }
 
 test "generated 100-row tree renders within bounds" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     var source: std.ArrayList(u8) = .empty;
@@ -1207,15 +1224,15 @@ test "generated 100-row tree renders within bounds" {
         try source.appendSlice(arena, line);
     }
     const model = try parse(arena, source.items);
-    try std.testing.expectEqual(@as(usize, 101), model.nodes.len);
+    try testing.expectEqual(@as(usize, 101), model.nodes.len);
     const sc = try layout(arena, model, .{});
     try checkScene(sc, .{});
     const buffer = try arena.alloc(u8, 1 << 20);
-    var writer: std.Io.Writer = .fixed(buffer);
+    var writer: Io.Writer = .fixed(buffer);
     try svg_mod.write(&sc, &writer);
     const rendered = writer.buffered();
-    try std.testing.expect(mem.find(u8, rendered, ">node 0 label</text>") != null);
-    try std.testing.expect(mem.find(u8, rendered, ">node 99 label</text>") != null);
+    try testing.expect(mem.find(u8, rendered, ">node 0 label</text>") != null);
+    try testing.expect(mem.find(u8, rendered, ">node 99 label</text>") != null);
     const again = try renderScene(arena, source.items, .{});
-    try std.testing.expectEqual(sc.items.len, again.items.len);
+    try testing.expectEqual(sc.items.len, again.items.len);
 }

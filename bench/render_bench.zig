@@ -4,6 +4,7 @@
 //! fixed 1 MiB buffer with a fresh arena per diagram, mirroring `render`.
 
 const std = @import("std");
+const print = std.debug.print;
 const Io = std.Io;
 const mem = std.mem;
 const Allocator = mem.Allocator;
@@ -52,7 +53,7 @@ pub fn sweep(b: *testingx.B, sources: []const []const u8, buffer: []u8) !void {
             const result = mermaid.renderTo(arena_state.allocator(), &writer, source, .{});
             result catch |err| {
                 if (fixtures.isUnsupported(err)) return b.skip();
-                std.debug.print(
+                print(
                     "bench: {s}: render failed: {s}\n",
                     .{ b.name, @errorName(err) },
                 );
@@ -91,7 +92,7 @@ fn DocsRow(comptime name: []const u8) type {
             const setup_arena = setup_state.allocator();
             const examples = try fixtures.loadDocs(b, setup_arena, name);
             if (examples.len == 0) {
-                std.debug.print("bench: docs fixture for {s} has no examples\n", .{name});
+                print("bench: docs fixture for {s} has no examples\n", .{name});
                 return error.EmptyDocsFixture;
             }
             const buffer = try setup_arena.alloc(u8, fixtures.render_buffer_bytes);
@@ -141,7 +142,7 @@ fn runAllDocs(b: *testingx.B) anyerror!void {
     inline for (diagram_table.all) |d| {
         const examples = try fixtures.loadDocs(b, setup_arena, d.name);
         if (examples.len == 0) {
-            std.debug.print("bench: docs fixture for {s} has no examples\n", .{d.name});
+            print("bench: docs fixture for {s} has no examples\n", .{d.name});
             return error.EmptyDocsFixture;
         }
         const label = "Render/docs-all/" ++ d.name;

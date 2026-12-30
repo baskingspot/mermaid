@@ -18,9 +18,12 @@
 //! in `arena`; keep both alive while the model or a scene from it is used.
 
 const std = @import("std");
+const assert = std.debug.assert;
+const Io = std.Io;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
+const testing = std.testing;
 
 const options = @import("../options.zig");
 const Options = options.Options;
@@ -49,11 +52,20 @@ pub const Card = struct {
 
 pub const Section = struct {
     node: Card,
-    items: []const Card = &.{},
+    items: []const Card,
+    pub fn init(node: Card) Section {
+        return .{
+            .node = node,
+            .items = &.{},
+        };
+    }
 };
 
 pub const Model = struct {
-    sections: []const Section = &.{},
+    sections: []const Section,
+    pub const empty: Model = .{
+        .sections = &.{},
+    };
 };
 
 const LineIterator = struct {
@@ -509,6 +521,7 @@ fn hex(rgb: u24) scene.Color {
         .r = @intCast((rgb >> 16) & 0xFF),
         .g = @intCast((rgb >> 8) & 0xFF),
         .b = @intCast(rgb & 0xFF),
+        .a = 1.0,
     };
 }
 
@@ -839,6 +852,8 @@ pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
             .items = &.{},
             .background = th.background,
             .font_family = th.font_family,
+            .title = null,
+            .desc = null,
         };
     }
     const col_w = columnWidth(model, opts);
@@ -855,12 +870,14 @@ pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
         const panel_x = margin + @as(f32, @floatFromInt(si)) * (col_w + col_gap);
         try drawSection(arena, opts, section, sl, panel_x, margin, col_w, items, &index);
     }
-    std.debug.assert(index == items.len);
+    assert(index == items.len);
     return .{
         .view_box = .{ .x = 0, .y = 0, .w = width, .h = height },
         .items = items,
         .background = th.background,
         .font_family = th.font_family,
+        .title = null,
+        .desc = null,
     };
 }
 
@@ -878,14 +895,14 @@ fn stripFrontmatter(source: []const u8) []const u8 {
 
 fn renderSvg(arena: Allocator, source: []const u8, opts: Options, buffer: []u8) ![]const u8 {
     const sc = try renderScene(arena, source, opts);
-    var writer: std.Io.Writer = .fixed(buffer);
+    var writer: Io.Writer = .fixed(buffer);
     try svg_mod.write(&sc, &writer);
     return writer.buffered();
 }
 
 fn loadDocs(arena: Allocator) ![]std.json.Value {
-    const docs_json = try std.Io.Dir.cwd().readFileAlloc(
-        std.testing.io,
+    const docs_json = try Io.Dir.cwd().readFileAlloc(
+        testing.io,
         "corpus/mermaid-12.1.0/docs/kanban-docs.json",
         arena,
         .limited(1 << 20),
@@ -895,125 +912,125 @@ fn loadDocs(arena: Allocator) ![]std.json.Value {
 }
 
 test "parse docs examples" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const docs = try loadDocs(arena);
-    try std.testing.expectEqual(@as(usize, 3), docs.len);
+    try testing.expectEqual(@as(usize, 3), docs.len);
 
     const first = try parse(arena, docs[0].string);
-    try std.testing.expectEqual(@as(usize, 1), first.sections.len);
-    try std.testing.expectEqualStrings("column1", first.sections[0].node.id);
-    try std.testing.expectEqualStrings("Column Title", first.sections[0].node.label);
-    try std.testing.expectEqual(@as(usize, 1), first.sections[0].items.len);
-    try std.testing.expectEqualStrings("task1", first.sections[0].items[0].id);
-    try std.testing.expectEqualStrings("Task Description", first.sections[0].items[0].label);
+    try testing.expectEqual(@as(usize, 1), first.sections.len);
+    try testing.expectEqualStrings("column1", first.sections[0].node.id);
+    try testing.expectEqualStrings("Column Title", first.sections[0].node.label);
+    try testing.expectEqual(@as(usize, 1), first.sections[0].items.len);
+    try testing.expectEqualStrings("task1", first.sections[0].items[0].id);
+    try testing.expectEqualStrings("Task Description", first.sections[0].items[0].label);
 
     const second = try parse(arena, docs[1].string);
-    try std.testing.expectEqual(@as(usize, 1), second.sections.len);
-    try std.testing.expectEqualStrings("Todo", second.sections[0].node.label);
+    try testing.expectEqual(@as(usize, 1), second.sections.len);
+    try testing.expectEqualStrings("Todo", second.sections[0].node.label);
     const card = second.sections[0].items[0];
-    try std.testing.expectEqualStrings("id3", card.id);
-    try std.testing.expectEqualStrings("Update Database Function", card.label);
-    try std.testing.expectEqualStrings("MC-2037", card.ticket.?);
-    try std.testing.expectEqualStrings("knsv", card.assigned.?);
-    try std.testing.expectEqualStrings("High", card.priority.?);
+    try testing.expectEqualStrings("id3", card.id);
+    try testing.expectEqualStrings("Update Database Function", card.label);
+    try testing.expectEqualStrings("MC-2037", card.ticket.?);
+    try testing.expectEqualStrings("knsv", card.assigned.?);
+    try testing.expectEqualStrings("High", card.priority.?);
 }
 
 test "parse docs example 3 columns, cards and metadata" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const docs = try loadDocs(arena);
     const model = try parse(arena, stripFrontmatter(docs[2].string));
-    try std.testing.expectEqual(@as(usize, 6), model.sections.len);
+    try testing.expectEqual(@as(usize, 6), model.sections.len);
     const labels = [_][]const u8{
         "Todo", "In progress", "Ready for deploy", "Ready for test", "Done", "Can't reproduce",
     };
     const counts = [_]usize{ 2, 1, 1, 2, 3, 1 };
     for (labels, counts, 0..) |label, count, index| {
-        try std.testing.expectEqualStrings(label, model.sections[index].node.label);
-        try std.testing.expectEqual(count, model.sections[index].items.len);
+        try testing.expectEqualStrings(label, model.sections[index].node.label);
+        try testing.expectEqual(count, model.sections[index].items.len);
     }
     const todo = model.sections[0].items;
-    try std.testing.expectEqualStrings("Create Documentation", todo[0].label);
-    try std.testing.expectEqualStrings("docs", todo[1].id);
-    try std.testing.expectEqualStrings("Create Blog about the new diagram", todo[1].label);
+    try testing.expectEqualStrings("Create Documentation", todo[0].label);
+    try testing.expectEqualStrings("docs", todo[1].id);
+    try testing.expectEqualStrings("Create Blog about the new diagram", todo[1].label);
     const in_progress_card = model.sections[1].items[0];
-    try std.testing.expectEqualStrings("id6", in_progress_card.id);
-    try std.testing.expectStringStartsWith(in_progress_card.label, "Create renderer");
+    try testing.expectEqualStrings("id6", in_progress_card.id);
+    try testing.expectStringStartsWith(in_progress_card.label, "Create renderer");
     const ready_deploy = model.sections[2].items[0];
-    try std.testing.expectEqualStrings("Design grammar", ready_deploy.label);
-    try std.testing.expectEqualStrings("knsv", ready_deploy.assigned.?);
+    try testing.expectEqualStrings("Design grammar", ready_deploy.label);
+    try testing.expectEqualStrings("knsv", ready_deploy.assigned.?);
     const ready_test = model.sections[3].items;
-    try std.testing.expectEqualStrings("MC-2038", ready_test[0].ticket.?);
-    try std.testing.expectEqualStrings("K.Sveidqvist", ready_test[0].assigned.?);
-    try std.testing.expectEqualStrings("Very Low", ready_test[1].priority.?);
+    try testing.expectEqualStrings("MC-2038", ready_test[0].ticket.?);
+    try testing.expectEqualStrings("K.Sveidqvist", ready_test[0].assigned.?);
+    try testing.expectEqualStrings("Very Low", ready_test[1].priority.?);
     const done = model.sections[4].items;
-    try std.testing.expectEqualStrings("MC-2036", done[1].ticket.?);
-    try std.testing.expectEqualStrings("Very High", done[1].priority.?);
-    try std.testing.expectEqualStrings("MC-2037", done[2].ticket.?);
-    try std.testing.expectEqualStrings("knsv", done[2].assigned.?);
-    try std.testing.expectEqualStrings("id3", model.sections[5].items[0].id);
-    try std.testing.expectEqualStrings(
+    try testing.expectEqualStrings("MC-2036", done[1].ticket.?);
+    try testing.expectEqualStrings("Very High", done[1].priority.?);
+    try testing.expectEqualStrings("MC-2037", done[2].ticket.?);
+    try testing.expectEqualStrings("knsv", done[2].assigned.?);
+    try testing.expectEqualStrings("id3", model.sections[5].items[0].id);
+    try testing.expectEqualStrings(
         "Weird flickering in Firefox",
         model.sections[5].items[0].label,
     );
 }
 
 test "parse spec cases: hierarchy, shapes, decorations, metadata, comments" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
     const root = try parse(arena, "kanban\n    root");
-    try std.testing.expectEqual(@as(usize, 1), root.sections.len);
-    try std.testing.expectEqualStrings("root", root.sections[0].node.label);
+    try testing.expectEqual(@as(usize, 1), root.sections.len);
+    try testing.expectEqualStrings("root", root.sections[0].node.label);
 
     const hierarchy = try parse(arena, "kanban\n    root\n      child1\n      child2\n");
-    try std.testing.expectEqual(@as(usize, 2), hierarchy.sections[0].items.len);
-    try std.testing.expectEqualStrings("child1", hierarchy.sections[0].items[0].label);
+    try testing.expectEqual(@as(usize, 2), hierarchy.sections[0].items.len);
+    try testing.expectEqualStrings("child1", hierarchy.sections[0].items[0].label);
 
     const shape_no_id = try parse(arena, "kanban\n    (root)\n");
-    try std.testing.expectEqualStrings("root", shape_no_id.sections[0].node.id);
-    try std.testing.expectEqualStrings("root", shape_no_id.sections[0].node.label);
+    try testing.expectEqualStrings("root", shape_no_id.sections[0].node.id);
+    try testing.expectEqualStrings("root", shape_no_id.sections[0].node.label);
 
     const deep = try parse(
         arena,
         "kanban\n    root\n      child1\n        leaf1\n      child2\n",
     );
-    try std.testing.expectEqual(@as(usize, 3), deep.sections[0].items.len);
-    try std.testing.expectEqualStrings("leaf1", deep.sections[0].items[1].label);
+    try testing.expectEqual(@as(usize, 3), deep.sections[0].items.len);
+    try testing.expectEqualStrings("leaf1", deep.sections[0].items[1].label);
 
     const multiple = try parse(arena, "kanban\n    section1\n    section2\n");
-    try std.testing.expectEqual(@as(usize, 2), multiple.sections.len);
-    try std.testing.expectEqualStrings("section2", multiple.sections[1].node.label);
+    try testing.expectEqual(@as(usize, 2), multiple.sections.len);
+    try testing.expectEqualStrings("section2", multiple.sections[1].node.label);
 
-    try std.testing.expectError(
+    try testing.expectError(
         error.MisplacedSection,
         parse(arena, "kanban\n          root\n        fakeRoot\n    realRootWrongPlace\n"),
     );
 
     const id_shape = try parse(arena, "kanban\n    root[The root]\n      theId(child1)\n");
-    try std.testing.expectEqualStrings("root", id_shape.sections[0].node.id);
-    try std.testing.expectEqualStrings("The root", id_shape.sections[0].node.label);
-    try std.testing.expectEqualStrings("theId", id_shape.sections[0].items[0].id);
-    try std.testing.expectEqualStrings("child1", id_shape.sections[0].items[0].label);
+    try testing.expectEqualStrings("root", id_shape.sections[0].node.id);
+    try testing.expectEqualStrings("The root", id_shape.sections[0].node.label);
+    try testing.expectEqualStrings("theId", id_shape.sections[0].items[0].id);
+    try testing.expectEqualStrings("child1", id_shape.sections[0].items[0].label);
 
     const decor = try parse(
         arena,
         "kanban\n    root[The root]\n    :::m-4 p-8\n    ::icon(bomb)\n",
     );
-    try std.testing.expectEqualStrings("bomb", decor.sections[0].node.icon.?);
-    try std.testing.expectEqualStrings("m-4 p-8", decor.sections[0].node.css_classes.?);
+    try testing.expectEqualStrings("bomb", decor.sections[0].node.icon.?);
+    try testing.expectEqualStrings("m-4 p-8", decor.sections[0].node.css_classes.?);
 
     const quoted = try parse(
         arena,
         "kanban\n    root[\"String containing []\"]\n" ++
             "      child1[\"String containing ()\"]\n",
     );
-    try std.testing.expectEqualStrings("String containing []", quoted.sections[0].node.label);
-    try std.testing.expectEqualStrings(
+    try testing.expectEqualStrings("String containing []", quoted.sections[0].node.label);
+    try testing.expectEqualStrings(
         "String containing ()",
         quoted.sections[0].items[0].label,
     );
@@ -1022,59 +1039,59 @@ test "parse spec cases: hierarchy, shapes, decorations, metadata, comments" {
         arena,
         "kanban\n  root(Root)\n    Child(Child)\n    :::hot\n      a(a)\n      b[New Stuff]\n",
     );
-    try std.testing.expectEqual(@as(usize, 3), after_class.sections[0].items.len);
-    try std.testing.expectEqualStrings("hot", after_class.sections[0].items[0].css_classes.?);
-    try std.testing.expectEqualStrings("a", after_class.sections[0].items[1].id);
-    try std.testing.expectEqualStrings("New Stuff", after_class.sections[0].items[2].label);
+    try testing.expectEqual(@as(usize, 3), after_class.sections[0].items.len);
+    try testing.expectEqualStrings("hot", after_class.sections[0].items[0].css_classes.?);
+    try testing.expectEqualStrings("a", after_class.sections[0].items[1].id);
+    try testing.expectEqualStrings("New Stuff", after_class.sections[0].items[2].label);
 
     const spaced = try parse(arena, "kanban\nroot\n A\n \n\n B");
-    try std.testing.expectEqual(@as(usize, 2), spaced.sections[0].items.len);
+    try testing.expectEqual(@as(usize, 2), spaced.sections[0].items.len);
 
     const comments = try parse(
         arena,
         "kanban\n  root(Root)\n    Child(Child)\n      a(a) %% inline\n" ++
             "      %% full line\n      b[New Stuff]\n",
     );
-    try std.testing.expectEqual(@as(usize, 3), comments.sections[0].items.len);
-    try std.testing.expectEqualStrings("b", comments.sections[0].items[2].id);
+    try testing.expectEqual(@as(usize, 3), comments.sections[0].items.len);
+    try testing.expectEqualStrings("b", comments.sections[0].items[2].id);
 }
 
 test "parse spec cases: metadata forms" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
     const priority = try parse(arena, "kanban\n        root@{ priority: high }\n");
-    try std.testing.expectEqualStrings("high", priority.sections[0].node.priority.?);
+    try testing.expectEqualStrings("high", priority.sections[0].node.priority.?);
     const assigned = try parse(arena, "kanban\n        root@{ assigned: knsv }\n");
-    try std.testing.expectEqualStrings("knsv", assigned.sections[0].node.assigned.?);
+    try testing.expectEqualStrings("knsv", assigned.sections[0].node.assigned.?);
     const icon = try parse(arena, "kanban\n        root@{ icon: star }\n");
-    try std.testing.expectEqualStrings("star", icon.sections[0].node.icon.?);
+    try testing.expectEqualStrings("star", icon.sections[0].node.icon.?);
     const multiline = try parse(
         arena,
         "kanban\n        root@{\n          icon: star\n          assigned: knsv\n        }\n",
     );
-    try std.testing.expectEqualStrings("star", multiline.sections[0].node.icon.?);
-    try std.testing.expectEqualStrings("knsv", multiline.sections[0].node.assigned.?);
+    try testing.expectEqualStrings("star", multiline.sections[0].node.icon.?);
+    try testing.expectEqualStrings("knsv", multiline.sections[0].node.assigned.?);
     const one_line = try parse(arena, "kanban\n        root@{ icon: star, assigned: knsv }\n");
-    try std.testing.expectEqualStrings("star", one_line.sections[0].node.icon.?);
-    try std.testing.expectEqualStrings("knsv", one_line.sections[0].node.assigned.?);
+    try testing.expectEqualStrings("star", one_line.sections[0].node.icon.?);
+    try testing.expectEqualStrings("knsv", one_line.sections[0].node.assigned.?);
     const label = try parse(arena, "kanban\n        root@{ icon: star, label: 'fix things' }\n");
-    try std.testing.expectEqualStrings("fix things", label.sections[0].node.label);
+    try testing.expectEqualStrings("fix things", label.sections[0].node.label);
     const ticket = try parse(arena, "kanban\n        root@{ ticket: MC-1234 }\n");
-    try std.testing.expectEqualStrings("MC-1234", ticket.sections[0].node.ticket.?);
-    try std.testing.expectError(
+    try testing.expectEqualStrings("MC-1234", ticket.sections[0].node.ticket.?);
+    try testing.expectError(
         error.InvalidShape,
         parse(arena, "kanban\n        root@{ shape: Bad_Shape }\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "kanban\n        root@{ ticket: MC-1\n"),
     );
 }
 
 test "render docs examples" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const docs = try loadDocs(arena);
@@ -1084,45 +1101,45 @@ test "render docs examples" {
         const source = stripFrontmatter(doc.string);
         const rendered = try renderSvg(arena, source, .{}, &buffer);
         const again = try renderSvg(arena, source, .{}, &again_buffer);
-        try std.testing.expectEqualStrings(rendered, again);
+        try testing.expectEqualStrings(rendered, again);
         const sc = try renderScene(arena, source, .{});
-        try std.testing.expect(sc.view_box.isFinite());
-        try std.testing.expect(sc.view_box.w > 0);
-        try std.testing.expect(sc.view_box.h > 0);
-        try std.testing.expectStringStartsWith(rendered, "<svg ");
-        try std.testing.expect(mem.find(u8, rendered, "NaN") == null);
-        try std.testing.expect(mem.find(u8, rendered, "-0\"") == null);
+        try testing.expect(sc.view_box.isFinite());
+        try testing.expect(sc.view_box.w > 0);
+        try testing.expect(sc.view_box.h > 0);
+        try testing.expectStringStartsWith(rendered, "<svg ");
+        try testing.expect(mem.find(u8, rendered, "NaN") == null);
+        try testing.expect(mem.find(u8, rendered, "-0\"") == null);
         switch (index) {
             0 => {
-                try std.testing.expect(mem.find(u8, rendered, ">Column Title</text>") != null);
-                try std.testing.expect(mem.find(u8, rendered, ">Task Description</text>") != null);
+                try testing.expect(mem.find(u8, rendered, ">Column Title</text>") != null);
+                try testing.expect(mem.find(u8, rendered, ">Task Description</text>") != null);
             },
             1 => {
-                try std.testing.expect(mem.find(u8, rendered, ">Todo</text>") != null);
-                try std.testing.expect(
+                try testing.expect(mem.find(u8, rendered, ">Todo</text>") != null);
+                try testing.expect(
                     mem.find(u8, rendered, ">Update Database Function</text>") != null,
                 );
-                try std.testing.expect(mem.find(u8, rendered, ">Ticket: MC-2037</text>") != null);
-                try std.testing.expect(mem.find(u8, rendered, ">Assigned: knsv</text>") != null);
-                try std.testing.expect(mem.find(u8, rendered, ">Priority: High</text>") != null);
+                try testing.expect(mem.find(u8, rendered, ">Ticket: MC-2037</text>") != null);
+                try testing.expect(mem.find(u8, rendered, ">Assigned: knsv</text>") != null);
+                try testing.expect(mem.find(u8, rendered, ">Priority: High</text>") != null);
             },
             else => {
-                try std.testing.expect(mem.find(u8, rendered, ">Todo</text>") != null);
-                try std.testing.expect(mem.find(u8, rendered, ">In progress</text>") != null);
-                try std.testing.expect(
+                try testing.expect(mem.find(u8, rendered, ">Todo</text>") != null);
+                try testing.expect(mem.find(u8, rendered, ">In progress</text>") != null);
+                try testing.expect(
                     mem.find(u8, rendered, ">Ready for deploy</text>") != null,
                 );
-                try std.testing.expect(
+                try testing.expect(
                     mem.find(u8, rendered, ">Ready for test</text>") != null,
                 );
-                try std.testing.expect(mem.find(u8, rendered, ">Done</text>") != null);
-                try std.testing.expect(
+                try testing.expect(mem.find(u8, rendered, ">Done</text>") != null);
+                try testing.expect(
                     mem.find(u8, rendered, ">Can&apos;t reproduce</text>") != null,
                 );
-                try std.testing.expect(
+                try testing.expect(
                     mem.find(u8, rendered, ">Priority: Very Low</text>") != null,
                 );
-                try std.testing.expect(
+                try testing.expect(
                     mem.find(u8, rendered, ">Ticket: MC-2036</text>") != null,
                 );
             },
@@ -1131,7 +1148,7 @@ test "render docs examples" {
 }
 
 test "generated 96-card board renders deterministically" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     var source: std.ArrayList(u8) = .empty;
@@ -1151,17 +1168,17 @@ test "generated 96-card board renders deterministically" {
     var second: [131072]u8 = undefined;
     const a = try renderSvg(arena, source.items, .{}, &first);
     const b = try renderSvg(arena, source.items, .{}, &second);
-    try std.testing.expectEqualStrings(a, b);
-    try std.testing.expect(mem.find(u8, a, ">Column 7</text>") != null);
-    try std.testing.expect(mem.find(u8, a, ">Card 7-11</text>") != null);
-    try std.testing.expect(mem.find(u8, a, ">Ticket: MC-711</text>") != null);
+    try testing.expectEqualStrings(a, b);
+    try testing.expect(mem.find(u8, a, ">Column 7</text>") != null);
+    try testing.expect(mem.find(u8, a, ">Card 7-11</text>") != null);
+    try testing.expect(mem.find(u8, a, ">Ticket: MC-711</text>") != null);
     const sc = try renderScene(arena, source.items, .{});
-    try std.testing.expect(sc.view_box.isFinite());
-    try std.testing.expect(sc.view_box.w > 1500);
+    try testing.expect(sc.view_box.isFinite());
+    try testing.expect(sc.view_box.w > 1500);
 }
 
 test "render deterministic, wraps long labels, stays inside view box" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const source = "kanban\n  Todo\n" ++
@@ -1172,63 +1189,63 @@ test "render deterministic, wraps long labels, stays inside view box" {
     var second: [65536]u8 = undefined;
     const a = try renderSvg(arena, source, .{}, &first);
     const b = try renderSvg(arena, source, .{}, &second);
-    try std.testing.expectEqualStrings(a, b);
-    try std.testing.expect(mem.find(u8, a, ">Ticket: MC-1</text>") != null);
-    try std.testing.expect(
+    try testing.expectEqualStrings(a, b);
+    try testing.expect(mem.find(u8, a, ">Ticket: MC-1</text>") != null);
+    try testing.expect(
         mem.find(u8, a, ">Create renderer so that it works</text>") != null,
     );
-    try std.testing.expect(mem.find(u8, a, ">purposes.</text>") != null);
+    try testing.expect(mem.find(u8, a, ">purposes.</text>") != null);
 
     const sc = try renderScene(arena, source, .{});
     const box = sc.view_box;
-    try std.testing.expect(box.isFinite());
-    try std.testing.expect(box.w > 0);
-    try std.testing.expect(box.h > 0);
+    try testing.expect(box.isFinite());
+    try testing.expect(box.w > 0);
+    try testing.expect(box.h > 0);
     var text_items: usize = 0;
     for (sc.items) |item| {
         switch (item) {
             .rect => |rect| {
-                try std.testing.expect(rect.rect.isFinite());
-                try std.testing.expect(rect.rect.x >= box.x);
-                try std.testing.expect(rect.rect.y >= box.y);
-                try std.testing.expect(rect.rect.x + rect.rect.w <= box.x + box.w);
-                try std.testing.expect(rect.rect.y + rect.rect.h <= box.y + box.h);
+                try testing.expect(rect.rect.isFinite());
+                try testing.expect(rect.rect.x >= box.x);
+                try testing.expect(rect.rect.y >= box.y);
+                try testing.expect(rect.rect.x + rect.rect.w <= box.x + box.w);
+                try testing.expect(rect.rect.y + rect.rect.h <= box.y + box.h);
             },
             .text => |t| {
                 text_items += 1;
-                try std.testing.expect(t.pos.isFinite());
-                try std.testing.expect(t.pos.x >= box.x);
-                try std.testing.expect(t.pos.x <= box.x + box.w);
-                try std.testing.expect(t.pos.y >= box.y);
-                try std.testing.expect(t.pos.y <= box.y + box.h);
+                try testing.expect(t.pos.isFinite());
+                try testing.expect(t.pos.x >= box.x);
+                try testing.expect(t.pos.x <= box.x + box.w);
+                try testing.expect(t.pos.y >= box.y);
+                try testing.expect(t.pos.y <= box.y + box.h);
             },
             .path => |path| {
                 for (path.ops) |op| {
                     switch (op) {
-                        .move_to => |p| try std.testing.expect(p.isFinite()),
-                        .line_to => |p| try std.testing.expect(p.isFinite()),
+                        .move_to => |p| try testing.expect(p.isFinite()),
+                        .line_to => |p| try testing.expect(p.isFinite()),
                         else => {},
                     }
                 }
             },
-            .ellipse => |ellipse| try std.testing.expect(ellipse.rect.isFinite()),
+            .ellipse => |ellipse| try testing.expect(ellipse.rect.isFinite()),
         }
     }
-    try std.testing.expect(text_items >= 9);
+    try testing.expect(text_items >= 9);
 }
 
 test "empty board and parse errors" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     var buffer: [2048]u8 = undefined;
     const empty = try renderSvg(arena, "kanban\n", .{}, &buffer);
-    try std.testing.expectStringStartsWith(empty, "<svg ");
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, ""));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "flowchart LR\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "kanban\n  root[open\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "kanban\n  []\n"));
-    try std.testing.expectError(
+    try testing.expectStringStartsWith(empty, "<svg ");
+    try testing.expectError(error.InvalidSyntax, parse(arena, ""));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "flowchart LR\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "kanban\n  root[open\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "kanban\n  []\n"));
+    try testing.expectError(
         error.InvalidSyntax,
         parse(arena, "kanban\n  root@{ ticket: MC-1\n"),
     );

@@ -7,18 +7,30 @@
 const std = @import("std");
 const mem = std.mem;
 const Allocator = mem.Allocator;
+const testing = std.testing;
 
 const max_source_len: usize = 50_000;
 
 pub const Result = struct {
     text: []const u8,
     with_comments: []const u8,
-    title: ?[]const u8 = null,
-    frontmatter_line_offset: usize = 0,
-    wrap: ?bool = null,
-    html_labels: ?bool = null,
-    show_sequence_numbers: ?bool = null,
-    mirror_actors: ?bool = null,
+    title: ?[]const u8,
+    frontmatter_line_offset: usize,
+    wrap: ?bool,
+    html_labels: ?bool,
+    show_sequence_numbers: ?bool,
+    mirror_actors: ?bool,
+
+    pub const empty: Result = .{
+        .text = "",
+        .with_comments = "",
+        .title = null,
+        .frontmatter_line_offset = 0,
+        .wrap = null,
+        .html_labels = null,
+        .show_sequence_numbers = null,
+        .mirror_actors = null,
+    };
 };
 
 const Flags = struct {
@@ -51,7 +63,16 @@ const Flags = struct {
 /// `InvalidFrontMatter`, `OutOfMemory`.
 pub fn run(arena: Allocator, source: []const u8) !Result {
     if (source.len > max_source_len) return error.SourceTooLong;
-    if (isClean(source)) return .{ .text = source, .with_comments = source };
+    if (isClean(source)) return .{
+        .text = source,
+        .with_comments = source,
+        .title = null,
+        .frontmatter_line_offset = 0,
+        .wrap = null,
+        .html_labels = null,
+        .show_sequence_numbers = null,
+        .mirror_actors = null,
+    };
     return runSlow(arena, source);
 }
 
@@ -1248,33 +1269,33 @@ fn isCommentLine(line: []const u8) bool {
 
 test "run clean input returns source slices without allocation" {
     const source = "flowchart LR\n    A --> B\n";
-    const result = try run(std.testing.failing_allocator, source);
-    try std.testing.expectEqual(result.text.ptr, source.ptr);
-    try std.testing.expectEqual(result.with_comments.ptr, source.ptr);
-    try std.testing.expectEqualStrings(source, result.text);
-    try std.testing.expect(result.title == null);
-    try std.testing.expectEqual(@as(usize, 0), result.frontmatter_line_offset);
-    try std.testing.expect(result.wrap == null);
-    try std.testing.expect(result.html_labels == null);
+    const result = try run(testing.failing_allocator, source);
+    try testing.expectEqual(result.text.ptr, source.ptr);
+    try testing.expectEqual(result.with_comments.ptr, source.ptr);
+    try testing.expectEqualStrings(source, result.text);
+    try testing.expect(result.title == null);
+    try testing.expectEqual(@as(usize, 0), result.frontmatter_line_offset);
+    try testing.expect(result.wrap == null);
+    try testing.expect(result.html_labels == null);
 }
 
 test "run strips a leading UTF-8 BOM" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const result = try run(arena_state.allocator(), "\xEF\xBB\xBFflowchart LR\nA-->B");
-    try std.testing.expectEqualStrings("flowchart LR\nA-->B", result.text);
-    try std.testing.expectEqualStrings("flowchart LR\nA-->B", result.with_comments);
+    try testing.expectEqualStrings("flowchart LR\nA-->B", result.text);
+    try testing.expectEqualStrings("flowchart LR\nA-->B", result.with_comments);
 }
 
 test "run normalizes CRLF and lone CR" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const result = try run(arena_state.allocator(), "graph TD\r\nA-->B\rC-->D");
-    try std.testing.expectEqualStrings("graph TD\nA-->B\nC-->D", result.text);
+    try testing.expectEqualStrings("graph TD\nA-->B\nC-->D", result.text);
 }
 
 test "run reads config flags from flow mappings too" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const source =
@@ -1284,10 +1305,10 @@ test "run reads config flags from flow mappings too" {
         "---\n" ++
         "sequenceDiagram\n";
     const result = try run(arena, source);
-    try std.testing.expectEqualStrings("Flow", result.title.?);
-    try std.testing.expectEqual(false, result.html_labels.?);
-    try std.testing.expectEqual(true, result.wrap.?);
-    try std.testing.expectEqual(false, result.mirror_actors.?);
+    try testing.expectEqualStrings("Flow", result.title.?);
+    try testing.expectEqual(false, result.html_labels.?);
+    try testing.expectEqual(true, result.wrap.?);
+    try testing.expectEqual(false, result.mirror_actors.?);
     const nested_source =
         "---\n" ++
         "config:\n" ++
@@ -1295,27 +1316,27 @@ test "run reads config flags from flow mappings too" {
         "---\n" ++
         "sequenceDiagram\n";
     const nested = try run(arena, nested_source);
-    try std.testing.expectEqual(true, nested.wrap.?);
-    try std.testing.expectEqual(true, nested.show_sequence_numbers.?);
+    try testing.expectEqual(true, nested.wrap.?);
+    try testing.expectEqual(true, nested.show_sequence_numbers.?);
 }
 
 test "run rewrites double quotes inside HTML tags only" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const source = "flowchart LR\nA[<div style=\"color: red\" class=\"x\">hi</div>]\nB[<br/>]";
     const result = try run(arena, source);
-    try std.testing.expectEqualStrings(
+    try testing.expectEqualStrings(
         "flowchart LR\nA[<div style='color: red' class='x'>hi</div>]\nB[<br/>]",
         result.text,
     );
     const plain = "flowchart LR\nA[\"say = \\\"x\\\"\"]";
     const plain_result = try run(arena, plain);
-    try std.testing.expectEqualStrings(plain, plain_result.text);
+    try testing.expectEqualStrings(plain, plain_result.text);
 }
 
 test "run extracts frontmatter title, config flags and offset" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const source =
         "---\n" ++
@@ -1329,19 +1350,19 @@ test "run extracts frontmatter title, config flags and offset" {
         "flowchart LR\n" ++
         "A-->B\n";
     const result = try run(arena_state.allocator(), source);
-    try std.testing.expectEqualStrings("flowchart LR\nA-->B\n", result.text);
-    try std.testing.expectEqualStrings("flowchart LR\nA-->B\n", result.with_comments);
-    try std.testing.expect(result.title != null);
-    try std.testing.expectEqualStrings("My Diagram", result.title.?);
-    try std.testing.expectEqual(@as(usize, 8), result.frontmatter_line_offset);
-    try std.testing.expectEqual(false, result.html_labels.?);
-    try std.testing.expectEqual(true, result.wrap.?);
-    try std.testing.expectEqual(true, result.show_sequence_numbers.?);
-    try std.testing.expectEqual(false, result.mirror_actors.?);
+    try testing.expectEqualStrings("flowchart LR\nA-->B\n", result.text);
+    try testing.expectEqualStrings("flowchart LR\nA-->B\n", result.with_comments);
+    try testing.expect(result.title != null);
+    try testing.expectEqualStrings("My Diagram", result.title.?);
+    try testing.expectEqual(@as(usize, 8), result.frontmatter_line_offset);
+    try testing.expectEqual(false, result.html_labels.?);
+    try testing.expectEqual(true, result.wrap.?);
+    try testing.expectEqual(true, result.show_sequence_numbers.?);
+    try testing.expectEqual(false, result.mirror_actors.?);
 }
 
 test "run parses quoted titles and nested config values" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const double_quoted =
@@ -1363,12 +1384,12 @@ test "run parses quoted titles and nested config values" {
         "---\n" ++
         "sequenceDiagram\n";
     const result = try run(arena, double_quoted);
-    try std.testing.expectEqualStrings("Quoted: Title", result.title.?);
-    try std.testing.expectEqual(true, result.wrap.?);
-    try std.testing.expectEqual(true, result.show_sequence_numbers.?);
-    try std.testing.expectEqual(false, result.mirror_actors.?);
-    try std.testing.expectEqual(false, result.html_labels.?);
-    try std.testing.expectEqualStrings("sequenceDiagram\n", result.text);
+    try testing.expectEqualStrings("Quoted: Title", result.title.?);
+    try testing.expectEqual(true, result.wrap.?);
+    try testing.expectEqual(true, result.show_sequence_numbers.?);
+    try testing.expectEqual(false, result.mirror_actors.?);
+    try testing.expectEqual(false, result.html_labels.?);
+    try testing.expectEqualStrings("sequenceDiagram\n", result.text);
     const single_quoted =
         "---\n" ++
         "title: 'It''s fine'\n" ++
@@ -1377,15 +1398,15 @@ test "run parses quoted titles and nested config values" {
         "---\n" ++
         "flowchart LR\n";
     const single_result = try run(arena, single_quoted);
-    try std.testing.expectEqualStrings("It's fine", single_result.title.?);
-    try std.testing.expectEqual(true, single_result.wrap.?);
+    try testing.expectEqualStrings("It's fine", single_result.title.?);
+    try testing.expectEqual(true, single_result.wrap.?);
     const escaped = "---\ntitle: \"Heart \\u2665 \\\"quoted\\\"\\nline\"\n---\nflowchart LR\n";
     const escaped_result = try run(arena, escaped);
-    try std.testing.expectEqualStrings("Heart \u{2665} \"quoted\"\nline", escaped_result.title.?);
+    try testing.expectEqualStrings("Heart \u{2665} \"quoted\"\nline", escaped_result.title.?);
 }
 
 test "run handles indented frontmatter fences and bodies" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const indented_fence =
@@ -1396,18 +1417,18 @@ test "run handles indented frontmatter fences and bodies" {
         "  ---\n" ++
         "flowchart LR\n";
     const first = try run(arena, indented_fence);
-    try std.testing.expectEqualStrings("Indented", first.title.?);
-    try std.testing.expectEqual(true, first.wrap.?);
-    try std.testing.expectEqual(@as(usize, 5), first.frontmatter_line_offset);
-    try std.testing.expectEqualStrings("flowchart LR\n", first.text);
+    try testing.expectEqualStrings("Indented", first.title.?);
+    try testing.expectEqual(true, first.wrap.?);
+    try testing.expectEqual(@as(usize, 5), first.frontmatter_line_offset);
+    try testing.expectEqualStrings("flowchart LR\n", first.text);
     const tabbed_fence =
         "\t---\n" ++
         "\ttitle: Tabbed\n" ++
         "\t---\n" ++
         "flowchart LR\n";
     const tabbed = try run(arena, tabbed_fence);
-    try std.testing.expectEqualStrings("Tabbed", tabbed.title.?);
-    try std.testing.expectEqualStrings("flowchart LR\n", tabbed.text);
+    try testing.expectEqualStrings("Tabbed", tabbed.title.?);
+    try testing.expectEqualStrings("flowchart LR\n", tabbed.text);
     const indented_body =
         "---\n" ++
         "  config:\n" ++
@@ -1416,12 +1437,12 @@ test "run handles indented frontmatter fences and bodies" {
         "---\n" ++
         "flowchart LR\n";
     const second = try run(arena, indented_body);
-    try std.testing.expectEqual(false, second.html_labels.?);
-    try std.testing.expect(second.title == null);
+    try testing.expectEqual(false, second.html_labels.?);
+    try testing.expect(second.title == null);
 }
 
 test "run ignores unknown frontmatter keys and multiline quoted values" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const source =
         "---\n" ++
@@ -1440,24 +1461,24 @@ test "run ignores unknown frontmatter keys and multiline quoted values" {
         "---\n" ++
         "gantt\n";
     const result = try run(arena_state.allocator(), source);
-    try std.testing.expectEqualStrings("Ignored if specified in chart", result.title.?);
-    try std.testing.expectEqual(true, result.wrap.?);
-    try std.testing.expectEqualStrings("gantt\n", result.text);
+    try testing.expectEqualStrings("Ignored if specified in chart", result.title.?);
+    try testing.expectEqual(true, result.wrap.?);
+    try testing.expectEqualStrings("gantt\n", result.text);
 }
 
 test "run leaves an unclosed fence for detect to flag" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const source = "---\ntitle: Broken\nflowchart LR\n";
     const result = try run(arena_state.allocator(), source);
-    try std.testing.expectEqualStrings(source, result.text);
-    try std.testing.expectEqualStrings(source, result.with_comments);
-    try std.testing.expectEqual(@as(usize, 0), result.frontmatter_line_offset);
-    try std.testing.expect(result.title == null);
+    try testing.expectEqualStrings(source, result.text);
+    try testing.expectEqualStrings(source, result.with_comments);
+    try testing.expectEqual(@as(usize, 0), result.frontmatter_line_offset);
+    try testing.expect(result.title == null);
 }
 
 test "run combines BOM, CRLF and frontmatter" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const source =
         "\xEF\xBB\xBF---\r\n" ++
@@ -1468,14 +1489,14 @@ test "run combines BOM, CRLF and frontmatter" {
         "flowchart LR\r\n" ++
         "A-->B\rC-->D";
     const result = try run(arena_state.allocator(), source);
-    try std.testing.expectEqualStrings("Combo", result.title.?);
-    try std.testing.expectEqual(true, result.wrap.?);
-    try std.testing.expectEqual(@as(usize, 5), result.frontmatter_line_offset);
-    try std.testing.expectEqualStrings("flowchart LR\nA-->B\nC-->D", result.text);
+    try testing.expectEqualStrings("Combo", result.title.?);
+    try testing.expectEqual(true, result.wrap.?);
+    try testing.expectEqual(@as(usize, 5), result.frontmatter_line_offset);
+    try testing.expectEqualStrings("flowchart LR\nA-->B\nC-->D", result.text);
 }
 
 test "run lets later directives override frontmatter flags" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const source =
         "---\n" ++
@@ -1486,31 +1507,31 @@ test "run lets later directives override frontmatter flags" {
         "%%{init: {\"wrap\": false, \"htmlLabels\": false}}%%\n" ++
         "flowchart LR\n";
     const result = try run(arena_state.allocator(), source);
-    try std.testing.expectEqual(false, result.wrap.?);
-    try std.testing.expectEqual(false, result.html_labels.?);
-    try std.testing.expectEqualStrings("flowchart LR\n", result.text);
+    try testing.expectEqual(false, result.wrap.?);
+    try testing.expectEqual(false, result.html_labels.?);
+    try testing.expectEqualStrings("flowchart LR\n", result.text);
 }
 
 test "run rejects invalid closed frontmatter" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const unclosed_quote = "---\ntitle: \"oops\n---\nflowchart LR\n";
-    try std.testing.expectError(error.InvalidFrontMatter, run(arena, unclosed_quote));
+    try testing.expectError(error.InvalidFrontMatter, run(arena, unclosed_quote));
     const broken_mapping = "---\nnot a mapping\n---\nflowchart LR\n";
-    try std.testing.expectError(error.InvalidFrontMatter, run(arena, broken_mapping));
+    try testing.expectError(error.InvalidFrontMatter, run(arena, broken_mapping));
     const nested_scalar = "---\ntitle: bad: mapping\n---\nflowchart LR\n";
-    try std.testing.expectError(error.InvalidFrontMatter, run(arena, nested_scalar));
+    try testing.expectError(error.InvalidFrontMatter, run(arena, nested_scalar));
     const bad_indent = "---\nconfig:\n    wrap: true\n  theme: dark\n---\nflowchart LR\n";
-    try std.testing.expectError(error.InvalidFrontMatter, run(arena, bad_indent));
+    try testing.expectError(error.InvalidFrontMatter, run(arena, bad_indent));
     const unclosed_flow = "---\ntitle: [a, b\n---\nflowchart LR\n";
-    try std.testing.expectError(error.InvalidFrontMatter, run(arena, unclosed_flow));
+    try testing.expectError(error.InvalidFrontMatter, run(arena, unclosed_flow));
     const unclosed_single = "---\ntitle: 'oops\n---\nflowchart LR\n";
-    try std.testing.expectError(error.InvalidFrontMatter, run(arena, unclosed_single));
+    try testing.expectError(error.InvalidFrontMatter, run(arena, unclosed_single));
 }
 
 test "run removes directives and applies init and wrap settings in order" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const source =
@@ -1520,41 +1541,41 @@ test "run removes directives and applies init and wrap settings in order" {
         "sequenceDiagram\n" ++
         "Alice->>Bob: hi\n";
     const result = try run(arena, source);
-    try std.testing.expectEqualStrings("sequenceDiagram\nAlice->>Bob: hi\n", result.text);
-    try std.testing.expectEqualStrings(
+    try testing.expectEqualStrings("sequenceDiagram\nAlice->>Bob: hi\n", result.text);
+    try testing.expectEqualStrings(
         "\n\nsequenceDiagram\nAlice->>Bob: hi\n",
         result.with_comments,
     );
-    try std.testing.expectEqual(false, result.html_labels.?);
-    try std.testing.expectEqual(false, result.wrap.?);
-    try std.testing.expectEqual(true, result.show_sequence_numbers.?);
-    try std.testing.expectEqual(false, result.mirror_actors.?);
+    try testing.expectEqual(false, result.html_labels.?);
+    try testing.expectEqual(false, result.wrap.?);
+    try testing.expectEqual(true, result.show_sequence_numbers.?);
+    try testing.expectEqual(false, result.mirror_actors.?);
     const wrap_after =
         "%%{init: {\"wrap\": false}}%%\n" ++
         "%%{wrap}%%\n" ++
         "flowchart LR\n";
     const wrap_result = try run(arena, wrap_after);
-    try std.testing.expectEqual(true, wrap_result.wrap.?);
-    try std.testing.expectEqualStrings("flowchart LR\n", wrap_result.text);
+    try testing.expectEqual(true, wrap_result.wrap.?);
+    try testing.expectEqualStrings("flowchart LR\n", wrap_result.text);
 }
 
 test "run ignores invalid directive JSON and removes directives globally" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const invalid = "%%{init: {oops}}%%\nflowchart LR\nA-->B\n";
     const invalid_result = try run(arena, invalid);
-    try std.testing.expectEqualStrings("flowchart LR\nA-->B\n", invalid_result.text);
-    try std.testing.expect(invalid_result.wrap == null);
+    try testing.expectEqualStrings("flowchart LR\nA-->B\n", invalid_result.text);
+    try testing.expect(invalid_result.wrap == null);
     const mid_line =
         "sequenceDiagram\n" ++
         "Alice->>Bob: hi %%{init: {\"wrap\": true}}%% there\n";
     const mid_result = try run(arena, mid_line);
-    try std.testing.expectEqualStrings(
+    try testing.expectEqualStrings(
         "sequenceDiagram\nAlice->>Bob: hi  there\n",
         mid_result.text,
     );
-    try std.testing.expectEqual(true, mid_result.wrap.?);
+    try testing.expectEqual(true, mid_result.wrap.?);
     const multiline =
         "%%{init: {\n" ++
         "  \"sequence\": {\n" ++
@@ -1563,44 +1584,44 @@ test "run ignores invalid directive JSON and removes directives globally" {
         "}}%%\n" ++
         "sequenceDiagram\n";
     const multi_result = try run(arena, multiline);
-    try std.testing.expectEqualStrings("sequenceDiagram\n", multi_result.text);
-    try std.testing.expectEqual(true, multi_result.wrap.?);
+    try testing.expectEqualStrings("sequenceDiagram\n", multi_result.text);
+    try testing.expectEqual(true, multi_result.wrap.?);
     const unknown = "%%{theme: dark}%%\nflowchart LR\n";
     const unknown_result = try run(arena, unknown);
-    try std.testing.expectEqualStrings("flowchart LR\n", unknown_result.text);
+    try testing.expectEqualStrings("flowchart LR\n", unknown_result.text);
     const unclosed = "%%{ unclosed\nflowchart LR\n";
     const unclosed_result = try run(arena, unclosed);
-    try std.testing.expectEqualStrings(unclosed, unclosed_result.text);
+    try testing.expectEqualStrings(unclosed, unclosed_result.text);
     const only_brace = "%%{\nflowchart LR\n";
     const brace_result = try run(arena, only_brace);
-    try std.testing.expectEqualStrings(only_brace, brace_result.text);
+    try testing.expectEqualStrings(only_brace, brace_result.text);
 }
 
 test "run removes comment lines and keeps with_comments" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const source = "flowchart LR\n  %% hidden comment\nA-->B\n";
     const result = try run(arena, source);
-    try std.testing.expectEqualStrings("flowchart LR\nA-->B\n", result.text);
-    try std.testing.expectEqualStrings(source, result.with_comments);
+    try testing.expectEqualStrings("flowchart LR\nA-->B\n", result.text);
+    try testing.expectEqualStrings(source, result.with_comments);
     const bare = "flowchart LR\n%%\nA-->B";
     const bare_result = try run(arena, bare);
-    try std.testing.expectEqualStrings(bare, bare_result.text);
+    try testing.expectEqualStrings(bare, bare_result.text);
     const trailing = "flowchart LR\nA-->B %% trailing\n";
     const trailing_result = try run(arena, trailing);
-    try std.testing.expectEqualStrings(trailing, trailing_result.text);
+    try testing.expectEqualStrings(trailing, trailing_result.text);
     const eof_comment = "flowchart LR\n  %% eof";
     const eof_result = try run(arena, eof_comment);
-    try std.testing.expectEqualStrings("flowchart LR\n", eof_result.text);
+    try testing.expectEqualStrings("flowchart LR\n", eof_result.text);
     const leading = "\n\n  %% c\n  flowchart LR";
     const leading_result = try run(arena, leading);
-    try std.testing.expectEqualStrings("flowchart LR", leading_result.text);
-    try std.testing.expectEqualStrings(leading, leading_result.with_comments);
+    try testing.expectEqualStrings("flowchart LR", leading_result.text);
+    try testing.expectEqualStrings(leading, leading_result.with_comments);
 }
 
 test "run comments, directives and frontmatter combine in order" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const source =
         "---\n" ++
@@ -1610,25 +1631,25 @@ test "run comments, directives and frontmatter combine in order" {
         "%% comment\n" ++
         "flowchart LR\n";
     const result = try run(arena_state.allocator(), source);
-    try std.testing.expectEqualStrings("flowchart LR\n", result.text);
-    try std.testing.expectEqualStrings("\n%% comment\nflowchart LR\n", result.with_comments);
-    try std.testing.expectEqual(true, result.wrap.?);
-    try std.testing.expectEqualStrings("T", result.title.?);
+    try testing.expectEqualStrings("flowchart LR\n", result.text);
+    try testing.expectEqualStrings("\n%% comment\nflowchart LR\n", result.with_comments);
+    try testing.expectEqual(true, result.wrap.?);
+    try testing.expectEqualStrings("T", result.title.?);
     const html_in_title =
         "---\n" ++
         "title: <span style=\"color:red\">Hi</span>\n" ++
         "---\n" ++
         "flowchart LR\n";
     const html_result = try run(arena_state.allocator(), html_in_title);
-    try std.testing.expectEqualStrings("<span style='color:red'>Hi</span>", html_result.title.?);
+    try testing.expectEqualStrings("<span style='color:red'>Hi</span>", html_result.title.?);
 }
 
 test "run rejects sources over 50000 bytes" {
-    const too_long = try std.testing.allocator.alloc(u8, 50_001);
-    defer std.testing.allocator.free(too_long);
+    const too_long = try testing.allocator.alloc(u8, 50_001);
+    defer testing.allocator.free(too_long);
     @memset(too_long, 'a');
-    try std.testing.expectError(error.SourceTooLong, run(std.testing.failing_allocator, too_long));
+    try testing.expectError(error.SourceTooLong, run(testing.failing_allocator, too_long));
     const at_limit = too_long[0..50_000];
-    const result = try run(std.testing.failing_allocator, at_limit);
-    try std.testing.expectEqual(@as(usize, 50_000), result.text.len);
+    const result = try run(testing.failing_allocator, at_limit);
+    try testing.expectEqual(@as(usize, 50_000), result.text.len);
 }

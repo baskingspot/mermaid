@@ -50,6 +50,7 @@
 //! the model, scene, or SVG bytes are in use.
 
 const std = @import("std");
+const Io = std.Io;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
@@ -126,23 +127,18 @@ pub const VertexKind = enum {
 
 pub const Vertex = struct {
     id: []const u8,
-    label: []const u8 = "",
-    label_type: LabelType = .text,
-    /// Canonical shape name after aliasing and normalization: `roundedRect`,
-    /// `subroutine`, `lean-right`, `diamond`, `lin-doc`, `hexagon`, `hex`,
-    /// `connector`, `collapsedGroup` (or an allowed flowchart fallback).
-    shape: []const u8 = "roundedRect",
-    kind: VertexKind = .task,
-    is_connector: bool = false,
-    /// Raw authored `shape` metadata value, before aliasing/normalizing.
-    authored_shape: ?[]const u8 = null,
-    /// Shape selected by bracket syntax (`["..."]`, `{...}`, ...).
-    syntax_shape: ?[]const u8 = null,
-    metadata: std.ArrayList(MetaEntry) = .empty,
-    classes: std.ArrayList([]const u8) = .empty,
-    styles: std.ArrayList([]const u8) = .empty,
-    line: u32 = 0,
-    placeholder: bool = false,
+    label: []const u8,
+    label_type: LabelType,
+    /// Canonical shape name after al,
+    kind: VertexKind,
+    is_connector: bool,
+    /// Raw authored `shape` metadata,
+    /// Shape selected by bracket s,
+    metadata: std.ArrayList(MetaEntry),
+    classes: std.ArrayList([]const u8),
+    styles: std.ArrayList([]const u8),
+    line: u32,
+    placeholder: bool,
 
     pub fn meta(self: *const Vertex, key: []const u8) ?[]const u8 {
         return metaValue(self.metadata.items, key);
@@ -151,21 +147,34 @@ pub const Vertex = struct {
     pub fn isToolDefinition(self: *const Vertex) bool {
         return !self.is_connector and self.kind == .tool;
     }
+    pub fn init(id: []const u8) Vertex {
+        return .{
+            .id = id,
+            .label = "",
+            .label_type = .text,
+            .shape = "roundedRect",
+            .kind = .task,
+            .is_connector = false,
+            .authored_shape = null,
+            .syntax_shape = null,
+            .metadata = .empty,
+            .classes = .empty,
+            .styles = .empty,
+            .line = 0,
+            .placeholder = false,
+        };
+    }
 };
 
 pub const Subgraph = struct {
     id: []const u8,
-    title: []const u8 = "",
-    metadata: std.ArrayList(MetaEntry) = .empty,
-    classes: std.ArrayList([]const u8) = .empty,
-    styles: std.ArrayList([]const u8) = .empty,
-    /// Direct members in first-reference order: leaf ids and/or nested flow
-    /// ids. Leaf ids appear in at most one flow.
-    nodes: []const []const u8 = &.{},
-    /// Dense source-order slot of the flow declaration (parents before
-    /// children; collapsed flows keep their slot).
-    declaration_index: u32 = 0,
-    line: u32 = 0,
+    title: []const u8,
+    metadata: std.ArrayList(MetaEntry),
+    classes: std.ArrayList([]const u8),
+    styles: std.ArrayList([]const u8),
+    /// Direct members in first-referenc,
+    /// Dense source-order slot of th,
+    line: u32,
 
     pub fn meta(self: *const Subgraph, key: []const u8) ?[]const u8 {
         return metaValue(self.metadata.items, key);
@@ -174,6 +183,18 @@ pub const Subgraph = struct {
     pub fn isCollapsed(self: *const Subgraph) bool {
         const view = self.meta("view") orelse return false;
         return mem.eql(u8, view, "collapsed");
+    }
+    pub fn init(id: []const u8) Subgraph {
+        return .{
+            .id = id,
+            .title = "",
+            .metadata = .empty,
+            .classes = .empty,
+            .styles = .empty,
+            .nodes = &.{},
+            .declaration_index = 0,
+            .line = 0,
+        };
     }
 };
 
@@ -195,29 +216,54 @@ pub const Arrow = enum { open, point, cross };
 
 pub const Edge = struct {
     id: []const u8,
-    is_user_defined_id: bool = false,
+    is_user_defined_id: bool,
     start: []const u8,
     end: []const u8,
-    kind: EdgeKind = .sequence,
-    arrow: Arrow = .point,
-    dotted: bool = false,
-    length: u8 = 1,
-    label: []const u8 = "",
-    label_type: LabelType = .text,
-    metadata: std.ArrayList(MetaEntry) = .empty,
-    classes: std.ArrayList([]const u8) = .empty,
-    styles: std.ArrayList([]const u8) = .empty,
-    interpolate: ?[]const u8 = null,
-    line: u32 = 0,
+    kind: EdgeKind,
+    arrow: Arrow,
+    dotted: bool,
+    length: u8,
+    label: []const u8,
+    label_type: LabelType,
+    metadata: std.ArrayList(MetaEntry),
+    classes: std.ArrayList([]const u8),
+    styles: std.ArrayList([]const u8),
+    interpolate: ?[]const u8,
+    line: u32,
 
     pub fn meta(self: *const Edge, key: []const u8) ?[]const u8 {
         return metaValue(self.metadata.items, key);
+    }
+    pub fn init(id: []const u8, start: []const u8, end: []const u8) Edge {
+        return .{
+            .id = id,
+            .start = start,
+            .end = end,
+            .is_user_defined_id = false,
+            .kind = .sequence,
+            .arrow = .point,
+            .dotted = false,
+            .length = 1,
+            .label = "",
+            .label_type = .text,
+            .metadata = .empty,
+            .classes = .empty,
+            .styles = .empty,
+            .interpolate = null,
+            .line = 0,
+        };
     }
 };
 
 pub const ClassDef = struct {
     id: []const u8,
-    styles: std.ArrayList([]const u8) = .empty,
+    styles: std.ArrayList([]const u8),
+    pub fn init(id: []const u8) ClassDef {
+        return .{
+            .id = id,
+            .styles = .empty,
+        };
+    }
 };
 
 pub const DiagnosticId = enum {
@@ -240,36 +286,39 @@ pub const Diagnostic = struct {
     id: DiagnosticId,
     severity: Severity,
     message: []const u8,
-    node_id: ?[]const u8 = null,
-    edge_id: ?[]const u8 = null,
-    line: u32 = 0,
+    node_id: ?[]const u8,
+    edge_id: ?[]const u8,
+    line: u32,
+    pub fn init(id: DiagnosticId, severity: Severity, message: []const u8) Diagnostic {
+        return .{
+            .id = id,
+            .severity = severity,
+            .message = message,
+            .node_id = null,
+            .edge_id = null,
+            .line = 0,
+        };
+    }
 };
 
 pub const Model = struct {
-    direction: Direction = .TB,
-    vertices: []Vertex = &.{},
-    edges: []Edge = &.{},
-    /// Flows in completion order: nested flows close before their parent.
-    subgraphs: []Subgraph = &.{},
-    classes: []ClassDef = &.{},
-    /// Connector ids in declaration order (also present in `vertices` with
-    /// `is_connector = true`).
-    connectors: []const []const u8 = &.{},
-    diagnostics: []const Diagnostic = &.{},
-    acc_title: ?[]const u8 = null,
-    acc_description: ?[]const u8 = null,
-    default_link_style: ?[]const u8 = null,
-    default_interpolate: ?[]const u8 = null,
+    direction: Direction,
+    vertices: []Vertex,
+    edges: []Edge,
+    /// Flows in completion ord,
+    classes: []ClassDef,
+    /// Connector ids in declaration order (a,
+    diagnostics: []const Diagnostic,
+    acc_title: ?[]const u8,
+    acc_description: ?[]const u8,
+    default_link_style: ?[]const u8,
+    default_interpolate: ?[]const u8,
 
-    // Lookup-only indexes; never iterated for output.
-    vertex_index: StringMap(u32) = .empty,
-    edge_index: StringMap(u32) = .empty,
-    subgraph_index: StringMap(u32) = .empty,
-    class_index: StringMap(u32) = .empty,
-    /// Parent flow of every member id (leaf or nested flow), derived with the
-    /// containment-cycle guard. Lookup only.
-    parent_of: StringMap([]const u8) = .empty,
-
+    // Lookup-only indexes; never iter,
+    edge_index: StringMap(u32),
+    subgraph_index: StringMap(u32),
+    class_index: StringMap(u32),
+    /// Parent flow of every member id (leaf or,
     pub fn findVertex(self: *const Model, id: []const u8) ?*const Vertex {
         const index = self.vertex_index.get(id) orelse return null;
         return &self.vertices[index];
@@ -311,6 +360,24 @@ pub const Model = struct {
         }
         return false;
     }
+    pub const empty: Model = .{
+        .direction = .TB,
+        .vertices = &.{},
+        .edges = &.{},
+        .subgraphs = &.{},
+        .classes = &.{},
+        .connectors = &.{},
+        .diagnostics = &.{},
+        .acc_title = null,
+        .acc_description = null,
+        .default_link_style = null,
+        .default_interpolate = null,
+        .vertex_index = .empty,
+        .edge_index = .empty,
+        .subgraph_index = .empty,
+        .class_index = .empty,
+        .parent_of = .empty,
+    };
 };
 
 pub const allowed_shapes = [_][]const u8{
@@ -1990,9 +2057,9 @@ const Entity = struct {
     kind: EntityKind,
     vertex_index: u32 = 0,
     subgraph_index: u32 = 0,
-    style: fstyle.Style = .{},
+    style: fstyle.Style = .empty,
     font_size: f32 = 16,
-    label: labels.Label = .{},
+    label: labels.Label = .empty,
     shape: []const u8 = "roundedRect",
     size: graph.Size = .{ .w = 0, .h = 0 },
 };
@@ -2055,7 +2122,7 @@ fn styleOf(
     classes: []const []const u8,
     styles: []const []const u8,
 ) !fstyle.Style {
-    var result: fstyle.Style = .{};
+    var result: fstyle.Style = .empty;
     for (classes) |class| {
         if (model.findClassDef(class)) |def| {
             try fstyle.apply(arena, &result, def.styles.items, theme.font_size);
@@ -2422,7 +2489,7 @@ fn polylineMidpoint(points: []const Point) Point {
 }
 
 fn edgeStyleOf(w: *Work, edge: *const Edge) !fstyle.Style {
-    var result: fstyle.Style = .{};
+    var result: fstyle.Style = .empty;
     if (w.model.default_link_style) |def| {
         try fstyle.apply(w.arena, &result, &.{def}, w.theme.font_size);
     }
@@ -3207,7 +3274,7 @@ fn collectText(arena: Allocator, sc: *const scene.Scene) ![]const u8 {
 }
 
 fn writeSvg(arena: Allocator, sc: *const scene.Scene) ![]const u8 {
-    var out: std.Io.Writer.Allocating = .init(arena);
+    var out: Io.Writer.Allocating = .init(arena);
     try svg.write(sc, &out.writer);
     return out.written();
 }
@@ -3312,8 +3379,8 @@ test "agentflow all 12 docs examples render deterministically with visible label
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const io = std.testing.io;
-    const raw = try std.Io.Dir.cwd().readFileAlloc(
+    const io = testing.io;
+    const raw = try Io.Dir.cwd().readFileAlloc(
         io,
         "corpus/mermaid-12.1.0/docs/agentflow-docs.json",
         arena,
@@ -3687,7 +3754,7 @@ test "agentflow generated larger graph is deterministic, finite, and fast" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    var out: std.Io.Writer.Allocating = .init(arena);
+    var out: Io.Writer.Allocating = .init(arena);
     try out.writer.writeAll("agentflow-beta TB\n");
     for (0..8) |team| {
         try out.writer.print("  flow team{d}[\"Team {d}\"]\n", .{ team, team });

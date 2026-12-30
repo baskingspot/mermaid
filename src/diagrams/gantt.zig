@@ -33,6 +33,8 @@
 //! model or a scene built from it is used. `scene`/`svg` own no memory.
 
 const std = @import("std");
+const assert = std.debug.assert;
+const Io = std.Io;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
@@ -102,6 +104,7 @@ fn hex(rgb: u24) scene.Color {
         .r = @intCast((rgb >> 16) & 0xFF),
         .g = @intCast((rgb >> 8) & 0xFF),
         .b = @intCast(rgb & 0xFF),
+        .a = 1.0,
     };
 }
 
@@ -113,33 +116,62 @@ pub const Task = struct {
     name: []const u8,
     id: []const u8,
     section: u32,
-    start_raw: ?[]const u8 = null,
+    start_raw: ?[]const u8,
     end_raw: []const u8,
-    active: bool = false,
-    done: bool = false,
-    crit: bool = false,
-    milestone: bool = false,
-    vert: bool = false,
+    active: bool,
+    done: bool,
+    crit: bool,
+    milestone: bool,
+    vert: bool,
+    pub fn init(name: []const u8, id: []const u8, section: u32, end_raw: []const u8) Task {
+        return .{
+            .name = name,
+            .id = id,
+            .section = section,
+            .end_raw = end_raw,
+            .start_raw = null,
+            .active = false,
+            .done = false,
+            .crit = false,
+            .milestone = false,
+            .vert = false,
+        };
+    }
 };
 
 pub const Model = struct {
-    title: ?[]const u8 = null,
-    acc_title: ?[]const u8 = null,
-    acc_descr: ?[]const u8 = null,
-    date_format: []const u8 = "YYYY-MM-DD",
-    axis_format: []const u8 = "",
-    tick_interval: ?[]const u8 = null,
-    today_marker: ?[]const u8 = null,
-    inclusive_end_dates: bool = false,
-    top_axis: bool = false,
-    /// d3 week start for `tickInterval` weeks: 0 = Sunday .. 6 = Saturday.
-    weekday_start: u8 = 0,
-    /// First day of an excluded `weekends` run: 5 = Friday, 6 = Saturday.
-    weekend_start: u8 = 6,
-    excludes: []const []const u8 = &.{},
-    includes: []const []const u8 = &.{},
-    sections: []const Section = &.{},
-    tasks: []const Task = &.{},
+    title: ?[]const u8,
+    acc_title: ?[]const u8,
+    acc_descr: ?[]const u8,
+    date_format: []const u8,
+    axis_format: []const u8,
+    tick_interval: ?[]const u8,
+    today_marker: ?[]const u8,
+    inclusive_end_dates: bool,
+    top_axis: bool,
+    /// d3 week start for `,
+    /// First day of an exc,
+    excludes: []const []const u8,
+    includes: []const []const u8,
+    sections: []const Section,
+    tasks: []const Task,
+    pub const empty: Model = .{
+        .title = null,
+        .acc_title = null,
+        .acc_descr = null,
+        .date_format = "YYYY-MM-DD",
+        .axis_format = "",
+        .tick_interval = null,
+        .today_marker = null,
+        .inclusive_end_dates = false,
+        .top_axis = false,
+        .weekday_start = 0,
+        .weekend_start = 6,
+        .excludes = &.{},
+        .includes = &.{},
+        .sections = &.{},
+        .tasks = &.{},
+    };
 };
 
 pub const Scheduled = struct {
@@ -2398,7 +2430,7 @@ fn emit(arena: Allocator, model: Model, opts: Options, plan_data: Plan) !scene.S
         item_index += 1;
     }
 
-    std.debug.assert(item_index == items.len);
+    assert(item_index == items.len);
     return .{
         .view_box = .{ .x = 0, .y = 0, .w = width, .h = height },
         .items = items,
@@ -2440,7 +2472,7 @@ pub fn renderScene(arena: Allocator, text: []const u8, opts: Options) !scene.Sce
 const testing = std.testing;
 
 fn loadDocs(arena: Allocator) ![]const std.json.Value {
-    const docs_json = try std.Io.Dir.cwd().readFileAlloc(
+    const docs_json = try Io.Dir.cwd().readFileAlloc(
         testing.io,
         "corpus/mermaid-12.1.0/docs/gantt-docs.json",
         arena,
@@ -2454,7 +2486,7 @@ fn loadDocs(arena: Allocator) ![]const std.json.Value {
 
 fn renderGantt(arena: Allocator, source: []const u8, opts: Options, buffer: []u8) ![]const u8 {
     const sc = try renderScene(arena, source, opts);
-    var writer: std.Io.Writer = .fixed(buffer);
+    var writer: Io.Writer = .fixed(buffer);
     try svg_mod.write(&sc, &writer);
     return writer.buffered();
 }

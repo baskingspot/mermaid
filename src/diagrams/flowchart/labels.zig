@@ -8,6 +8,7 @@
 const std = @import("std");
 const mem = std.mem;
 const Allocator = mem.Allocator;
+const testing = std.testing;
 
 const options_mod = @import("../../options.zig");
 const Options = options_mod.Options;
@@ -18,10 +19,17 @@ const model = @import("model.zig");
 pub const wrap_width: f32 = 200.0;
 
 pub const Label = struct {
-    lines: []const []const u8 = &.{},
-    max_w: f32 = 0,
-    line_h: f32 = 24,
-    font_size: f32 = 16,
+    lines: []const []const u8,
+    max_w: f32,
+    line_h: f32,
+    font_size: f32,
+
+    pub const empty: Label = .{
+        .lines = &.{},
+        .max_w = 0,
+        .line_h = 24,
+        .font_size = 16,
+    };
 
     pub fn lineCount(self: Label) u32 {
         return @intCast(self.lines.len);
@@ -216,19 +224,19 @@ fn findWordEnd(segment: []const u8, start: usize) usize {
 }
 
 test "plain label splits on br and newline" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const opts: Options = .{};
     const label = try prepare(arena, "A<br>B<br/>C<br />D\nE", .text, 16, 1.5, opts.measurer);
-    try std.testing.expectEqual(@as(usize, 5), label.lines.len);
-    try std.testing.expectEqualStrings("A", label.lines[0]);
-    try std.testing.expectEqualStrings("E", label.lines[4]);
-    try std.testing.expectEqual(@as(f32, 24), label.line_h);
+    try testing.expectEqual(@as(usize, 5), label.lines.len);
+    try testing.expectEqualStrings("A", label.lines[0]);
+    try testing.expectEqualStrings("E", label.lines[4]);
+    try testing.expectEqual(@as(f32, 24), label.line_h);
 }
 
 test "markdown strips backticks and bold markers" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const opts: Options = .{};
@@ -240,22 +248,22 @@ test "markdown strips backticks and bold markers" {
         1.5,
         opts.measurer,
     );
-    try std.testing.expectEqual(@as(usize, 2), label.lines.len);
-    try std.testing.expectEqualStrings("The cat", label.lines[0]);
-    try std.testing.expectEqualStrings("in the hat", label.lines[1]);
+    try testing.expectEqual(@as(usize, 2), label.lines.len);
+    try testing.expectEqualStrings("The cat", label.lines[0]);
+    try testing.expectEqualStrings("in the hat", label.lines[1]);
 }
 
 test "long labels wrap on spaces and split oversized words" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const opts: Options = .{};
     var long: std.ArrayList(u8) = .empty;
     for (0..20) |_| try long.appendSlice(arena, "word ");
     const label = try prepare(arena, long.items, .text, 16, 1.5, opts.measurer);
-    try std.testing.expect(label.lines.len > 1);
+    try testing.expect(label.lines.len > 1);
     for (label.lines) |line| {
-        try std.testing.expect(opts.measurer.width(line, 16, .{}) <= wrap_width + 0.01);
+        try testing.expect(opts.measurer.width(line, 16, .{}) <= wrap_width + 0.01);
     }
     const chunk = try prepare(
         arena,
@@ -265,9 +273,9 @@ test "long labels wrap on spaces and split oversized words" {
         1.5,
         opts.measurer,
     );
-    try std.testing.expect(chunk.lines.len >= 2);
+    try testing.expect(chunk.lines.len >= 2);
     // Every character survives the split.
     var total: usize = 0;
     for (chunk.lines) |line| total += line.len;
-    try std.testing.expectEqual(@as(usize, 78), total);
+    try testing.expectEqual(@as(usize, 78), total);
 }

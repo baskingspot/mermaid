@@ -15,8 +15,11 @@
 //! `text`; keep both alive while the model or a scene from it is used.
 
 const std = @import("std");
+const assert = std.debug.assert;
+const Io = std.Io;
 const mem = std.mem;
 const Allocator = mem.Allocator;
+const testing = std.testing;
 
 const options = @import("../options.zig");
 const Options = options.Options;
@@ -40,8 +43,8 @@ const label_size: f32 = 14;
 const label_min_size: f32 = 9;
 const title_size_delta: f32 = 2;
 
-const grid_stroke: scene.Color = .{ .r = 0xAA, .g = 0xAA, .b = 0xAA };
-const divider_stroke: scene.Color = .{ .r = 0x88, .g = 0x88, .b = 0x88 };
+const grid_stroke: scene.Color = .{ .r = 0xAA, .g = 0xAA, .b = 0xAA, .a = 1.0 };
+const divider_stroke: scene.Color = .{ .r = 0x88, .g = 0x88, .b = 0x88, .a = 1.0 };
 
 const FieldStyle = struct { fill: scene.Color, stroke: scene.Color };
 
@@ -61,6 +64,7 @@ fn hex(rgb: u24) scene.Color {
         .r = @intCast((rgb >> 16) & 0xFF),
         .g = @intCast((rgb >> 8) & 0xFF),
         .b = @intCast(rgb & 0xFF),
+        .a = 1.0,
     };
 }
 
@@ -71,10 +75,16 @@ pub const Field = struct {
 };
 
 pub const Model = struct {
-    title: ?[]const u8 = null,
-    acc_title: ?[]const u8 = null,
-    acc_descr: ?[]const u8 = null,
-    fields: []const Field = &.{},
+    title: ?[]const u8,
+    acc_title: ?[]const u8,
+    acc_descr: ?[]const u8,
+    fields: []const Field,
+    pub const empty: Model = .{
+        .title = null,
+        .acc_title = null,
+        .acc_descr = null,
+        .fields = &.{},
+    };
 };
 
 const LineIterator = struct {
@@ -91,7 +101,7 @@ const LineIterator = struct {
 };
 
 pub fn parse(arena: Allocator, text: []const u8) !Model {
-    var model: Model = .{};
+    var model: Model = .empty;
     var fields: std.ArrayList(Field) = .empty;
     var lines: LineIterator = .{ .rest = text };
     var header_seen = false;
@@ -472,7 +482,7 @@ pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
         } };
         item_index += 1;
     }
-    std.debug.assert(item_index == item_count);
+    assert(item_index == item_count);
 
     return .{
         .view_box = .{ .x = 0, .y = 0, .w = width, .h = height },
@@ -654,45 +664,45 @@ fn stripFrontmatter(source: []const u8) []const u8 {
 
 fn renderSvg(arena: Allocator, source: []const u8, opts: Options, buffer: []u8) ![]const u8 {
     const sc = try renderScene(arena, source, opts);
-    var writer: std.Io.Writer = .fixed(buffer);
+    var writer: Io.Writer = .fixed(buffer);
     try svg_mod.write(&sc, &writer);
     return writer.buffered();
 }
 
 test "parse docs example 1: TCP packet" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const docs_json = try std.Io.Dir.cwd().readFileAlloc(
-        std.testing.io,
+    const docs_json = try Io.Dir.cwd().readFileAlloc(
+        testing.io,
         "corpus/mermaid-12.1.0/docs/packet-docs.json",
         arena,
         .limited(1 << 20),
     );
     const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, docs_json, .{});
     const items = parsed.array.items;
-    try std.testing.expectEqual(@as(usize, 4), items.len);
+    try testing.expectEqual(@as(usize, 4), items.len);
 
     const model = try parse(arena, stripFrontmatter(items[0].string));
-    try std.testing.expect(model.title == null);
-    try std.testing.expectEqual(@as(usize, 17), model.fields.len);
-    try std.testing.expectEqual(@as(u32, 0), model.fields[0].start);
-    try std.testing.expectEqual(@as(u32, 15), model.fields[0].end);
-    try std.testing.expectEqualStrings("Source Port", model.fields[0].label);
-    try std.testing.expectEqual(@as(u32, 192), model.fields[16].start);
-    try std.testing.expectEqual(@as(u32, 255), model.fields[16].end);
-    try std.testing.expectEqualStrings("Data (variable length)", model.fields[16].label);
-    try std.testing.expectEqual(@as(u32, 106), model.fields[6].start);
-    try std.testing.expectEqual(@as(u32, 106), model.fields[6].end);
-    try std.testing.expectEqualStrings("URG", model.fields[6].label);
+    try testing.expect(model.title == null);
+    try testing.expectEqual(@as(usize, 17), model.fields.len);
+    try testing.expectEqual(@as(u32, 0), model.fields[0].start);
+    try testing.expectEqual(@as(u32, 15), model.fields[0].end);
+    try testing.expectEqualStrings("Source Port", model.fields[0].label);
+    try testing.expectEqual(@as(u32, 192), model.fields[16].start);
+    try testing.expectEqual(@as(u32, 255), model.fields[16].end);
+    try testing.expectEqualStrings("Data (variable length)", model.fields[16].label);
+    try testing.expectEqual(@as(u32, 106), model.fields[6].start);
+    try testing.expectEqual(@as(u32, 106), model.fields[6].end);
+    try testing.expectEqualStrings("URG", model.fields[6].label);
 }
 
 test "parse docs examples 2, 3, 4" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const docs_json = try std.Io.Dir.cwd().readFileAlloc(
-        std.testing.io,
+    const docs_json = try Io.Dir.cwd().readFileAlloc(
+        testing.io,
         "corpus/mermaid-12.1.0/docs/packet-docs.json",
         arena,
         .limited(1 << 20),
@@ -701,38 +711,38 @@ test "parse docs examples 2, 3, 4" {
     const items = parsed.array.items;
 
     const udp = try parse(arena, stripFrontmatter(items[1].string));
-    try std.testing.expectEqualStrings("UDP Packet", udp.title.?);
-    try std.testing.expectEqual(@as(usize, 5), udp.fields.len);
-    try std.testing.expectEqual(@as(u32, 0), udp.fields[0].start);
-    try std.testing.expectEqual(@as(u32, 15), udp.fields[0].end);
-    try std.testing.expectEqualStrings("Source Port", udp.fields[0].label);
-    try std.testing.expectEqual(@as(u32, 16), udp.fields[1].start);
-    try std.testing.expectEqual(@as(u32, 31), udp.fields[1].end);
-    try std.testing.expectEqualStrings("Destination Port", udp.fields[1].label);
-    try std.testing.expectEqual(@as(u32, 95), udp.fields[4].end);
+    try testing.expectEqualStrings("UDP Packet", udp.title.?);
+    try testing.expectEqual(@as(usize, 5), udp.fields.len);
+    try testing.expectEqual(@as(u32, 0), udp.fields[0].start);
+    try testing.expectEqual(@as(u32, 15), udp.fields[0].end);
+    try testing.expectEqualStrings("Source Port", udp.fields[0].label);
+    try testing.expectEqual(@as(u32, 16), udp.fields[1].start);
+    try testing.expectEqual(@as(u32, 31), udp.fields[1].end);
+    try testing.expectEqualStrings("Destination Port", udp.fields[1].label);
+    try testing.expectEqual(@as(u32, 95), udp.fields[4].end);
 
     const config_bits = try parse(arena, stripFrontmatter(items[2].string));
-    try std.testing.expectEqual(@as(usize, 4), config_bits.fields.len);
-    try std.testing.expectEqualStrings("DATA", config_bits.fields[0].label);
-    try std.testing.expectEqual(@as(u32, 12), config_bits.fields[2].start);
-    try std.testing.expectEqual(@as(u32, 12), config_bits.fields[2].end);
-    try std.testing.expectEqualStrings("EN", config_bits.fields[2].label);
+    try testing.expectEqual(@as(usize, 4), config_bits.fields.len);
+    try testing.expectEqualStrings("DATA", config_bits.fields[0].label);
+    try testing.expectEqual(@as(u32, 12), config_bits.fields[2].start);
+    try testing.expectEqual(@as(u32, 12), config_bits.fields[2].end);
+    try testing.expectEqualStrings("EN", config_bits.fields[2].label);
 
     const config_theme = try parse(arena, stripFrontmatter(items[3].string));
-    try std.testing.expectEqual(@as(usize, 3), config_theme.fields.len);
-    try std.testing.expectEqual(@as(u32, 32), config_theme.fields[2].start);
-    try std.testing.expectEqual(@as(u32, 63), config_theme.fields[2].end);
+    try testing.expectEqual(@as(usize, 3), config_theme.fields.len);
+    try testing.expectEqual(@as(u32, 32), config_theme.fields[2].start);
+    try testing.expectEqual(@as(u32, 63), config_theme.fields[2].end);
 }
 
 test "parse spec cases: relative, single bits, splitting, errors" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
     const empty = try parse(arena, "packet-beta\n");
-    try std.testing.expectEqual(@as(usize, 0), empty.fields.len);
+    try testing.expectEqual(@as(usize, 0), empty.fields.len);
     const empty2 = try parse(arena, "packet\n");
-    try std.testing.expectEqual(@as(usize, 0), empty2.fields.len);
+    try testing.expectEqual(@as(usize, 0), empty2.fields.len);
 
     const access = try parse(
         arena,
@@ -742,62 +752,62 @@ test "parse spec cases: relative, single bits, splitting, errors" {
             "    accDescr: Packet accDescription\n" ++
             "    0-10: \"test\"\n",
     );
-    try std.testing.expectEqualStrings("Packet diagram", access.title.?);
-    try std.testing.expectEqualStrings("Packet accTitle", access.acc_title.?);
-    try std.testing.expectEqualStrings("Packet accDescription", access.acc_descr.?);
-    try std.testing.expectEqual(@as(u32, 11), access.fields[0].end - access.fields[0].start + 1);
+    try testing.expectEqualStrings("Packet diagram", access.title.?);
+    try testing.expectEqualStrings("Packet accTitle", access.acc_title.?);
+    try testing.expectEqualStrings("Packet accDescription", access.acc_descr.?);
+    try testing.expectEqual(@as(u32, 11), access.fields[0].end - access.fields[0].start + 1);
 
     const single = try parse(arena, "packet\n0-10: \"test\"\n11: \"single\"\n");
-    try std.testing.expectEqual(@as(u32, 11), single.fields[1].start);
-    try std.testing.expectEqual(@as(u32, 11), single.fields[1].end);
+    try testing.expectEqual(@as(u32, 11), single.fields[1].start);
+    try testing.expectEqual(@as(u32, 11), single.fields[1].end);
 
     const relative = try parse(arena, "packet\n+8: \"byte\"\n+16: \"word\"\n");
-    try std.testing.expectEqual(@as(u32, 0), relative.fields[0].start);
-    try std.testing.expectEqual(@as(u32, 7), relative.fields[0].end);
-    try std.testing.expectEqual(@as(u32, 8), relative.fields[1].start);
-    try std.testing.expectEqual(@as(u32, 23), relative.fields[1].end);
+    try testing.expectEqual(@as(u32, 0), relative.fields[0].start);
+    try testing.expectEqual(@as(u32, 7), relative.fields[0].end);
+    try testing.expectEqual(@as(u32, 8), relative.fields[1].start);
+    try testing.expectEqual(@as(u32, 23), relative.fields[1].end);
 
-    try std.testing.expectError(
+    try testing.expectError(
         error.NotContiguous,
         parse(arena, "packet\n0-16: \"test\"\n18-20: \"error\"\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.NotContiguous,
         parse(arena, "packet\n+16: \"test\"\n18-20: \"error\"\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.NotContiguous,
         parse(arena, "packet\n0-16: \"test\"\n18: \"error\"\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.NotContiguous,
         parse(arena, "packet\n+16: \"test\"\n18: \"error\"\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.NotContiguous,
         parse(arena, "packet\n0-16: \"test\"\n17: \"good\"\n19: \"error\"\n"),
     );
-    try std.testing.expectError(
+    try testing.expectError(
         error.InvalidRange,
         parse(arena, "packet\n0-16: \"test\"\n25-20: \"error\"\n"),
     );
-    try std.testing.expectError(error.ZeroBitField, parse(arena, "packet\n+0: \"test\"\n"));
-    try std.testing.expectError(error.TooManyBits, parse(arena, "packet\n0-5000: \"big\"\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, ""));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "flowchart LR\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "packet\n0-7: unquoted\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "packet\n0-7 \"test\"\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "packet\n0-7: \"test\" extra\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "packet\n0-7: \"open\n"));
-    try std.testing.expectError(error.InvalidSyntax, parse(arena, "packet\n-3: \"x\"\n"));
+    try testing.expectError(error.ZeroBitField, parse(arena, "packet\n+0: \"test\"\n"));
+    try testing.expectError(error.TooManyBits, parse(arena, "packet\n0-5000: \"big\"\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, ""));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "flowchart LR\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "packet\n0-7: unquoted\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "packet\n0-7 \"test\"\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "packet\n0-7: \"test\" extra\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "packet\n0-7: \"open\n"));
+    try testing.expectError(error.InvalidSyntax, parse(arena, "packet\n-3: \"x\"\n"));
 }
 
 test "render all four docs examples" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const docs_json = try std.Io.Dir.cwd().readFileAlloc(
-        std.testing.io,
+    const docs_json = try Io.Dir.cwd().readFileAlloc(
+        testing.io,
         "corpus/mermaid-12.1.0/docs/packet-docs.json",
         arena,
         .limited(1 << 20),
@@ -809,47 +819,47 @@ test "render all four docs examples" {
         const source = stripFrontmatter(item.string);
         const rendered = try renderSvg(arena, source, .{}, &buffer);
         const again = try renderSvg(arena, source, .{}, &again_buffer);
-        try std.testing.expectEqualStrings(rendered, again);
+        try testing.expectEqualStrings(rendered, again);
         const sc = try renderScene(arena, source, .{});
-        try std.testing.expect(sc.view_box.isFinite());
-        try std.testing.expect(sc.view_box.w > 0);
-        try std.testing.expect(sc.view_box.h > 0);
-        try std.testing.expectStringStartsWith(rendered, "<svg ");
-        try std.testing.expect(mem.find(u8, rendered, "NaN") == null);
-        try std.testing.expect(mem.find(u8, rendered, "-0\"") == null);
+        try testing.expect(sc.view_box.isFinite());
+        try testing.expect(sc.view_box.w > 0);
+        try testing.expect(sc.view_box.h > 0);
+        try testing.expectStringStartsWith(rendered, "<svg ");
+        try testing.expect(mem.find(u8, rendered, "NaN") == null);
+        try testing.expect(mem.find(u8, rendered, "-0\"") == null);
         switch (index) {
             0 => {
-                try std.testing.expect(mem.find(u8, rendered, ">Source Port</text>") != null);
-                try std.testing.expect(mem.find(u8, rendered, ">URG</text>") != null);
-                try std.testing.expect(mem.find(u8, rendered, ">FIN</text>") != null);
-                try std.testing.expect(
+                try testing.expect(mem.find(u8, rendered, ">Source Port</text>") != null);
+                try testing.expect(mem.find(u8, rendered, ">URG</text>") != null);
+                try testing.expect(mem.find(u8, rendered, ">FIN</text>") != null);
+                try testing.expect(
                     mem.find(u8, rendered, ">Data (variable length)</text>") != null,
                 );
-                try std.testing.expect(mem.find(u8, rendered, ">255</text>") != null);
+                try testing.expect(mem.find(u8, rendered, ">255</text>") != null);
             },
             1 => {
-                try std.testing.expect(mem.find(u8, rendered, "<title>UDP Packet</title>") != null);
-                try std.testing.expect(mem.find(u8, rendered, ">UDP Packet</text>") != null);
-                try std.testing.expect(mem.find(u8, rendered, ">Destination Port</text>") != null);
-                try std.testing.expect(mem.find(u8, rendered, ">Checksum</text>") != null);
-                try std.testing.expect(mem.find(u8, rendered, ">95</text>") != null);
+                try testing.expect(mem.find(u8, rendered, "<title>UDP Packet</title>") != null);
+                try testing.expect(mem.find(u8, rendered, ">UDP Packet</text>") != null);
+                try testing.expect(mem.find(u8, rendered, ">Destination Port</text>") != null);
+                try testing.expect(mem.find(u8, rendered, ">Checksum</text>") != null);
+                try testing.expect(mem.find(u8, rendered, ">95</text>") != null);
             },
             2 => {
-                try std.testing.expect(mem.find(u8, rendered, ">DATA</text>") != null);
-                try std.testing.expect(mem.find(u8, rendered, ">TYPE</text>") != null);
-                try std.testing.expect(mem.find(u8, rendered, ">EN</text>") != null);
-                try std.testing.expect(mem.find(u8, rendered, ">RESERVED</text>") != null);
+                try testing.expect(mem.find(u8, rendered, ">DATA</text>") != null);
+                try testing.expect(mem.find(u8, rendered, ">TYPE</text>") != null);
+                try testing.expect(mem.find(u8, rendered, ">EN</text>") != null);
+                try testing.expect(mem.find(u8, rendered, ">RESERVED</text>") != null);
             },
             else => {
-                try std.testing.expect(mem.find(u8, rendered, ">Source Port</text>") != null);
-                try std.testing.expect(mem.find(u8, rendered, ">Sequence Number</text>") != null);
+                try testing.expect(mem.find(u8, rendered, ">Source Port</text>") != null);
+                try testing.expect(mem.find(u8, rendered, ">Sequence Number</text>") != null);
             },
         }
     }
 }
 
 test "generated 512-bit packet renders deterministically" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     var source: std.ArrayList(u8) = .empty;
@@ -861,16 +871,16 @@ test "generated 512-bit packet renders deterministically" {
     var second: [131072]u8 = undefined;
     const a = try renderSvg(arena, source.items, .{}, &first);
     const b = try renderSvg(arena, source.items, .{}, &second);
-    try std.testing.expectEqualStrings(a, b);
-    try std.testing.expect(mem.find(u8, a, ">Field 63</text>") != null);
-    try std.testing.expect(mem.find(u8, a, ">511</text>") != null);
+    try testing.expectEqualStrings(a, b);
+    try testing.expect(mem.find(u8, a, ">Field 63</text>") != null);
+    try testing.expect(mem.find(u8, a, ">511</text>") != null);
     const sc = try renderScene(arena, source.items, .{});
-    try std.testing.expect(sc.view_box.isFinite());
-    try std.testing.expect(sc.view_box.h > 400);
+    try testing.expect(sc.view_box.isFinite());
+    try testing.expect(sc.view_box.h > 400);
 }
 
 test "render is deterministic, finite and inside the view box" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const source =
@@ -880,54 +890,54 @@ test "render is deterministic, finite and inside the view box" {
     var second: [65536]u8 = undefined;
     const a = try renderSvg(arena, source, .{}, &first);
     const b = try renderSvg(arena, source, .{}, &second);
-    try std.testing.expectEqualStrings(a, b);
-    try std.testing.expect(mem.find(u8, a, ">multiple</text>") != null);
-    try std.testing.expect(mem.find(u8, a, ">63</text>") != null);
-    try std.testing.expect(mem.find(u8, a, ">90</text>") != null);
+    try testing.expectEqualStrings(a, b);
+    try testing.expect(mem.find(u8, a, ">multiple</text>") != null);
+    try testing.expect(mem.find(u8, a, ">63</text>") != null);
+    try testing.expect(mem.find(u8, a, ">90</text>") != null);
 
     const sc = try renderScene(arena, source, .{});
     const box = sc.view_box;
-    try std.testing.expect(box.isFinite());
-    try std.testing.expect(box.w > 0);
-    try std.testing.expect(box.h > 0);
+    try testing.expect(box.isFinite());
+    try testing.expect(box.w > 0);
+    try testing.expect(box.h > 0);
     for (sc.items) |item| {
         switch (item) {
             .rect => |rect| {
-                try std.testing.expect(rect.rect.isFinite());
-                try std.testing.expect(rect.rect.x >= box.x);
-                try std.testing.expect(rect.rect.y >= box.y);
-                try std.testing.expect(rect.rect.x + rect.rect.w <= box.x + box.w);
-                try std.testing.expect(rect.rect.y + rect.rect.h <= box.y + box.h);
+                try testing.expect(rect.rect.isFinite());
+                try testing.expect(rect.rect.x >= box.x);
+                try testing.expect(rect.rect.y >= box.y);
+                try testing.expect(rect.rect.x + rect.rect.w <= box.x + box.w);
+                try testing.expect(rect.rect.y + rect.rect.h <= box.y + box.h);
             },
             .text => |t| {
-                try std.testing.expect(t.pos.isFinite());
-                try std.testing.expect(t.pos.x >= box.x);
-                try std.testing.expect(t.pos.x <= box.x + box.w);
-                try std.testing.expect(t.pos.y >= box.y);
-                try std.testing.expect(t.pos.y <= box.y + box.h);
+                try testing.expect(t.pos.isFinite());
+                try testing.expect(t.pos.x >= box.x);
+                try testing.expect(t.pos.x <= box.x + box.w);
+                try testing.expect(t.pos.y >= box.y);
+                try testing.expect(t.pos.y <= box.y + box.h);
             },
             .path => |path| {
                 for (path.ops) |op| {
                     switch (op) {
-                        .move_to => |p| try std.testing.expect(p.isFinite()),
-                        .line_to => |p| try std.testing.expect(p.isFinite()),
+                        .move_to => |p| try testing.expect(p.isFinite()),
+                        .line_to => |p| try testing.expect(p.isFinite()),
                         else => {},
                     }
                 }
             },
-            .ellipse => |ellipse| try std.testing.expect(ellipse.rect.isFinite()),
+            .ellipse => |ellipse| try testing.expect(ellipse.rect.isFinite()),
         }
     }
 }
 
 test "empty packet renders a valid scene and title" {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     var buffer: [2048]u8 = undefined;
     const bare = try renderSvg(arena, "packet\n", .{}, &buffer);
-    try std.testing.expectStringStartsWith(bare, "<svg ");
+    try testing.expectStringStartsWith(bare, "<svg ");
     var buffer2: [2048]u8 = undefined;
     const titled = try renderSvg(arena, "packet\ntitle Empty\n", .{}, &buffer2);
-    try std.testing.expect(mem.find(u8, titled, ">Empty</text>") != null);
+    try testing.expect(mem.find(u8, titled, ">Empty</text>") != null);
 }

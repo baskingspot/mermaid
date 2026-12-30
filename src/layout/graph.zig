@@ -31,6 +31,7 @@
 //! (the sum of edge rank spans minus one).
 
 const std = @import("std");
+const assert = std.debug.assert;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
@@ -49,11 +50,12 @@ pub const EdgeInput = struct {
     from: u32,
     to: u32,
     /// Minimum rank span. Zero is clamped to one.
-    min_len: u8 = 1,
+    min_len: u8,
 };
 
 pub const Direction = enum { TB, BT, LR, RL };
 
+// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob
 pub const Options = struct {
     direction: Direction = .TB,
     node_spacing: f32 = 50,
@@ -388,7 +390,7 @@ fn longestPath(
             cur = next[edge_index];
         }
     }
-    std.debug.assert(q_tail == n);
+    assert(q_tail == n);
     return ranks;
 }
 
@@ -869,7 +871,7 @@ fn fillLong(
     bounds: *Bounds,
 ) usize {
     const dcount = span - 1;
-    std.debug.assert(self.dummy_count[edge_index] == dcount);
+    assert(self.dummy_count[edge_index] == dcount);
     const base = self.dummy_start[edge_index];
     const forward = self.rank[edge.to] > self.rank[edge.from];
     const delta = parallelDelta(self.dup_index[edge_index]);
@@ -1053,9 +1055,9 @@ fn fillDummyItems(self: *Engine) void {
             self.rank_size[next_id] = 0.0;
             next_id += 1;
         }
-        std.debug.assert(next_id == self.dummy_start[i] + self.dummy_count[i]);
+        assert(next_id == self.dummy_start[i] + self.dummy_count[i]);
     }
-    std.debug.assert(next_id == self.total_items);
+    assert(next_id == self.total_items);
 }
 
 fn buildItems(self: *Engine) Error!void {
@@ -1199,7 +1201,7 @@ test "single node and invalid inputs" {
     try testing.expectEqual(@as(f32, 0), result.nodes[0].x);
     try testing.expectEqual(@as(f32, 0), result.nodes[0].y);
     try testing.expectError(error.InvalidEdgeIndex, layout(arena.allocator(), &nodes, &.{
-        .{ .from = 0, .to = 1 },
+        .{ .from = 0, .to = 1, .min_len = 1 },
     }, .{}));
     const bad_nodes = [_]NodeInput{.{ .size = .{ .w = -1, .h = 10 } }};
     try testing.expectError(
@@ -1246,8 +1248,8 @@ test "chain routes clip at node boundaries" {
         .{ .size = .{ .w = 80, .h = 20 } },
     };
     const edges = [_]EdgeInput{
-        .{ .from = 0, .to = 1 },
-        .{ .from = 1, .to = 2 },
+        .{ .from = 0, .to = 1, .min_len = 1 },
+        .{ .from = 1, .to = 2, .min_len = 1 },
     };
     const result: Result = try layout(arena.allocator(), &nodes, &edges, .{});
     try expectValid(result, 3, 2);
@@ -1275,8 +1277,8 @@ test "branch keeps sibling order and spacing" {
         .{ .size = .{ .w = 80, .h = 40 } },
     };
     const edges = [_]EdgeInput{
-        .{ .from = 0, .to = 1 },
-        .{ .from = 0, .to = 2 },
+        .{ .from = 0, .to = 1, .min_len = 1 },
+        .{ .from = 0, .to = 2, .min_len = 1 },
     };
     const result: Result = try layout(arena.allocator(), &nodes, &edges, .{});
     try expectValid(result, 3, 2);
@@ -1298,9 +1300,9 @@ test "cycle reverses a back edge for ranking but routes original direction" {
         .{ .size = .{ .w = 60, .h = 30 } },
     };
     const edges = [_]EdgeInput{
-        .{ .from = 0, .to = 1 },
-        .{ .from = 1, .to = 2 },
-        .{ .from = 2, .to = 0 },
+        .{ .from = 0, .to = 1, .min_len = 1 },
+        .{ .from = 1, .to = 2, .min_len = 1 },
+        .{ .from = 2, .to = 0, .min_len = 1 },
     };
     const result: Result = try layout(arena.allocator(), &nodes, &edges, .{});
     try expectValid(result, 3, 3);
@@ -1320,7 +1322,7 @@ test "self loop is one center point" {
     var arena: TestArena = .init();
     defer arena.deinit();
     const nodes = [_]NodeInput{.{ .size = .{ .w = 80, .h = 40 } }};
-    const edges = [_]EdgeInput{.{ .from = 0, .to = 0 }};
+    const edges = [_]EdgeInput{.{ .from = 0, .to = 0, .min_len = 1 }};
     const result: Result = try layout(arena.allocator(), &nodes, &edges, .{});
     try expectValid(result, 1, 1);
     try testing.expectEqual(@as(usize, 1), result.routes[0].points.len);
@@ -1338,9 +1340,9 @@ test "parallel edges are offset deterministically" {
         .{ .size = .{ .w = 80, .h = 40 } },
     };
     const edges = [_]EdgeInput{
-        .{ .from = 0, .to = 1 },
-        .{ .from = 0, .to = 1 },
-        .{ .from = 1, .to = 0 },
+        .{ .from = 0, .to = 1, .min_len = 1 },
+        .{ .from = 0, .to = 1, .min_len = 1 },
+        .{ .from = 1, .to = 0, .min_len = 1 },
     };
     const result: Result = try layout(arena.allocator(), &nodes, &edges, .{});
     try expectValid(result, 2, 3);
@@ -1403,7 +1405,7 @@ test "rank_group shares a rank and keeps members adjacent" {
         .{ .size = .{ .w = 60, .h = 30 } },
         .{ .size = .{ .w = 60, .h = 30 }, .rank_group = 7 },
     };
-    const edges = [_]EdgeInput{.{ .from = 0, .to = 1 }};
+    const edges = [_]EdgeInput{.{ .from = 0, .to = 1, .min_len = 1 }};
     const result: Result = try layout(arena.allocator(), &nodes, &edges, .{});
     try expectValid(result, 3, 1);
     try expectConnects(result, &edges, 1e-3);
@@ -1421,7 +1423,7 @@ test "rank_group raises members to the group longest path rank" {
         .{ .size = .{ .w = 60, .h = 30 } },
         .{ .size = .{ .w = 60, .h = 30 }, .rank_group = 1 },
     };
-    const edges = [_]EdgeInput{.{ .from = 1, .to = 2 }};
+    const edges = [_]EdgeInput{.{ .from = 1, .to = 2, .min_len = 1 }};
     const result: Result = try layout(arena.allocator(), &nodes, &edges, .{});
     try expectValid(result, 3, 1);
     try expectConnects(result, &edges, 1e-3);
@@ -1439,8 +1441,8 @@ test "rank_group conflict keeps equality and routes edge backward" {
         .{ .size = .{ .w = 60, .h = 30 }, .rank_group = 3 },
     };
     const edges = [_]EdgeInput{
-        .{ .from = 0, .to = 1 },
-        .{ .from = 1, .to = 2 },
+        .{ .from = 0, .to = 1, .min_len = 1 },
+        .{ .from = 1, .to = 2, .min_len = 1 },
     };
     const result: Result = try layout(arena.allocator(), &nodes, &edges, .{});
     try expectValid(result, 3, 2);
@@ -1461,8 +1463,8 @@ test "rank_group same-rank and intra-group edges detour below the row" {
         .{ .size = .{ .w = 80, .h = 40 }, .rank_group = 9 },
     };
     const edges = [_]EdgeInput{
-        .{ .from = 0, .to = 1 },
-        .{ .from = 0, .to = 1 },
+        .{ .from = 0, .to = 1, .min_len = 1 },
+        .{ .from = 0, .to = 1, .min_len = 1 },
     };
     const result: Result = try layout(arena.allocator(), &nodes, &edges, .{});
     try expectValid(result, 2, 2);
@@ -1482,7 +1484,7 @@ test "all four directions map axes and sizes consistently" {
         .{ .size = .{ .w = 100, .h = 40 } },
         .{ .size = .{ .w = 60, .h = 30 } },
     };
-    const edges = [_]EdgeInput{.{ .from = 0, .to = 1 }};
+    const edges = [_]EdgeInput{.{ .from = 0, .to = 1, .min_len = 1 }};
     const expected = [_]Direction{ .TB, .BT, .LR, .RL };
     for (expected) |dir| {
         const result: Result = try layout(arena.allocator(), &nodes, &edges, .{ .direction = dir });
@@ -1556,15 +1558,15 @@ test "determinism across repeated runs" {
         .{ .size = .{ .w = 65, .h = 45 } },
     };
     const edges = [_]EdgeInput{
-        .{ .from = 0, .to = 1 },
-        .{ .from = 1, .to = 2 },
+        .{ .from = 0, .to = 1, .min_len = 1 },
+        .{ .from = 1, .to = 2, .min_len = 1 },
         .{ .from = 2, .to = 3, .min_len = 2 },
-        .{ .from = 3, .to = 4 },
-        .{ .from = 4, .to = 1 },
-        .{ .from = 5, .to = 3 },
-        .{ .from = 0, .to = 5 },
-        .{ .from = 5, .to = 5 },
-        .{ .from = 1, .to = 1 },
+        .{ .from = 3, .to = 4, .min_len = 1 },
+        .{ .from = 4, .to = 1, .min_len = 1 },
+        .{ .from = 5, .to = 3, .min_len = 1 },
+        .{ .from = 0, .to = 5, .min_len = 1 },
+        .{ .from = 5, .to = 5, .min_len = 1 },
+        .{ .from = 1, .to = 1, .min_len = 1 },
         .{ .from = 2, .to = 4, .min_len = 3 },
     };
     const opts: Options = .{
@@ -1590,8 +1592,8 @@ test "barycenter sweeps remove adjacent rank crossings" {
         .{ .size = .{ .w = 40, .h = 20 } },
     };
     const edges = [_]EdgeInput{
-        .{ .from = 0, .to = 3 },
-        .{ .from = 1, .to = 2 },
+        .{ .from = 0, .to = 3, .min_len = 1 },
+        .{ .from = 1, .to = 2, .min_len = 1 },
     };
     const result: Result = try layout(arena.allocator(), &nodes, &edges, .{});
     try expectValid(result, 4, 2);
@@ -1653,7 +1655,7 @@ test "empty graph rejects edges" {
     var arena: TestArena = .init();
     defer arena.deinit();
     try testing.expectError(error.InvalidEdgeIndex, layout(arena.allocator(), &.{}, &.{
-        .{ .from = 0, .to = 0 },
+        .{ .from = 0, .to = 0, .min_len = 1 },
     }, .{}));
 }
 
