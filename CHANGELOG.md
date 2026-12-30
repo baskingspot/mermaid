@@ -24,3 +24,4 @@ All notable changes to mermaid are recorded here. The format follows
 ### Fixed
 
 - Frontmatter `title:` values render as a title above the diagram and set the SVG `<title>` when no accessibility title is present, instead of being dropped during preprocessing.
+- Pie percentage labels choose ink against the slice fill, and Gantt section bands follow the theme background and text, so both stay readable with a dark `Options.theme`.

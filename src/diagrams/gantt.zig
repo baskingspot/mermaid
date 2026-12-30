@@ -74,8 +74,6 @@ const vert_lane_gap: f32 = 8;
 const max_ticks: usize = 30;
 const auto_tick_count: f64 = 10.0;
 
-const section_background = hex(0xEAEAEA);
-const excluded_background = hex(0xEEEEEE);
 const grid_color = hex(0xD3D3D3);
 const axis_color = hex(0xB0B0B0);
 const done_fill = hex(0xD3D3D3);
@@ -2200,6 +2198,31 @@ fn layoutEmpty(arena: Allocator, model: Model, opts: Options) !scene.Scene {
     };
 }
 
+fn mixChannel(a: u8, b: u8, amount: f32) u8 {
+    const base: f32 = @floatFromInt(a);
+    const tint: f32 = @floatFromInt(b);
+    return @intFromFloat(@round(base + (tint - base) * amount));
+}
+
+fn mixColor(base: scene.Color, tint: scene.Color, amount: f32) scene.Color {
+    return .{
+        .r = mixChannel(base.r, tint.r, amount),
+        .g = mixChannel(base.g, tint.g, amount),
+        .b = mixChannel(base.b, tint.b, amount),
+        .a = 1.0,
+    };
+}
+
+/// Section and excluded bands are a slight tint of the theme background toward
+/// its text color; the default theme gives Mermaid's #EAEAEA and #EEEEEE.
+fn sectionBackground(th: theme.Theme) scene.Color {
+    return mixColor(th.background, th.text_color, 0.103);
+}
+
+fn excludedBackground(th: theme.Theme) scene.Color {
+    return mixColor(th.background, th.text_color, 0.083);
+}
+
 fn barPaint(task: Task, th: theme.Theme) scene.Paint {
     var fill = th.primary_color;
     var stroke = th.primary_border;
@@ -2235,6 +2258,8 @@ fn emit(arena: Allocator, model: Model, opts: Options, plan_data: Plan) !scene.S
     const width = plan_data.width;
     const height = plan_data.height;
     const title_size = th.font_size + title_size_delta;
+    const section_fill = sectionBackground(th);
+    const excluded_fill = excludedBackground(th);
 
     var section_label_count: usize = 0;
     for (plan_data.run_labels) |label| {
@@ -2278,7 +2303,7 @@ fn emit(arena: Allocator, model: Model, opts: Options, plan_data: Plan) !scene.S
             const h = @as(f32, @floatFromInt(run.row_count)) * row_height;
             items[item_index] = .{ .rect = .{
                 .rect = .{ .x = 0, .y = y, .w = width, .h = h },
-                .paint = .{ .fill = section_background },
+                .paint = .{ .fill = section_fill },
             } };
             item_index += 1;
         }
@@ -2289,7 +2314,7 @@ fn emit(arena: Allocator, model: Model, opts: Options, plan_data: Plan) !scene.S
         fillExcludedOps(ops, plan_data.excluded, frame.plot_top, frame.plot_bottom);
         items[item_index] = .{ .path = .{
             .ops = ops,
-            .paint = .{ .fill = excluded_background },
+            .paint = .{ .fill = excluded_fill },
         } };
         item_index += 1;
     }
@@ -3208,4 +3233,21 @@ test "vert-only chart and title-only empty chart render" {
         try testing.expect(mem.find(u8, rendered, ">Only Title</text>") != null);
         try testing.expect(mem.find(u8, rendered, "<title>Only Title</title>") != null);
     }
+}
+
+test "section bands follow the theme background and text" {
+    const light = theme.default;
+    const light_section = sectionBackground(light);
+    try testing.expectEqual(@as(u8, 0xEA), light_section.r);
+    try testing.expectEqual(@as(u8, 0xEA), light_section.g);
+    try testing.expectEqual(@as(u8, 0xEA), light_section.b);
+    try testing.expectEqual(@as(u8, 0xEE), excludedBackground(light).r);
+
+    var dark = light;
+    dark.background = .{ .r = 0x1D, .g = 0x1F, .b = 0x21, .a = 1.0 };
+    dark.text_color = .{ .r = 0xE6, .g = 0xED, .b = 0xF3, .a = 1.0 };
+    const dark_section = sectionBackground(dark);
+    try testing.expect(dark_section.r < 0x60);
+    try testing.expect(dark_section.g < 0x60);
+    try testing.expect(dark_section.b < 0x60);
 }

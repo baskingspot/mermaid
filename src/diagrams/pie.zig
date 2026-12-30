@@ -53,6 +53,7 @@ const label_size: f32 = 14;
 const title_size_delta: f32 = 2;
 const inside_label_radius: f32 = 0.62;
 const full_circle_epsilon: f64 = 1e-9;
+const dark_ink: scene.Color = .{ .r = 0x33, .g = 0x33, .b = 0x33, .a = 1.0 };
 /// Arial tables under-measure the wider fallback fonts viewers pick for the
 /// theme font stack; DejaVu Sans runs up to 16% wider. Scale measured widths
 /// when sizing the canvas so rendered labels keep their padding instead of
@@ -355,6 +356,16 @@ fn stripComment(line: []const u8) []const u8 {
     return line;
 }
 
+/// Picks dark or light ink for text drawn on a slice fill, independent of the
+/// page text color, so labels stay readable with a dark Options.theme.
+fn inkOn(fill: scene.Color) scene.Color {
+    const brightness = 0.299 * @as(f32, @floatFromInt(fill.r)) +
+        0.587 * @as(f32, @floatFromInt(fill.g)) +
+        0.114 * @as(f32, @floatFromInt(fill.b));
+    if (brightness < 140.0) return .{ .r = 0xFF, .g = 0xFF, .b = 0xFF, .a = 1.0 };
+    return dark_ink;
+}
+
 fn layoutWidth(opts: Options, label: []const u8, size: f32, style: TextStyle) f32 {
     return opts.measurer.width(label, size, style) * fallback_width_scale;
 }
@@ -464,7 +475,7 @@ pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
             .size = label_size,
             .anchor = .middle,
             .baseline = .middle,
-            .color = th.text_color,
+            .color = inkOn(color),
         } };
         item_index += 1;
         angle = end;
@@ -920,4 +931,10 @@ fn checkInside(point: scene.Point, box: scene.Rect) !void {
     try testing.expect(point.x <= box.x + box.w);
     try testing.expect(point.y >= box.y);
     try testing.expect(point.y <= box.y + box.h);
+}
+
+test "inside slice labels contrast with the slice fill" {
+    try testing.expectEqual(dark_ink, inkOn(palette[0]));
+    try testing.expectEqual(dark_ink, inkOn(palette[1]));
+    try testing.expectEqual(@as(u8, 0xFF), inkOn(palette[8]).r);
 }
