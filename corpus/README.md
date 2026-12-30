@@ -21,7 +21,9 @@ under the MIT license.
   upstream files it ports, its import rewrites, and its skips.
 - `official/*.mmd` and `official/*_official.svg`: 78 diagram sources and SVG
   output rendered by mermaid.js, as published in mermaid-rs-renderer's
-  comparison set. These are visual references, not byte-for-byte targets.
+  comparison set. Three captures are Mermaid error pages; the visual suite
+  skips them and compares the other 75. These are visual references, not
+  byte-for-byte targets.
 
 ## Rules
 

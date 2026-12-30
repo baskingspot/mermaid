@@ -63,7 +63,7 @@ const max_excluded_scan_days: i64 = 2000;
 const title_size_delta: f32 = 2;
 const task_font_size: f32 = 13;
 const section_font_size: f32 = 13;
-const tick_font_size: f32 = 12;
+const tick_font_size: f32 = 10;
 const bar_height: f32 = 20;
 const bar_gap: f32 = 8;
 const row_height: f32 = bar_height + bar_gap;
@@ -72,7 +72,7 @@ const label_gap: f32 = 8;
 const vert_line_height: f32 = 20;
 const vert_lane_gap: f32 = 8;
 const max_ticks: usize = 30;
-const target_ticks_i64: i64 = 9;
+const auto_tick_count: f64 = 10.0;
 
 const section_background = hex(0xEAEAEA);
 const excluded_background = hex(0xEEEEEE);
@@ -1389,14 +1389,23 @@ fn parseTickInterval(raw: []const u8) ?TickSpec {
 
 fn autoTickSpec(span_ms: i64) TickSpec {
     const span_f: f64 = @floatFromInt(span_ms);
-    const target: f64 = @floatFromInt(target_ticks_i64);
-    for (tick_ladder) |entry| {
-        const approx: f64 = @floatFromInt(entry.approx_ms);
-        if (span_f / approx <= target) return entry.spec;
+    const target = span_f / auto_tick_count;
+    var index: usize = 0;
+    while (index < tick_ladder.len) : (index += 1) {
+        const approx: f64 = @floatFromInt(tick_ladder[index].approx_ms);
+        if (approx > target) break;
     }
-    const year_ms: f64 = @floatFromInt(365 * ms_per_day);
-    const raw = span_f / year_ms / target;
-    return .{ .unit = .year, .step = niceStep(raw) };
+    if (index == tick_ladder.len) {
+        const year_ms: f64 = @floatFromInt(365 * ms_per_day);
+        return .{ .unit = .year, .step = niceStep(span_f / year_ms / auto_tick_count) };
+    }
+    if (index == 0) {
+        return .{ .unit = .millisecond, .step = niceStep(target) };
+    }
+    const prev: f64 = @floatFromInt(tick_ladder[index - 1].approx_ms);
+    const next: f64 = @floatFromInt(tick_ladder[index].approx_ms);
+    if (target / prev < next / target) return tick_ladder[index - 1].spec;
+    return tick_ladder[index].spec;
 }
 
 fn niceStep(raw: f64) i64 {
@@ -1791,7 +1800,6 @@ const Plan = struct {
     run_labels: []const TextLabel,
     ticks: []const i64,
     tick_labels: []const TextLabel,
-    tick_visible: []const bool,
     bars: []const BarPlan,
     verts: []const VertPlan,
     excluded: []const ExcludeRun,
@@ -2131,24 +2139,6 @@ fn plan(arena: Allocator, model: Model, opts: Options) !Plan {
         0;
     const height = plot_bottom + verts_extra + pad;
 
-    const tick_visible = try arena.alloc(bool, ticks.len);
-    var last_right: f32 = -1.0e30;
-    var last_label: ?[]const u8 = null;
-    for (ticks, 0..) |tick, index| {
-        const tx = frame.x(tick);
-        const label = tick_labels[index];
-        var show = true;
-        if (tx - label.width / 2.0 < last_right + 6.0) show = false;
-        if (last_label) |previous| {
-            if (mem.eql(u8, previous, label.text)) show = false;
-        }
-        tick_visible[index] = show;
-        if (show) {
-            last_right = tx + label.width / 2.0;
-            last_label = label.text;
-        }
-    }
-
     return .{
         .frame = frame,
         .width = width,
@@ -2160,7 +2150,6 @@ fn plan(arena: Allocator, model: Model, opts: Options) !Plan {
         .run_labels = run_labels,
         .ticks = ticks,
         .tick_labels = tick_labels,
-        .tick_visible = tick_visible,
         .bars = bar_result.bars,
         .verts = vert_result.verts,
         .excluded = excluded,
@@ -2255,10 +2244,7 @@ fn emit(arena: Allocator, model: Model, opts: Options, plan_data: Plan) !scene.S
     for (plan_data.rows.row_tasks) |task_index| {
         if (model.tasks[task_index].milestone) milestone_count += 1;
     }
-    var visible_ticks: usize = 0;
-    for (plan_data.tick_visible) |visible| {
-        if (visible) visible_ticks += 1;
-    }
+    const visible_ticks: usize = plan_data.ticks.len;
     const band_count: usize = if (plan_data.rows.has_named)
         (plan_data.rows.runs.len + 1) / 2
     else
@@ -2328,7 +2314,6 @@ fn emit(arena: Allocator, model: Model, opts: Options, plan_data: Plan) !scene.S
     item_index += 1;
 
     for (plan_data.ticks, 0..) |tick, index| {
-        if (!plan_data.tick_visible[index]) continue;
         items[item_index] = .{ .text = .{
             .pos = .{ .x = frame.x(tick), .y = plan_data.tick_label_y },
             .text = plan_data.tick_labels[index].text,

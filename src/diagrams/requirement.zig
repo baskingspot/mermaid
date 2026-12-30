@@ -26,9 +26,8 @@
 //! above the nodes.
 //!
 //! Divergences from Mermaid: relations use a target arrowhead for every
-//! relation type (including `contains`) and the bare relation word as label
-//! rather than `<<...>>` brackets; requirement kind lines and field rows are
-//! plain single-line text. Class/style declarations apply `fill`, `stroke`,
+//! relation type (including `contains`); requirement kind lines and field rows
+//! are plain single-line text. Class/style declarations apply `fill`, `stroke`,
 //! `stroke-width`, `color`, `font-weight`, and `stroke-dasharray`; other CSS
 //! is ignored. Frontmatter config and theme are ignored.
 
@@ -925,8 +924,8 @@ fn verifyLabel(method: VerifyMethod) []const u8 {
     };
 }
 
-fn relationLabel(kind: RelationType) []const u8 {
-    return @tagName(kind);
+fn relationLabel(arena: Allocator, kind: RelationType) ![]const u8 {
+    return arena.print("<<{s}>>", .{@tagName(kind)});
 }
 
 fn directionOf(direction: Direction) graph.Direction {
@@ -978,7 +977,7 @@ fn buildNodeViews(
                 verifyLabel(method),
             }), detail_size);
         }
-        const kind_text = requirementKindLabel(req.kind);
+        const kind_text = try arena.print("<<{s}>>", .{requirementKindLabel(req.kind)});
         const style = resolveStyle(arena, model.classes, req.classes, req.styles);
         views[i] = try finishNodeView(
             opts,
@@ -1006,7 +1005,7 @@ fn buildNodeViews(
         views[model.requirements.len + j] = try finishNodeView(
             opts,
             element.name,
-            "Element",
+            "<<Element>>",
             rows.items,
             style,
             header_h,
@@ -1254,7 +1253,7 @@ pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
     @memset(loop_seen, 0);
     for (drawn.items, 0..) |edge, i| {
         const route = result.routes[i].points;
-        const label_text = relationLabel(edge.relation.kind);
+        const label_text = try relationLabel(arena, edge.relation.kind);
         const label_w = measure(opts.measurer, label_text, detail_size, .{}) + 8.0;
         var view: EdgeView = .{
             .route = route,
@@ -1822,6 +1821,6 @@ test "requirement: generated larger diagram renders deterministically" {
     try testing.expect(mem.find(u8, first, ">r0</text>") != null);
     try testing.expect(mem.find(u8, first, ">r15</text>") != null);
     try testing.expect(mem.find(u8, first, ">e7</text>") != null);
-    try testing.expect(mem.find(u8, first, ">derives</text>") != null);
-    try testing.expect(mem.find(u8, first, ">satisfies</text>") != null);
+    try testing.expect(mem.find(u8, first, "&lt;&lt;derives&gt;&gt;") != null);
+    try testing.expect(mem.find(u8, first, "&lt;&lt;satisfies&gt;&gt;") != null);
 }

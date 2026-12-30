@@ -51,10 +51,6 @@ const row_height: f32 = 26;
 const legend_gap: f32 = 32;
 const label_size: f32 = 14;
 const title_size_delta: f32 = 2;
-/// Slices thinner than this share get no inside percentage label, so labels
-/// in thin wedges do not collide. Their share is still in the legend with
-/// `showData`.
-const min_inside_share: f64 = 0.08;
 const inside_label_radius: f32 = 0.62;
 const full_circle_epsilon: f64 = 1e-9;
 /// Arial tables under-measure the wider fallback fonts viewers pick for the
@@ -385,9 +381,8 @@ pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
     const labels = try arena.alloc([]const u8, count);
     var legend_width: f32 = 0;
     for (model.slices, 0..) |slice, index| {
-        const percent = percentOf(slice.value, total);
         labels[index] = if (model.show_data)
-            try arena.print("{s}: {d} ({d}%)", .{ slice.label, slice.value, percent })
+            try arena.print("{s} [{d}]", .{ slice.label, slice.value })
         else
             slice.label;
         legend_width = @max(
@@ -420,7 +415,7 @@ pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
     for (model.slices) |slice| {
         if (slice.value <= 0) continue;
         wedge_count += 1;
-        if (slice.value / total >= min_inside_share) inside_count += 1;
+        inside_count += 1;
     }
     const title_count: usize = if (model.title != null) 1 else 0;
     const item_count = title_count + wedge_count + inside_count + count * 2;
@@ -460,20 +455,18 @@ pub fn layout(arena: Allocator, model: Model, opts: Options) !scene.Scene {
         } };
         item_index += 1;
         op_index += 4;
-        if (share >= min_inside_share) {
-            const mid = (angle + end) / 2;
-            const pos = polar(cx, cy, mid, radius * inside_label_radius);
-            const percent = percentOf(slice.value, total);
-            items[item_index] = .{ .text = .{
-                .pos = pos,
-                .text = try arena.print("{d}%", .{percent}),
-                .size = label_size,
-                .anchor = .middle,
-                .baseline = .middle,
-                .color = th.text_color,
-            } };
-            item_index += 1;
-        }
+        const mid = (angle + end) / 2;
+        const pos = polar(cx, cy, mid, radius * inside_label_radius);
+        const percent = percentOf(slice.value, total);
+        items[item_index] = .{ .text = .{
+            .pos = pos,
+            .text = try arena.print("{d}%", .{percent}),
+            .size = label_size,
+            .anchor = .middle,
+            .baseline = .middle,
+            .color = th.text_color,
+        } };
+        item_index += 1;
         angle = end;
     }
 
@@ -736,10 +729,10 @@ test "render docs example 1" {
     try testing.expect(mem.find(u8, rendered, ">Dogs</text>") != null);
     try testing.expect(mem.find(u8, rendered, ">Cats</text>") != null);
     try testing.expect(mem.find(u8, rendered, ">Rats</text>") != null);
-    // Slices at least 8% get an inside percentage label; the 3% Rats wedge
-    // is too thin and keeps only its legend entry.
+    // Every nonzero slice carries its inside percentage label.
     try testing.expect(mem.find(u8, rendered, ">79%</text>") != null);
     try testing.expect(mem.find(u8, rendered, ">17%</text>") != null);
+    try testing.expect(mem.find(u8, rendered, ">3%</text>") != null);
     try testing.expect(mem.find(u8, rendered, "<path ") != null);
     try testing.expect(mem.find(u8, rendered, "NaN") == null);
     try testing.expect(mem.find(u8, rendered, "inf") == null);
@@ -798,10 +791,10 @@ test "fallback font text extents stay inside the view box with margin" {
 test "render docs example 2 with showData" {
     var buffer: [16384]u8 = undefined;
     const rendered = try renderPie(testStripFrontmatter(docs_pie_2), .{}, &buffer);
-    try testing.expect(mem.find(u8, rendered, ">Calcium: 42.96 (40%)</text>") != null);
-    try testing.expect(mem.find(u8, rendered, ">Potassium: 50.05 (46%)</text>") != null);
-    try testing.expect(mem.find(u8, rendered, ">Magnesium: 10.01 (9%)</text>") != null);
-    try testing.expect(mem.find(u8, rendered, ">Iron: 5 (5%)</text>") != null);
+    try testing.expect(mem.find(u8, rendered, ">Calcium [42.96]</text>") != null);
+    try testing.expect(mem.find(u8, rendered, ">Potassium [50.05]</text>") != null);
+    try testing.expect(mem.find(u8, rendered, ">Magnesium [10.01]</text>") != null);
+    try testing.expect(mem.find(u8, rendered, ">Iron [5]</text>") != null);
     try testing.expect(mem.find(u8, rendered, "Key elements in Product X") != null);
 }
 

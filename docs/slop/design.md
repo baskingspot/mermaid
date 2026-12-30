@@ -63,9 +63,10 @@ our results.
   types, in `corpus/mermaid-12.1.0/docs/`. Flowchart has 114; sequence has 38.
   `tests/corpus.zig` preprocesses, detects, renders, and re-renders every one
   of the 522 examples and asserts the total.
-- Official renders: 10 `.mmd` sources with mermaid.js-rendered SVGs in
-  `corpus/official/`. The visual suite renders all 78; the SVGs are comparison
-  references, not golden bytes.
+- Official renders: 78 `.mmd` sources with mermaid.js-rendered SVGs in
+  `corpus/official/`. Three captures are Mermaid error pages; the visual
+  suite compares the other 75. The SVGs are comparison references, not golden
+  bytes.
 - Licenses: `corpus/LICENSES/`; attribution in `THIRD_PARTY.md`. Vendored
   files are not edited. Divergences from Mermaid are recorded in
   `divergences.md` with the input and actual behavior.
@@ -228,11 +229,13 @@ only; a font-file backend can be a later optional module.
 - `just lint` runs `ziglint`, `ziglint fmt --check`, `nix fmt -- --ci`,
   `oxfmt --check`, `actionlint`, `zizmor .`, and `just --fmt --check`;
   `just fmt` formats what lint checks.
-- Visual checks: `tests/official.zig` runs over the 78 Mermaid-generated
-  reference pairs in `corpus/official/` (vendored from
-  mermaid-rs-renderer's comparison set at its pinned commit). It checks that
+- Visual checks: `tests/official.zig` runs over the 75 valid Mermaid-generated
+  reference pairs in `corpus/official/` (from 78 captures vendored from
+  mermaid-rs-renderer's comparison set at its pinned commit; three Mermaid
+  error pages are skipped). It checks that
   every visible label Mermaid rendered appears in our SVG (reading both
-  `<text>` and `foreignObject` labels), then rasterizes every output with the
+  `<text>` and `foreignObject` labels, skipping Mermaid's random generated git
+  commit ids), then rasterizes every output with the
   pinned `resvg` and the dev-shell DejaVu face (`MERMAID_TEST_FONT`) and checks
   the PNG header and view-box aspect ratio. The separate, opt-in
   `just svg-consumer` check (`-Dsvg-consumer=true`) parses and paints our SVG

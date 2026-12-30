@@ -60,6 +60,15 @@ test "svg consumer: every official output parses and paints with pinned svg+font
     var checked: usize = 0;
     for (diagrams.array.items) |entry| {
         const name = entry.string;
+        const reference_path = try arena.print("corpus/official/{s}_official.svg", .{name});
+        const reference = try Io.Dir.cwd().readFileAlloc(
+            testing.io,
+            reference_path,
+            arena,
+            .limited(8 << 20),
+        );
+        // Skip Mermaid error pages: they are not rendered diagrams.
+        if (mem.find(u8, reference, "aria-roledescription=\"error\"") != null) continue;
         const source_path = try arena.print("corpus/official/{s}.mmd", .{name});
         const source = try Io.Dir.cwd().readFileAlloc(
             testing.io,
@@ -122,6 +131,6 @@ test "svg consumer: every official output parses and paints with pinned svg+font
         }
         checked += 1;
     }
-    try testing.expectEqual(diagrams.array.items.len, checked);
+    try testing.expectEqual(@as(usize, 75), checked);
     print("svg consumer: {d} official files parsed and painted by pinned svg\n", .{checked});
 }

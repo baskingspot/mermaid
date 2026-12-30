@@ -59,7 +59,7 @@ const bar_group_ratio: f32 = 0.7;
 const label_height_ratio: f32 = 1.2;
 const grid_alpha: f32 = 0.15;
 const max_ticks: usize = 64;
-const tick_target: f64 = 5;
+const tick_target: f64 = 10;
 
 pub const SeriesKind = enum { bar, line };
 
@@ -560,8 +560,12 @@ const Layout = struct {
                 const cat = catFraction(self.x, index, n, true);
                 const value = self.valueFraction(point.value);
                 const from = @min(base, value);
-                const to = @max(base, value);
-                if (to - from <= 0) continue;
+                const top = @max(base, value);
+                const min_fraction: f32 = if (self.plot_height > 0)
+                    1.0 / self.plot_height
+                else
+                    0.01;
+                const to = @min(if (top <= from) from + min_fraction else top, 1.0);
                 const rect = self.barRect(cat, offset, from, to, bar_size);
                 self.add(.{ .rect = .{ .rect = rect, .paint = .{ .fill = color } } });
             }
@@ -1079,16 +1083,13 @@ const DataRange = struct {
     lo: f64,
     hi: f64,
     has_data: bool,
-    has_bar: bool,
 };
 
 fn dataRange(model: Model) !DataRange {
     var lo: f64 = math.inf(f64);
     var hi: f64 = -math.inf(f64);
     var has_data = false;
-    var has_bar = false;
     for (model.series) |series| {
-        if (series.kind == .bar) has_bar = true;
         const n = visibleCount(model, series);
         for (series.points[0..n]) |point| {
             if (!math.isFinite(point.value)) return error.InvalidModel;
@@ -1097,7 +1098,7 @@ fn dataRange(model: Model) !DataRange {
             has_data = true;
         }
     }
-    return .{ .lo = lo, .hi = hi, .has_data = has_data, .has_bar = has_bar };
+    return .{ .lo = lo, .hi = hi, .has_data = has_data };
 }
 
 fn expandDegenerate(lo: *f64, hi: *f64) void {
@@ -1131,10 +1132,6 @@ fn resolveY(arena: Allocator, model: Model) !YInfo {
         if (range.has_data) {
             lo = range.lo;
             hi = range.hi;
-            if (range.has_bar) {
-                lo = @min(lo, 0);
-                hi = @max(hi, 0);
-            }
             if (lo == hi) expandDegenerate(&lo, &hi);
         }
     }
@@ -1158,7 +1155,14 @@ fn niceStep(span: f64, target: f64) Step {
         return .{ .size = safe_span, .decimals = 6 };
     }
     const norm = raw / magnitude;
-    const factor: f64 = if (norm < 1.5) 1 else if (norm < 3) 2 else if (norm < 7) 5 else 10;
+    const factor: f64 = if (norm >= @sqrt(50.0))
+        10
+    else if (norm >= @sqrt(10.0))
+        5
+    else if (norm >= @sqrt(2.0))
+        2
+    else
+        1;
     const size = factor * magnitude;
     var decimals: u8 = 0;
     if (size < 1) {
@@ -1875,7 +1879,7 @@ test "rendered doc 2 legend and multiple line series" {
         "avg",
         "p50",
         "p95",
-        "150",
+        "180",
     };
     for (needles) |needle| {
         try testing.expect(mem.find(u8, svg, needle) != null);
@@ -2072,8 +2076,8 @@ test "empty and edge-case charts render" {
         "xychart\nx-axis [a, b, c]\nline [-5, 0, 5]\n",
         .{},
     );
-    try testing.expect(mem.find(u8, negative, ">-6</text>") != null);
-    try testing.expect(mem.find(u8, negative, ">6</text>") != null);
+    try testing.expect(mem.find(u8, negative, ">-5</text>") != null);
+    try testing.expect(mem.find(u8, negative, ">5</text>") != null);
     const zero_bars = try expectRenderOk(
         arena,
         "xychart\nx-axis [a, b]\nbar [0, 0]\n",

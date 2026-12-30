@@ -197,7 +197,7 @@ test "both pie docs examples render end to end" {
     };
     const expected = [_][]const u8{
         ">Dogs</text>",
-        ">Calcium: 42.96 (40%)</text>",
+        ">Calcium [42.96]</text>",
     };
     for (docs, expected) |source, needle| {
         const bytes = try render(gpa, source, .{});

@@ -876,26 +876,26 @@ fn isExternalKind(kind: Kind) bool {
 
 fn kindLabel(kind: Kind) []const u8 {
     return switch (kind) {
-        .person => "Person",
-        .external_person => "External Person",
-        .system => "System",
-        .system_db => "System DB",
-        .system_queue => "System Queue",
-        .external_system => "External System",
-        .external_system_db => "External System DB",
-        .external_system_queue => "External System Queue",
-        .container => "Container",
-        .container_db => "Container DB",
-        .container_queue => "Container Queue",
-        .external_container => "External Container",
-        .external_container_db => "External Container DB",
-        .external_container_queue => "External Container Queue",
-        .component => "Component",
-        .component_db => "Component DB",
-        .component_queue => "Component Queue",
-        .external_component => "External Component",
-        .external_component_db => "External Component DB",
-        .external_component_queue => "External Component Queue",
+        .person => "<<person>>",
+        .external_person => "<<external_person>>",
+        .system => "<<system>>",
+        .system_db => "<<system_db>>",
+        .system_queue => "<<system_queue>>",
+        .external_system => "<<external_system>>",
+        .external_system_db => "<<external_system_db>>",
+        .external_system_queue => "<<external_system_queue>>",
+        .container => "<<container>>",
+        .container_db => "<<container_db>>",
+        .container_queue => "<<container_queue>>",
+        .external_container => "<<external_container>>",
+        .external_container_db => "<<external_container_db>>",
+        .external_container_queue => "<<external_container_queue>>",
+        .component => "<<component>>",
+        .component_db => "<<component_db>>",
+        .component_queue => "<<component_queue>>",
+        .external_component => "<<external_component>>",
+        .external_component_db => "<<external_component_db>>",
+        .external_component_queue => "<<external_component_queue>>",
     };
 }
 
@@ -1044,6 +1044,7 @@ const MeasuredLines = struct {
 const ShapeText = struct {
     badge: MeasuredLines,
     label: MeasuredLines,
+    tech: MeasuredLines,
     descr: MeasuredLines,
 };
 
@@ -1299,26 +1300,17 @@ pub fn renderScene(arena: Allocator, text: []const u8, opts: Options) !scene.Sce
     return layout(arena, &model, opts);
 }
 
-fn badgeString(arena: Allocator, el: Element) ![]const u8 {
-    const base = kindLabel(el.kind);
-    if (el.techn) |techn| {
-        if (techn.len > 0) {
-            const result = try arena.print("[{s}: {s}]", .{ base, techn });
-            return result;
-        }
-    }
-    const result = try arena.print("[{s}]", .{base});
-    return result;
+fn badgeString(el: Element) []const u8 {
+    return kindLabel(el.kind);
 }
 
 fn measureShape(l: *Layouter, index: usize, el: Element) !void {
     const th = l.th;
     const measurer = l.opts.measurer;
-    const badge_raw = try badgeString(l.arena, el);
     const badge = try measureBlock(
         l.arena,
         measurer,
-        badge_raw,
+        badgeString(el),
         th.font_size - 4,
         .{},
         badge_wrap,
@@ -1333,6 +1325,21 @@ fn measureShape(l: *Layouter, index: usize, el: Element) !void {
         label_wrap,
         .bold,
     );
+    var tech: MeasuredLines = .{};
+    if (el.techn) |raw_tech| {
+        if (raw_tech.len > 0) {
+            const tech_raw = try l.arena.print("[{s}]", .{raw_tech});
+            tech = try measureBlock(
+                l.arena,
+                measurer,
+                tech_raw,
+                th.font_size - 3,
+                .{},
+                descr_wrap,
+                .normal,
+            );
+        }
+    }
     const descr = try measureBlock(
         l.arena,
         measurer,
@@ -1342,19 +1349,25 @@ fn measureShape(l: *Layouter, index: usize, el: Element) !void {
         descr_wrap,
         .normal,
     );
-    l.shape_text[index] = .{ .badge = badge, .label = label, .descr = descr };
-    const text_w = @max(badge.width, @max(label.width, descr.width));
+    l.shape_text[index] = .{ .badge = badge, .label = label, .tech = tech, .descr = descr };
+    const text_w = @max(@max(badge.width, label.width), @max(tech.width, descr.width));
     l.shape_w[index] = @max(shape_width_min, text_w + 2 * shape_pad_x);
-    const sections: f32 = @floatFromInt(countSections(badge, label, descr));
+    const sections: f32 = @floatFromInt(countSections(badge, label, tech, descr));
     const gaps = if (sections > 1) (sections - 1) * section_gap else 0;
-    const text_h = badge.height + label.height + descr.height + gaps;
+    const text_h = badge.height + label.height + tech.height + descr.height + gaps;
     l.shape_h[index] = @max(shape_height_min, text_h + 2 * shape_pad_y);
 }
 
-fn countSections(badge: MeasuredLines, label: MeasuredLines, descr: MeasuredLines) u32 {
+fn countSections(
+    badge: MeasuredLines,
+    label: MeasuredLines,
+    tech: MeasuredLines,
+    descr: MeasuredLines,
+) u32 {
     var count: u32 = 0;
     if (!badge.empty()) count += 1;
     if (!label.empty()) count += 1;
+    if (!tech.empty()) count += 1;
     if (!descr.empty()) count += 1;
     return count;
 }
@@ -2412,6 +2425,7 @@ fn emitShapes(l: *Layouter, items: *std.ArrayList(scene.Item), dx: f32, dy: f32)
         var cursor_y = rect.y + shape_pad_y;
         cursor_y = try emitCenteredBlock(l.arena, items, text.badge, center_x, cursor_y, color);
         cursor_y = try emitCenteredBlock(l.arena, items, text.label, center_x, cursor_y, color);
+        cursor_y = try emitCenteredBlock(l.arena, items, text.tech, center_x, cursor_y, color);
         _ = try emitCenteredBlock(l.arena, items, text.descr, center_x, cursor_y, color);
     }
 }
@@ -3056,10 +3070,11 @@ test "c4 render draws boundaries, badges, labels, and arrowheads" {
 
     try testing.expect(mem.find(u8, hay, "User") != null);
     try testing.expect(mem.find(u8, hay, "Bank") != null);
-    try testing.expect(mem.find(u8, hay, "[Person]") != null);
-    try testing.expect(mem.find(u8, hay, "[System]") != null);
-    try testing.expect(mem.find(u8, hay, "[External System DB]") != null);
-    try testing.expect(mem.find(u8, hay, "[Container: Node.js]") != null);
+    try testing.expect(mem.find(u8, hay, "<<person>>") != null);
+    try testing.expect(mem.find(u8, hay, "<<system>>") != null);
+    try testing.expect(mem.find(u8, hay, "<<external_system_db>>") != null);
+    try testing.expect(mem.find(u8, hay, "<<container>>") != null);
+    try testing.expect(mem.find(u8, hay, "[Node.js]") != null);
     try testing.expect(mem.find(u8, hay, "[Linux]") != null);
     try testing.expect(mem.find(u8, hay, "Uses") != null);
     try testing.expect(mem.find(u8, hay, "[HTTPS]") != null);

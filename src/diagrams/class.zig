@@ -749,7 +749,10 @@ const Parser = struct {
             .method
         else
             .attribute;
-        const member: Member = .{ .text = text, .kind = kind };
+        const member: Member = .{
+            .text = if (kind == .method) try normalizeMethodText(self.arena, text) else text,
+            .kind = kind,
+        };
         if (kind == .method) {
             try self.classes.items[class_idx].methods.append(self.arena, member);
         } else {
@@ -1145,6 +1148,21 @@ fn parseDirectionWord(word: []const u8) ?Direction {
     return null;
 }
 
+fn normalizeMethodText(arena: Allocator, text: []const u8) ![]const u8 {
+    const close = mem.findScalar(u8, text, ')') orelse return text;
+    const rest = mem.trim(u8, text[close + 1 ..], " \t");
+    if (rest.len == 0 or rest[0] == ':') return text;
+    const head = mem.trimEnd(u8, text[0 .. close + 1], " \t");
+    return arena.print("{s} : {s}", .{ head, rest });
+}
+
+fn displayAnnotation(arena: Allocator, raw: []const u8) ![]const u8 {
+    if (raw.len >= 4 and mem.startsWith(u8, raw, "<<") and mem.endsWith(u8, raw, ">>")) {
+        return arena.print("«{s}»", .{raw[2 .. raw.len - 2]});
+    }
+    return raw;
+}
+
 fn isSeparatorLine(text: []const u8) bool {
     if (text.len < 2) return false;
     const pairs = [_][2]u8{ .{ '.', '.' }, .{ '=', '=' }, .{ '_', '_' }, .{ '-', '-' } };
@@ -1394,12 +1412,13 @@ const BoxMetrics = struct {
 };
 
 fn measureWidths(
+    arena: Allocator,
     measurer: text_mod.TextMeasurer,
     c: ClassInfo,
-) struct { title: f32, ann: f32, attr: f32, method: f32 } {
+) !struct { title: f32, ann: f32, attr: f32, method: f32 } {
     const title_w = measurer.width(c.label, title_size, .{ .bold = true }) * text_slack;
     const ann_w: f32 = if (c.annotation) |ann|
-        measurer.width(ann, ann_size, .{}) * text_slack
+        measurer.width(try displayAnnotation(arena, ann), ann_size, .{}) * text_slack
     else
         0;
     var attr_w: f32 = 0;
@@ -1413,8 +1432,8 @@ fn measureWidths(
     return .{ .title = title_w, .ann = ann_w, .attr = attr_w, .method = method_w };
 }
 
-fn measureClass(measurer: text_mod.TextMeasurer, c: ClassInfo) BoxMetrics {
-    const widths = measureWidths(measurer, c);
+fn measureClass(arena: Allocator, measurer: text_mod.TextMeasurer, c: ClassInfo) !BoxMetrics {
+    const widths = try measureWidths(arena, measurer, c);
     const content_w = @max(@max(widths.title, widths.ann), @max(widths.attr, widths.method));
     const w = @max(content_w + 2 * pad_x, min_box_width);
     const header_h = pad_y + title_row + (if (c.annotation != null) ann_row else 0) + pad_y;
@@ -1446,7 +1465,7 @@ fn drawClassBox(
 ) !void {
     const rect: Rect = .{ .x = place.x, .y = place.y, .w = place.w, .h = place.h };
     try canvas.addRect(rect, 0, paintFor(th, style));
-    const metrics = measureClass(canvas.measurer, c);
+    const metrics = try measureClass(canvas.arena, canvas.measurer, c);
     const color = textColorOf(th, style);
     const cx = rect.x + rect.w * 0.5;
     const title_y = rect.y + pad_y + title_row * 0.5;
@@ -1462,7 +1481,7 @@ fn drawClassBox(
     if (c.annotation) |ann| {
         try canvas.addText(.{
             .pos = .{ .x = cx, .y = rect.y + pad_y + title_row + ann_row * 0.5 },
-            .text = ann,
+            .text = try displayAnnotation(canvas.arena, ann),
             .size = ann_size,
             .anchor = .middle,
             .baseline = .middle,
@@ -2583,7 +2602,7 @@ pub fn layout(arena: Allocator, m: *const Model, opts: Options) !scene.Scene {
     const nodes = try arena.alloc(graph.NodeInput, m.classes.len);
     for (m.classes, 0..) |c, i| {
         styles[i] = try resolveStyle(arena, m, c);
-        const box = measureClass(measurer, c);
+        const box = try measureClass(arena, measurer, c);
         nodes[i] = .{
             .size = .{ .w = box.w, .h = box.h },
             .rank_group = c.namespace,
@@ -2819,7 +2838,7 @@ fn expectLinesPresent(arena: Allocator, hay: []const u8, label: []const u8) !voi
 fn expectModelLabels(arena: Allocator, m: *const Model, hay: []const u8) !void {
     for (m.classes) |c| {
         try expectLabelPresent(hay, c.label);
-        if (c.annotation) |ann| try expectLabelPresent(hay, ann);
+        if (c.annotation) |ann| try expectLabelPresent(hay, try displayAnnotation(arena, ann));
         for (c.attributes) |member| try expectLabelPresent(hay, member.text);
         for (c.methods) |member| try expectLabelPresent(hay, member.text);
     }

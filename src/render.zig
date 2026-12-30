@@ -238,8 +238,8 @@ test "render strips comments and frontmatter before pie parse" {
         "    \"Iron\" : 5\n";
     const bytes = try render(testing.allocator, source, .{});
     defer testing.allocator.free(bytes);
-    try testing.expect(mem.find(u8, bytes, "Calcium: 42.96 (90%)") != null);
-    try testing.expect(mem.find(u8, bytes, "Iron: 5 (10%)") != null);
+    try testing.expect(mem.find(u8, bytes, "Calcium [42.96]") != null);
+    try testing.expect(mem.find(u8, bytes, "Iron [5]") != null);
 }
 
 test "frontmatter title renders visibly above the diagram" {

@@ -3,8 +3,10 @@
 What this renderer does differently from `mermaid@12.1.0` (commit
 `21f72f07ea22c0af48a3149c550654e80d8e40cb`), by shared pipeline and by
 diagram type. The syntax authority is the pinned Jison grammar and parser
-specs in `corpus/mermaid-12.1.0/`; the 78 official mermaid.js renders in
-`corpus/official/` are comparison references, not golden bytes.
+specs in `corpus/mermaid-12.1.0/`; the 78 mermaid.js renders in
+`corpus/official/` are comparison references, not golden bytes. Three of the
+78 captures are Mermaid error pages (`pie_basic`, `radar_basic`,
+`treemap_basic`), so the visual suite compares the other 75.
 
 Coverage: all 522 docs examples in `corpus/mermaid-12.1.0/docs/` preprocess,
 detect as their file's kind, and render deterministic valid SVG in
@@ -157,9 +159,9 @@ recorded per type in `corpus/mermaid-12.1.0/specs/*/SKIPPED.md`.
 - Full pie only: frontmatter `pie` config (`donutHole`, `textPosition`,
   `highlightSlice`) is stripped and ignored, so docs example 2
   (`donutHole: 0.2`) renders as a full pie.
-- Inside percentage labels are drawn only for slices with an 8% or larger
-  share (Rats at 3% has its label in the legend); `showData` shows every
-  slice's value and percent.
+- Inside percentages use integer rounding and render for every nonzero slice,
+  as in Mermaid; thin wedges can overlap near the edge. `showData` legend rows
+  read `Label [value]`; without it only labels are shown.
 - Duplicate labels are kept as separate slices rather than merged. Strict
   numeric parsing returns `error.NegativeValue` for negative values,
   `error.ZeroTotal` for a zero total, and `error.NoSlices` for an empty
@@ -173,6 +175,9 @@ recorded per type in `corpus/mermaid-12.1.0/specs/*/SKIPPED.md`.
 - Attached notes sit in a right-side column with dashed connectors; floating
   notes go below the content. `<br>` variants split labels into line items.
 - Dotted links use dash `[4,4]`.
+- Annotations display with guillemets (`«interface»`, `«abstract»`) while the
+  model keeps `<<...>>`; method return types written without a colon after
+  the parameter list display as `+area() : double`.
 - Styles apply `fill`/`background`, `stroke`/`border`, `stroke-width`/
   `border-width`, `stroke-dasharray`, `color`, `font-weight`, and
   `font-style`; other CSS properties are ignored.
@@ -219,10 +224,10 @@ recorded per type in `corpus/mermaid-12.1.0/specs/*/SKIPPED.md`.
 ### requirement
 
 - Relations render as dashed edges with a target arrowhead for every relation
-  type, including `contains` (Mermaid uses a circled plus), and the bare
-  relation word as the label (`satisfies`) rather than `<<satisfies>>`.
-- Requirement kind lines render as plain `Requirement`,
-  `Functional Requirement`, or `Element`; fields are single-line rows
+  type, including `contains` (Mermaid uses a circled plus). Labels use
+  `<<satisfies>>` and `<<traces>>` as in Mermaid.
+- Requirement kind lines render as `<<Requirement>>`,
+  `<<Functional Requirement>>`, or `<<Element>>`; fields are single-line rows
   (`ID: 1`, `Text: ...`, `Risk: High`, `Verification: Test`, `Type: ...`,
   `Doc Ref: ...`).
 - Unknown relation endpoints are skipped; unknown style, class, and metadata
@@ -334,9 +339,10 @@ recorded per type in `corpus/mermaid-12.1.0/specs/*/SKIPPED.md`.
   Bar point labels are parsed and not drawn (matching Mermaid); line point
   labels are drawn.
 - An unset axis with multiple series derives its default numeric range from
-  the longest series. Reversed `y-axis min --> max` ranges are swapped for
-  finite layout. Values outside an explicit y range clamp to the plot edge
-  instead of segment clipping.
+  the longest series, and auto ranges follow the data minimum without forcing
+  zero for bars. Axis ticks use d3's 10-tick step ladder. Reversed
+  `y-axis min --> max` ranges are swapped for finite layout. Values outside an
+  explicit y range clamp to the plot edge instead of segment clipping.
 - Axis titles are horizontal (`scene` has no text rotation). No `;` statement
   separator.
 
@@ -381,8 +387,10 @@ recorded per type in `corpus/mermaid-12.1.0/specs/*/SKIPPED.md`.
 - Duplicate commit ids are kept as separate commits and rendered; id lookup
   maps to the newest one (Mermaid warns and replaces in its map). Docs
   example 14 repeats `Boston`.
-- Unnamed merge and cherry-pick commits display their generated numeric ids;
-  Mermaid and Pele hide unnamed merge/cherry-pick labels.
+- Default commit ids are deterministic decimal strings (`0`, `1`, ...), not
+  Mermaid's random `<seq>-<7 hex>` ids; the visual suite skips Mermaid's
+  generated commit labels. Unnamed merge and cherry-pick commits display their
+  generated numeric ids; Mermaid and Pele hide those labels.
 - Commit `message` is stored in the model and not rendered (Mermaid uses it
   only as a tooltip). `showBranches: false` hides lane lines and branch pills
   only when raw config is present; the pipeline always shows them.
@@ -404,10 +412,11 @@ recorded per type in `corpus/mermaid-12.1.0/specs/*/SKIPPED.md`.
   +/-4e14 ms), and the excluded-day loop stops at 200k iterations with
   `error.ExcludeLimit`.
 - Tick intervals producing more than 30 ticks fall back to auto ticks;
-  unsupported intervals such as `1decade` are ignored. `click` is ignored.
+  unsupported intervals such as `1decade` are ignored. Auto ticks follow d3's
+  `ticks(10)` time ladder with UTC boundaries, and every label is drawn even
+  when dense labels touch. `click` is ignored.
 - The palette approximates Mermaid's gantt defaults; `active` is a translucent
-  primary fill with a 2 px border. Overlapping or duplicate tick labels are
-  suppressed.
+  primary fill with a 2 px border.
 
 ### timeline
 

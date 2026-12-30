@@ -15,6 +15,11 @@ All notable changes to mermaid are recorded here. The format follows
 - The `scene` and `svg` layers emit identical bytes for identical input and options, with finite geometry only and no `-0`, NaN, or Inf.
 - Benchmarks through `just bench` and `just bench-smoke` for text measurement, the SVG writer, diagram phases, corpus inputs, and generated scaling cases.
 
+### Changed
+
+- Public model structs no longer carry field defaults; use the generated `init` or `empty` constructors, or set every field in a struct literal.
+- C4, class, requirement, pie, gantt, and xychart output now follows Mermaid's label and axis forms: `<<kind>>` badges, `«interface»` annotations and `+method() : type` signatures, `<<satisfies>>` relation labels, `Label [value]` pie legends with percentages on every slice, d3-style gantt and xychart ticks, and xychart auto ranges starting at the data minimum.
+
 ### Fixed
 
 - Frontmatter `title:` values render as a title above the diagram and set the SVG `<title>` when no accessibility title is present, instead of being dropped during preprocessing.
