@@ -44,6 +44,13 @@
             .hash = "testingx-0.6.0-ib95-yaGAwC1_nvSTOk8ktbCgVfBtDAVTCjNKgXRxBeo",
             .lazy = true,
         },
+        // Separate svg+font consumer check; incubating, so never fetched by a
+        // consumer and only built with -Dsvg-consumer=true.
+        .svg = .{
+            .url = "git+https://github.com/baskingspot/svg#879bd851e575e6f930d345a819dc49d47b34aa05",
+            .hash = "svg-0.0.0-gzxFE32ICgCj_fMEOrRgUjcpomsZEP-IH3OVIK3evgxM",
+            .lazy = true,
+        },
     },
     // Specifies the set of files and directories that are included in this package.
     // Only files and directories listed here are included in the `hash` that

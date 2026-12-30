@@ -64,7 +64,7 @@ our results.
   `tests/corpus.zig` preprocesses, detects, renders, and re-renders every one
   of the 522 examples and asserts the total.
 - Official renders: 10 `.mmd` sources with mermaid.js-rendered SVGs in
-  `corpus/official/`. Module tests render all 10; the SVGs are comparison
+  `corpus/official/`. The visual suite renders all 78; the SVGs are comparison
   references, not golden bytes.
 - Licenses: `corpus/LICENSES/`; attribution in `THIRD_PARTY.md`. Vendored
   files are not edited. Divergences from Mermaid are recorded in
@@ -151,10 +151,11 @@ Rules:
   (`UnknownDiagram`, `MalformedFrontMatter`, `ErrorDiagram`, `SourceTooLong`,
   `OutputTooLong`). `render(gpa, source, opts) ![]u8` owns an arena over `gpa`
   and returns a gpa-owned slice the caller frees.
-- `renderTo` passes only `pre.text` into the diagram modules, so frontmatter
-  `title` and the extracted flags do not reach layout. That boundary is
-  recorded in `divergences.md`; wiring the flags (sequence wrap, mirroring,
-  numbering) or the title is a possible follow-up.
+- `renderTo` passes only `pre.text` into the diagram modules. Frontmatter
+  `title` is rendered by the render layer above the scene with an expanded
+  view box; the extracted flags (sequence wrap, mirroring, numbering) still do
+  not reach layout. That boundary is recorded in `divergences.md`; wiring the
+  flags is a possible follow-up.
 
 ## Layouts
 
@@ -227,11 +228,18 @@ only; a font-file backend can be a later optional module.
 - `just lint` runs `ziglint`, `ziglint fmt --check`, `nix fmt -- --ci`,
   `oxfmt --check`, `actionlint`, `zizmor .`, and `just --fmt --check`;
   `just fmt` formats what lint checks.
-- Visual checks: build the CLI with `just cli` or render through
-  `just render`, then rasterize the SVG with `resvg` (in the dev shell) and
-  compare against `corpus/official/*_official.svg` and the docs corpus. The
-  official files show Mermaid's layout and theme; they are references, not
-  byte targets.
+- Visual checks: `tests/official.zig` runs over the 78 Mermaid-generated
+  reference pairs in `corpus/official/` (vendored from
+  mermaid-rs-renderer's comparison set at its pinned commit). It checks that
+  every visible label Mermaid rendered appears in our SVG (reading both
+  `<text>` and `foreignObject` labels), then rasterizes every output with the
+  pinned `resvg` and the dev-shell DejaVu face (`MERMAID_TEST_FONT`) and checks
+  the PNG header and view-box aspect ratio. The separate, opt-in
+  `just svg-consumer` check (`-Dsvg-consumer=true`) parses and paints our SVG
+  with the pinned incubating `baskingspot/svg` + font packages; it is kept
+  out of `just ci` so those releases do not gate this repo. `corpus/official/`
+  files are references, not byte targets; `just cli`/`just render` still let
+  you inspect single diagrams in a browser or with resvg.
 
 ## What was checked in the references
 
@@ -242,10 +250,17 @@ the syntax spec. Mermaid's 12.1.0 grammars and specs are.
 
 ## Not in place yet
 
-- No logos or docs site; the repo is incubating and the audit skips it.
+- No logos or docs site; the repo is incubating and the audit skips it. The
+  README still uses the pre-graduation layout, and the docs site, brand
+  assets, and site registration are separate work.
 - No corpus sync script; `corpus/README.md` lists the steps. Add one if
   refreshes become routine.
+- The visual suite compares labels and rasterization, not pixels, because
+  layouts are our own and the reference SVGs use `foreignObject` labels that
+  rasterizers omit. Reviewing side-by-side images is still manual; see
+  `divergences.md` for the known per-type gaps that remain.
 - No font-file backend and no CSS-variable theme; `Options.measurer` and
-  `Options.theme` are the supported seams.
+  `Options.theme` are the supported seams. The extracted frontmatter flags
+  still stop at the `renderTo` boundary.
 - No SVG links, tooltips, or animation output; `click` and interaction
   metadata stay in models without geometry.

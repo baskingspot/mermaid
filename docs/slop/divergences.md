@@ -3,7 +3,7 @@
 What this renderer does differently from `mermaid@12.1.0` (commit
 `21f72f07ea22c0af48a3149c550654e80d8e40cb`), by shared pipeline and by
 diagram type. The syntax authority is the pinned Jison grammar and parser
-specs in `corpus/mermaid-12.1.0/`; the 10 official mermaid.js renders in
+specs in `corpus/mermaid-12.1.0/`; the 78 official mermaid.js renders in
 `corpus/official/` are comparison references, not golden bytes.
 
 Coverage: all 522 docs examples in `corpus/mermaid-12.1.0/docs/` preprocess,
@@ -13,17 +13,19 @@ recorded per type in `corpus/mermaid-12.1.0/specs/*/SKIPPED.md`.
 
 ## Shared pipeline
 
-- **Frontmatter is stripped before layout.** `preprocess.run` parses YAML
-  frontmatter into `text` and extracts `title`, `frontmatter_line_offset`, and
-  the flags `wrap`, `htmlLabels`, `showSequenceNumbers`, and `mirrorActors`,
-  but `renderTo` passes only `pre.text` to the diagram modules. Every diagram
+- **Frontmatter config is stripped before layout; the title is drawn above.**
+  `preprocess.run` parses YAML frontmatter into `text` and extracts `title`,
+  `frontmatter_line_offset`, and the flags `wrap`, `htmlLabels`,
+  `showSequenceNumbers`, and `mirrorActors`. `renderTo` passes only
+  `pre.text` to the diagram modules but renders `title` visibly above the
+  diagram as SVG text and widens or grows the view box to fit it (and sets
+  `<title>` when the diagram has no accessibility title). Every diagram
   therefore ignores frontmatter config, theme variables, and directives and
   uses the default `Options.theme` palette (a `theme.Theme` value struct, no
-  CSS-variable theming). Frontmatter `title:` is dropped at that boundary;
-  body `title` statements render normally. Effects visible in the docs
-  corpus: packet example 1 loses `title: "TCP Packet"`, radar example 1 loses
-  `title: "Grades"`, git example 0 loses its title and example 14 only
-  renders through git's undeclared-branch fallback.
+  CSS-variable theming). The extracted flags still stop at `renderTo`; body
+  `title` statements render normally. Git example 14 still depends on
+  frontmatter `mainBranchName: MetroLine1` and renders through git's
+  undeclared-branch fallback.
 - **Directives and comments.** `preprocess.run` removes global directives,
   rewrites attribute quoting, normalizes BOM/CRLF/CR, and removes full-line
   `%%` comments from `text`; `with_comments` keeps them. An unclosed `%%{` is
@@ -281,7 +283,7 @@ recorded per type in `corpus/mermaid-12.1.0/specs/*/SKIPPED.md`.
 ### packet
 
 - Frontmatter `packet` config (`bitsPerRow`, `bitOrder`, `showBits`) and
-  theme variables are ignored: rows are always 32 bits, ascending, with
+  theme variables are ignored (the frontmatter title is drawn above the diagram): rows are always 32 bits, ascending, with
   absolute bit numbers, byte tint and divider ticks, and adaptive label
   shrink/ellipsis. Docs example 3 (`bitsPerRow: 16`, `bitOrder: descending`)
   renders as 32-bit ascending, and `showBits: false` is not honored.
@@ -295,7 +297,7 @@ recorded per type in `corpus/mermaid-12.1.0/specs/*/SKIPPED.md`.
 - Frontmatter config and theme (`axisScaleFactor`, `axisLabelFactor`,
   width/height/margins, `curveOpacity`, `cScale`/`themeVariables`) are
   ignored; geometry is fixed and the series palette is a fixed 8 colors.
-  Diagram `title` lines render; frontmatter `title:` does not.
+  Diagram `title` lines and frontmatter `title:` render.
 - `ticks 0` or negative still draws one outer ring; fractional ticks round
   up; curves whose value count differs from the axis count stay in the legend
   but omit the polygon and markers; unknown named axis entries are ignored;
@@ -371,9 +373,9 @@ recorded per type in `corpus/mermaid-12.1.0/specs/*/SKIPPED.md`.
   MetroLine1` from frontmatter, which `preprocess` strips, so this keeps the
   example renderable; the spec error message is not reproduced.
 - Frontmatter config keys are read only when raw text is passed directly to
-  `git.parse`. Through `render` they are stripped, so defaults apply and
-  frontmatter titles are lost. `themeVariables` (`git0..git7`, label colors)
-  are ignored; the default git palette is used.
+  `git.parse`. Through `render` they are stripped, so defaults apply; the
+  frontmatter title is drawn above by `renderTo`. `themeVariables` (`git0..git7`,
+  label colors) are ignored; the default git palette is used.
 - `rotateCommitLabel` is parsed and ignored; labels stay horizontal (`scene`
   has no rotation; docs examples 11 and 12 still render).
 - Duplicate commit ids are kept as separate commits and rendered; id lookup

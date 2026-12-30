@@ -19,7 +19,7 @@ under the MIT license.
   has 114 and sequence has 38.
 - `mermaid-12.1.0/suites/*.mjs`: Pele's map from a diagram type to the
   upstream files it ports, its import rewrites, and its skips.
-- `official/*.mmd` and `official/*_official.svg`: diagram sources and SVG
+- `official/*.mmd` and `official/*_official.svg`: 78 diagram sources and SVG
   output rendered by mermaid.js, as published in mermaid-rs-renderer's
   comparison set. These are visual references, not byte-for-byte targets.
 

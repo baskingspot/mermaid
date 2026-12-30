@@ -10,6 +10,11 @@ default:
 test:
     zig build test --summary all
 
+[doc("Run the separate pinned baskingspot/svg + DejaVu consumer check; not part of ci while svg and font are incubating")]
+[group("test")]
+svg-consumer:
+    zig build svg-consumer -Dsvg-consumer=true --summary all
+
 [doc("Run benchmarks in ReleaseFast; arguments pass to the suite: just bench --benchtime=250ms --filter=Text")]
 [group("bench")]
 bench *ARGS:
@@ -30,10 +35,11 @@ cli:
 render *ARGS:
     zig build run -- {{ ARGS }}
 
-[doc("Lint Zig, Nix, Markdown, the workflows, and this justfile: ziglint (rules and fmt), nix fmt, oxfmt, actionlint, zizmor, and just --fmt")]
+[doc("Lint Zig, Nix, Markdown, the workflows, and this justfile: ziglint (rules and fmt), baskingspot-lint, nix fmt, oxfmt, actionlint, zizmor, and just --fmt")]
 [group("lint")]
 lint:
     ziglint
+    baskingspot-lint src
     ziglint fmt --check src bench tests build.zig build.zig.zon
     nix fmt -- --ci
     oxfmt --check README.md AGENTS.md CHANGELOG.md THIRD_PARTY.md corpus/README.md corpus/manifest.json docs/slop .github
@@ -51,4 +57,4 @@ fmt:
 
 [doc("Everything CI runs")]
 [group("ci")]
-ci: test lint
+ci: test bench-smoke lint

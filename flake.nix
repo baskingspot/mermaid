@@ -33,8 +33,9 @@
             ];
 
             # Project-specific tools: resvg rasterizes our SVGs for visual
-            # comparison against corpus/official/.
+            # comparison against corpus/official/ with the pinned DejaVu font.
             packages = with pkgs; [ resvg ];
+            MERMAID_TEST_FONT = "${pkgs.dejavu_fonts.minimal}/share/fonts/truetype/DejaVuSans.ttf";
           };
         };
     };

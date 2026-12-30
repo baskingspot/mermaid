@@ -57,6 +57,22 @@ pub fn build(b: *std.Build) void {
     run_corpus.addPassthruArgs();
     test_step.dependOn(&run_corpus.step);
 
+    // The official corpus visual comparison: label parity against Mermaid's
+    // own render plus rasterization by the pinned resvg and controlled font.
+    const official_mod = b.createModule(.{
+        .root_source_file = b.path("tests/official.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "mermaid", .module = mod }},
+    });
+    const official_tests = b.addTest(.{
+        .root_module = official_mod,
+        .test_runner = test_runner,
+    });
+    const run_official = b.addRunArtifact(official_tests);
+    run_official.addPassthruArgs();
+    test_step.dependOn(&run_official.step);
+
     // The command-line front end. `cli` builds and installs it; `run` runs it
     // with passthrough arguments: `zig build run -- --help`.
     const exe = b.addExecutable(.{
@@ -80,6 +96,37 @@ pub fn build(b: *std.Build) void {
     run_cmd.step.dependOn(&install_cli.step);
     const run_step = b.step("run", "Run the mermaid CLI");
     run_step.dependOn(&run_cmd.step);
+
+    // Separate consumer check for the incubating svg+font packages. It is
+    // opt-in so the default test and CI gates stay independent of them.
+    const svg_consumer_step = b.step(
+        "svg-consumer",
+        "Run the pinned baskingspot/svg + DejaVu consumer check",
+    );
+    if (b.option(bool, "svg-consumer", "Run the pinned svg+font consumer check") orelse false) {
+        if (b.dependencyLazy("svg", .{
+            .target = target,
+            .optimize = optimize,
+            .text = true,
+        }) catch null) |svg_dep| {
+            const svg_consumer_mod = b.createModule(.{
+                .root_source_file = b.path("tests/svg_consumer.zig"),
+                .target = target,
+                .optimize = optimize,
+                .imports = &.{
+                    .{ .name = "mermaid", .module = mod },
+                    .{ .name = "svg", .module = svg_dep.module("svg") },
+                },
+            });
+            const svg_consumer_tests = b.addTest(.{
+                .root_module = svg_consumer_mod,
+                .test_runner = test_runner,
+            });
+            const run_svg_consumer = b.addRunArtifact(svg_consumer_tests);
+            run_svg_consumer.addPassthruArgs();
+            svg_consumer_step.dependOn(&run_svg_consumer.step);
+        }
+    }
 
     if (b.lazyImport(@This(), "testingx")) |testingx| {
         const dep = testingx_dep orelse unreachable;

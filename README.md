@@ -68,7 +68,7 @@ Then import it as `const mermaid = @import("mermaid");`. mermaid requires Zig 0.
 just ci
 ```
 
-Direnv loads the dev shell from `.envrc`, which provides Zig 0.17.1, `ziglint`, and `resvg`. `just ci` runs what CI runs: `just test` and `just lint`. `just test` runs the unit tests and the corpus suite. `just bench` runs the testingx benchmark suite in ReleaseFast, and `just bench-smoke` runs every row once. `just render diagram.mmd -o out.svg` runs the CLI through `zig build run --`, and `just cli` installs it to `zig-out/bin/mermaid`.
+Direnv loads the dev shell from `.envrc`, which provides Zig 0.17.1, `ziglint`, and `resvg`. `just ci` runs what CI runs: `just test`, `just bench-smoke`, and `just lint`. `just test` runs the unit tests and the corpus suite. `just bench` runs the testingx benchmark suite in ReleaseFast, and `just bench-smoke` runs every row once. `just render diagram.mmd -o out.svg` runs the CLI through `zig build run --`, and `just cli` installs it to `zig-out/bin/mermaid`.
 
 ## License
 
