@@ -276,6 +276,6 @@ test "corpus: frontmatter titles render visibly" {
             checked += 1;
         }
     }
-    // The pinned docs corpus has ten frontmatter title examples.
-    try testing.expectEqual(@as(usize, 10), checked);
+    // The pinned docs corpus has eleven frontmatter title examples.
+    try testing.expectEqual(@as(usize, 11), checked);
 }
