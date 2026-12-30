@@ -137,6 +137,22 @@ test "svg consumer: every official output parses and paints with pinned svg+font
 
 test "svg consumer: transparent custom theme output has no unsupported features" {
     const gpa = testing.allocator;
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const font_path = testing.environ.getPosix("MERMAID_TEST_FONT") orelse {
+        print("MERMAID_TEST_FONT is not set; run inside the dev shell\n", .{});
+        return error.TestUnexpectedResult;
+    };
+    const font_bytes = try Io.Dir.cwd().readFileAlloc(
+        testing.io,
+        font_path,
+        arena,
+        .limited(32 << 20),
+    );
+    var font_ctx: FontContext = .{ .face = .{ .bytes = font_bytes } };
+    const fonts: svg.Document.Fonts = .{ .context = &font_ctx, .select = selectFont };
+
     var th = mermaid.theme.Theme.default;
     th.show_background = false;
     th.background = .{ .r = 0x1D, .g = 0x1F, .b = 0x21, .a = 1.0 };
@@ -152,8 +168,13 @@ test "svg consumer: transparent custom theme output has no unsupported features"
     try testing.expect(mem.find(u8, rendered, "fill=\"#ffffff\"") == null);
     try testing.expectStringStartsWith(rendered, "<svg ");
 
-    var document: svg.Document = try .parse(gpa, rendered, .{});
+    var document: svg.Document = try .parse(gpa, rendered, .{ .fonts = fonts });
     defer document.deinit(gpa);
-    try testing.expectEqual(@as(usize, 0), document.unsupported.count());
+    if (document.unsupported.count() != 0) {
+        print("svg consumer transparent theme: unsupported features {any}\n", .{
+            document.unsupported,
+        });
+        return error.UnsupportedFeature;
+    }
     try testing.expect(document.width > 0 and document.height > 0);
 }
