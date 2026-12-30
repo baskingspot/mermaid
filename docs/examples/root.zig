@@ -15,7 +15,7 @@ const pipeline_source =
 test "render a diagram" {
     const bytes = try mermaid.render(testing.allocator, pipeline_source, .{});
     defer testing.allocator.free(bytes);
-    try testing.expect(std.mem.startsWith(u8, bytes, "<svg "));
+    try testing.expectStringStartsWith(bytes, "<svg ");
     try testing.expect(std.mem.find(u8, bytes, ">Read</text>") != null);
     try testing.expect(std.mem.find(u8, bytes, ">Write</text>") != null);
 }
@@ -27,8 +27,8 @@ test "write to a writer" {
     defer out.deinit();
     try mermaid.renderTo(arena_state.allocator(), &out.writer, pipeline_source, .{});
     const bytes = out.written();
-    try testing.expect(std.mem.startsWith(u8, bytes, "<svg "));
-    try testing.expect(std.mem.endsWith(u8, bytes, "</svg>"));
+    try testing.expectStringStartsWith(bytes, "<svg ");
+    try testing.expectStringEndsWith(bytes, "</svg>");
 
     const owned = try mermaid.render(testing.allocator, pipeline_source, .{});
     defer testing.allocator.free(owned);
@@ -47,7 +47,7 @@ test "set options" {
     try testing.expectEqual(@as(usize, 100), opts.limits.max_edges);
     const bytes = try mermaid.render(testing.allocator, "pie\n\"Only\" : 1\n", opts);
     defer testing.allocator.free(bytes);
-    try testing.expect(std.mem.startsWith(u8, bytes, "<svg "));
+    try testing.expectStringStartsWith(bytes, "<svg ");
     try testing.expect(std.mem.find(u8, bytes, ">Only</text>") != null);
     try testing.expect(std.mem.find(u8, bytes, "fill=\"#ffffff\"") == null);
 }
@@ -128,7 +128,7 @@ test "supply a measurer" {
     try testing.expectEqual(@as(f32, 40), measurer.width("Hello", 16, .{}));
     const bytes = try mermaid.render(testing.allocator, pipeline_source, opts);
     defer testing.allocator.free(bytes);
-    try testing.expect(std.mem.startsWith(u8, bytes, "<svg "));
+    try testing.expectStringStartsWith(bytes, "<svg ");
 }
 
 test "default metrics" {
@@ -166,7 +166,7 @@ test "build a scene and write SVG" {
     var writer: Io.Writer = .fixed(&buffer);
     try mermaid.svg.write(&sc, &writer);
     const bytes = writer.buffered();
-    try testing.expect(std.mem.startsWith(u8, bytes, "<svg "));
+    try testing.expectStringStartsWith(bytes, "<svg ");
     try testing.expect(std.mem.find(u8, bytes, "<title>Example</title>") != null);
     try testing.expect(std.mem.find(u8, bytes, ">scene</text>") != null);
 }
