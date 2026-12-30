@@ -93,6 +93,7 @@ pub const Entity = struct {
     classes: []const []const u8,
     styles: []const []const u8,
     explicit: bool,
+
     pub fn init(id: []const u8, label: []const u8) Entity {
         return .{
             .id = id,
@@ -122,6 +123,7 @@ pub const Boundary = struct {
     members: []const []const u8,
     classes: []const []const u8,
     styles: []const []const u8,
+
     pub fn init(id: []const u8, label: []const u8) Boundary {
         return .{
             .id = id,
@@ -150,6 +152,7 @@ pub const Relationship = struct {
     styles: []const []const u8,
     animate: bool,
     animation: ?[]const u8,
+
     pub fn init(id: []const u8, source: []const u8, target: []const u8) Relationship {
         return .{
             .id = id,
@@ -184,6 +187,7 @@ pub const Model = struct {
     title: ?[]const u8,
     acc_title: ?[]const u8,
     acc_descr: ?[]const u8,
+
     pub const empty: Model = .{
         .direction = .LR,
         .entities = &.{},

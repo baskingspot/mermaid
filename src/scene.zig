@@ -107,14 +107,12 @@ pub const Scene = struct {
     title: ?[]const u8,
     desc: ?[]const u8,
 
-    pub const default_font_family = "\"trebuchet ms\", verdana, arial, sans-serif";
-
     pub fn init(view_box: Rect) Scene {
         return .{
             .view_box = view_box,
             .items = &.{},
             .background = null,
-            .font_family = default_font_family,
+            .font_family = "\"trebuchet ms\", verdana, arial, sans-serif",
             .title = null,
             .desc = null,
         };

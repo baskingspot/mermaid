@@ -53,6 +53,7 @@ pub const Card = struct {
 pub const Section = struct {
     node: Card,
     items: []const Card,
+
     pub fn init(node: Card) Section {
         return .{
             .node = node,
@@ -63,6 +64,7 @@ pub const Section = struct {
 
 pub const Model = struct {
     sections: []const Section,
+
     pub const empty: Model = .{
         .sections = &.{},
     };

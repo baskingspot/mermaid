@@ -103,6 +103,7 @@ pub const Model = struct {
     subsets: []const Subset,
     text_nodes: []const TextNode,
     styles: []const Style,
+
     pub const empty: Model = .{
         .title = null,
         .subsets = &.{},

@@ -38,10 +38,13 @@ const show_lines = [_][]const u8{
 };
 
 pub const Model = struct {
-    /// Optional `title` lin,
+    /// Optional `title` line; shown as a subtitle above the version line.
+    title: ?[]const u8,
     acc_title: ?[]const u8,
     acc_descr: ?[]const u8,
-    /// `info showInfo`:,
+    /// `info showInfo`: show the extra renderer detail lines.
+    show_info: bool,
+
     pub const empty: Model = .{
         .title = null,
         .acc_title = null,

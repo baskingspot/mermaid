@@ -71,19 +71,15 @@ pub const Model = struct {
     title: ?[]const u8,
     acc_title: ?[]const u8,
     acc_descr: ?[]const u8,
-    /// Items per domain, indexed by `@intFromEnu,
+    /// Items per domain, indexed by `@intFromEnum(Domain)`.
+    items: [domain_count][]const []const u8,
     transitions: []const Transition,
+
     pub const empty: Model = .{
         .title = null,
         .acc_title = null,
         .acc_descr = null,
-        .items = .{
-            empty_items,
-            empty_items,
-            empty_items,
-            empty_items,
-            empty_items,
-        },
+        .items = .{ empty_items, empty_items, empty_items, empty_items, empty_items },
         .transitions = &.{},
     };
 };

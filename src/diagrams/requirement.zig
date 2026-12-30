@@ -104,6 +104,7 @@ pub const Requirement = struct {
     verify_method: ?VerifyMethod,
     classes: []const []const u8,
     styles: []const []const u8,
+
     pub fn init(name: []const u8, kind: RequirementType) Requirement {
         return .{
             .name = name,
@@ -124,6 +125,7 @@ pub const Element = struct {
     doc_ref: []const u8,
     classes: []const []const u8,
     styles: []const []const u8,
+
     pub fn init(name: []const u8) Element {
         return .{
             .name = name,
@@ -155,6 +157,7 @@ pub const Model = struct {
     title: ?[]const u8,
     acc_title: ?[]const u8,
     acc_descr: ?[]const u8,
+
     pub const empty: Model = .{
         .direction = .TB,
         .requirements = &.{},

@@ -54,18 +54,22 @@ const kind_names = [_][]const u8{ "UI", "Processor", "Command", "Read Model", "E
 pub const Frame = struct {
     /// Frame number as written, for example "01".
     id: []const u8,
-    /// Numeric frame,
+    /// Numeric frame id used to order grid columns.
+    number: u64,
     kind: Kind,
     /// Qualified name as written, for example "Inventory.AddItem".
     entity: []const u8,
     namespace: ?[]const u8,
     name: []const u8,
     reset: bool,
-    /// Explicit `->>` source frame i,
+    /// Explicit `->>` source frame ids; borrow `text`.
+    sources: []const []const u8,
     data_ref: ?[]const u8,
     inline_data: ?[]const u8,
     data_type: ?[]const u8,
-    /// Resolved data conte,
+    /// Resolved data content: inline data or the referenced data block.
+    data: ?[]const u8,
+
     pub fn init(id: []const u8, entity: []const u8) Frame {
         return .{
             .id = id,
@@ -102,6 +106,7 @@ pub const Model = struct {
     frames: []const Frame,
     data_blocks: []const DataBlock,
     relations: []const Relation,
+
     pub const empty: Model = .{
         .title = null,
         .acc_title = null,

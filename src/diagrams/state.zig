@@ -49,6 +49,7 @@ pub const Note = struct {
     target: ?u32,
     side: Side,
     text: []const u8,
+
     pub fn init(text: []const u8) Note {
         return .{
             .text = text,
@@ -62,6 +63,7 @@ pub const Region = struct {
     states: []const u32,
     transitions: []const Transition,
     notes: []const Note,
+
     pub const empty: Region = .{
         .states = &.{},
         .transitions = &.{},
@@ -77,6 +79,7 @@ pub const StateInfo = struct {
     scope: ?u32,
     css: []const []const u8,
     styles: []const []const u8,
+
     pub fn init(id: []const u8, label: []const u8) StateInfo {
         return .{
             .id = id,
@@ -94,6 +97,7 @@ pub const Scope = struct {
     parent_state: ?u32,
     direction: Direction,
     regions: []const Region,
+
     pub const empty: Scope = .{
         .parent_state = null,
         .direction = .TB,
@@ -112,6 +116,7 @@ pub const Model = struct {
     class_defs: []const ClassDef,
     title: ?[]const u8,
     desc: ?[]const u8,
+
     pub const empty: Model = .{
         .states = &.{},
         .scopes = &.{},
@@ -399,7 +404,7 @@ fn parseChannel(raw: []const u8) ?u8 {
 }
 
 fn resolveStyle(arena: Allocator, m: *const Model, s: StateInfo) !Style {
-    var style: Style = .empty;
+    var style: Style = .{};
     for (m.class_defs) |def| {
         if (mem.eql(u8, def.name, "default")) try applyStyle(arena, &style, def.raw);
     }

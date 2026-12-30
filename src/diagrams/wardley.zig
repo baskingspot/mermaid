@@ -97,6 +97,7 @@ pub const Node = struct {
     inertia: bool,
     strategy: ?SourceStrategy,
     pipeline_parent: bool,
+
     pub fn init(id: []const u8, label: []const u8, visibility: f32, evolution: f32) Node {
         return .{
             .id = id,
@@ -120,6 +121,7 @@ pub const Link = struct {
     flow: LinkFlow,
     dashed: bool,
     label: ?[]const u8,
+
     pub fn init(source: []const u8, target: []const u8) Link {
         return .{
             .source = source,
@@ -179,6 +181,7 @@ pub const Model = struct {
     annotations: []const Annotation,
     accelerators: []const Force,
     deaccelerators: []const Force,
+
     pub const empty: Model = .{
         .title = null,
         .acc_title = null,

@@ -97,6 +97,7 @@ pub const Model = struct {
     acc_descr: ?[]const u8,
     nodes: []const Node,
     links: []const Link,
+
     pub const empty: Model = .{
         .title = null,
         .acc_title = null,

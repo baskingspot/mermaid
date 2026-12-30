@@ -70,8 +70,11 @@ pub const Config = struct {
     main_branch_order: i32,
     show_branches: bool,
     show_commit_label: bool,
-    /// Parsed for completeness; scene t,
+    /// Parsed for completeness; scene text has no rotation so layout draws
+    /// labels level.
+    rotate_commit_label: bool,
     parallel_commits: bool,
+
     pub const empty: Config = .{
         .main_branch_name = "main",
         .main_branch_order = 0,
@@ -93,13 +96,16 @@ pub const Commit = struct {
     id: []const u8,
     message: []const u8,
     tags: []const []const u8,
-    /// Effective symbol type f,
+    /// Effective symbol type for normal commits; merges and cherry-picks keep
+    /// their own kind here and put an explicit `type` in `custom_type`.
+    kind: CommitType,
     custom_type: ?CommitType,
     has_custom_id: bool,
     branch: u32,
     seq: u32,
     parents: [2]u32,
     parent_count: u2,
+
     pub fn init(id: []const u8) Commit {
         return .{
             .id = id,
@@ -125,12 +131,13 @@ pub const Model = struct {
     branches: []const Branch,
     commits: []const Commit,
     main_branch: u32,
+
     pub const empty: Model = .{
         .title = null,
         .acc_title = null,
         .acc_descr = null,
         .direction = .lr,
-        .config = Config.empty,
+        .config = .{},
         .branches = &.{},
         .commits = &.{},
         .main_branch = 0,

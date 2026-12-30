@@ -122,6 +122,7 @@ pub const Style = struct {
     text_color: StyleValue,
     stroke_width: ?f32,
     dash: ?[]const f32,
+
     pub const empty: Style = .{
         .fill = .unset,
         .stroke = .unset,
@@ -136,12 +137,17 @@ pub const Block = struct {
     label: []const u8,
     kind: Kind,
     shape: Shape,
-    /// Columns occ,
-    /// Grid width for,
-    /// Bitmask of `righ,
-    /// Indices into `Model.blo,
+    /// Columns occupied in the parent grid (minimum 1).
+    span: u32,
+    /// Grid width for this block's children; 0 is `columns auto` (one row).
+    columns: u32,
+    /// Bitmask of `right=1, left=2, up=4, down=8` for block arrows.
+    arrow_mask: u8,
+    /// Indices into `Model.blocks`.
+    children: []const u32,
     classes: []const []const u8,
     style: Style,
+
     pub fn init(id: []const u8, label: []const u8) Block {
         return .{
             .id = id,
@@ -153,7 +159,7 @@ pub const Block = struct {
             .arrow_mask = 0,
             .children = &.{},
             .classes = &.{},
-            .style = Style.empty,
+            .style = .{},
         };
     }
 };
@@ -167,6 +173,7 @@ pub const Edge = struct {
     end_arrow: ArrowKind,
     thick: bool,
     dotted: bool,
+
     pub fn init(start: u32, end: u32) Edge {
         return .{
             .start = start,
@@ -190,6 +197,7 @@ pub const Model = struct {
     blocks: []const Block,
     edges: []const Edge,
     class_defs: []const ClassDef,
+
     pub fn init(blocks: []const Block) Model {
         return .{
             .blocks = blocks,

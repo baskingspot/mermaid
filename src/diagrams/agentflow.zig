@@ -129,24 +129,22 @@ pub const Vertex = struct {
     id: []const u8,
     label: []const u8,
     label_type: LabelType,
-    /// Canonical shape name after al,
+    /// Canonical shape name after aliasing and normalization: `roundedRect`,
+    /// `subroutine`, `lean-right`, `diamond`, `lin-doc`, `hexagon`, `hex`,
+    /// `connector`, `collapsedGroup` (or an allowed flowchart fallback).
+    shape: []const u8,
     kind: VertexKind,
     is_connector: bool,
-    /// Raw authored `shape` metadata,
-    /// Shape selected by bracket s,
+    /// Raw authored `shape` metadata value, before aliasing/normalizing.
+    authored_shape: ?[]const u8,
+    /// Shape selected by bracket syntax (`["..."]`, `{...}`, ...).
+    syntax_shape: ?[]const u8,
     metadata: std.ArrayList(MetaEntry),
     classes: std.ArrayList([]const u8),
     styles: std.ArrayList([]const u8),
     line: u32,
     placeholder: bool,
 
-    pub fn meta(self: *const Vertex, key: []const u8) ?[]const u8 {
-        return metaValue(self.metadata.items, key);
-    }
-
-    pub fn isToolDefinition(self: *const Vertex) bool {
-        return !self.is_connector and self.kind == .tool;
-    }
     pub fn init(id: []const u8) Vertex {
         return .{
             .id = id,
@@ -164,6 +162,14 @@ pub const Vertex = struct {
             .placeholder = false,
         };
     }
+
+    pub fn meta(self: *const Vertex, key: []const u8) ?[]const u8 {
+        return metaValue(self.metadata.items, key);
+    }
+
+    pub fn isToolDefinition(self: *const Vertex) bool {
+        return !self.is_connector and self.kind == .tool;
+    }
 };
 
 pub const Subgraph = struct {
@@ -172,18 +178,14 @@ pub const Subgraph = struct {
     metadata: std.ArrayList(MetaEntry),
     classes: std.ArrayList([]const u8),
     styles: std.ArrayList([]const u8),
-    /// Direct members in first-referenc,
-    /// Dense source-order slot of th,
+    /// Direct members in first-reference order: leaf ids and/or nested flow
+    /// ids. Leaf ids appear in at most one flow.
+    nodes: []const []const u8,
+    /// Dense source-order slot of the flow declaration (parents before
+    /// children; collapsed flows keep their slot).
+    declaration_index: u32,
     line: u32,
 
-    pub fn meta(self: *const Subgraph, key: []const u8) ?[]const u8 {
-        return metaValue(self.metadata.items, key);
-    }
-
-    pub fn isCollapsed(self: *const Subgraph) bool {
-        const view = self.meta("view") orelse return false;
-        return mem.eql(u8, view, "collapsed");
-    }
     pub fn init(id: []const u8) Subgraph {
         return .{
             .id = id,
@@ -195,6 +197,15 @@ pub const Subgraph = struct {
             .declaration_index = 0,
             .line = 0,
         };
+    }
+
+    pub fn meta(self: *const Subgraph, key: []const u8) ?[]const u8 {
+        return metaValue(self.metadata.items, key);
+    }
+
+    pub fn isCollapsed(self: *const Subgraph) bool {
+        const view = self.meta("view") orelse return false;
+        return mem.eql(u8, view, "collapsed");
     }
 };
 
@@ -231,9 +242,6 @@ pub const Edge = struct {
     interpolate: ?[]const u8,
     line: u32,
 
-    pub fn meta(self: *const Edge, key: []const u8) ?[]const u8 {
-        return metaValue(self.metadata.items, key);
-    }
     pub fn init(id: []const u8, start: []const u8, end: []const u8) Edge {
         return .{
             .id = id,
@@ -253,11 +261,16 @@ pub const Edge = struct {
             .line = 0,
         };
     }
+
+    pub fn meta(self: *const Edge, key: []const u8) ?[]const u8 {
+        return metaValue(self.metadata.items, key);
+    }
 };
 
 pub const ClassDef = struct {
     id: []const u8,
     styles: std.ArrayList([]const u8),
+
     pub fn init(id: []const u8) ClassDef {
         return .{
             .id = id,
@@ -289,6 +302,7 @@ pub const Diagnostic = struct {
     node_id: ?[]const u8,
     edge_id: ?[]const u8,
     line: u32,
+
     pub fn init(id: DiagnosticId, severity: Severity, message: []const u8) Diagnostic {
         return .{
             .id = id,
@@ -305,20 +319,46 @@ pub const Model = struct {
     direction: Direction,
     vertices: []Vertex,
     edges: []Edge,
-    /// Flows in completion ord,
+    /// Flows in completion order: nested flows close before their parent.
+    subgraphs: []Subgraph,
     classes: []ClassDef,
-    /// Connector ids in declaration order (a,
+    /// Connector ids in declaration order (also present in `vertices` with
+    /// `is_connector = true`).
+    connectors: []const []const u8,
     diagnostics: []const Diagnostic,
     acc_title: ?[]const u8,
     acc_description: ?[]const u8,
     default_link_style: ?[]const u8,
     default_interpolate: ?[]const u8,
 
-    // Lookup-only indexes; never iter,
+    // Lookup-only indexes; never iterated for output.
+    vertex_index: StringMap(u32),
     edge_index: StringMap(u32),
     subgraph_index: StringMap(u32),
     class_index: StringMap(u32),
-    /// Parent flow of every member id (leaf or,
+    /// Parent flow of every member id (leaf or nested flow), derived with the
+    /// containment-cycle guard. Lookup only.
+    parent_of: StringMap([]const u8),
+
+    pub const empty: Model = .{
+        .direction = .TB,
+        .vertices = &.{},
+        .edges = &.{},
+        .subgraphs = &.{},
+        .classes = &.{},
+        .connectors = &.{},
+        .diagnostics = &.{},
+        .acc_title = null,
+        .acc_description = null,
+        .default_link_style = null,
+        .default_interpolate = null,
+        .vertex_index = .empty,
+        .edge_index = .empty,
+        .subgraph_index = .empty,
+        .class_index = .empty,
+        .parent_of = .empty,
+    };
+
     pub fn findVertex(self: *const Model, id: []const u8) ?*const Vertex {
         const index = self.vertex_index.get(id) orelse return null;
         return &self.vertices[index];
@@ -360,24 +400,6 @@ pub const Model = struct {
         }
         return false;
     }
-    pub const empty: Model = .{
-        .direction = .TB,
-        .vertices = &.{},
-        .edges = &.{},
-        .subgraphs = &.{},
-        .classes = &.{},
-        .connectors = &.{},
-        .diagnostics = &.{},
-        .acc_title = null,
-        .acc_description = null,
-        .default_link_style = null,
-        .default_interpolate = null,
-        .vertex_index = .empty,
-        .edge_index = .empty,
-        .subgraph_index = .empty,
-        .class_index = .empty,
-        .parent_of = .empty,
-    };
 };
 
 pub const allowed_shapes = [_][]const u8{

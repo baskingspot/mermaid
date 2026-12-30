@@ -117,6 +117,7 @@ pub const Element = struct {
     fill_color: ?scene.Color,
     stroke_color: ?scene.Color,
     text_color: ?scene.Color,
+
     pub fn init(alias: []const u8, label: []const u8, kind: Kind) Element {
         return .{
             .alias = alias,
@@ -147,6 +148,7 @@ pub const Boundary = struct {
     fill_color: ?scene.Color,
     stroke_color: ?scene.Color,
     text_color: ?scene.Color,
+
     pub fn init(alias: []const u8, label: []const u8) Boundary {
         return .{
             .alias = alias,
@@ -189,6 +191,7 @@ pub const Rel = struct {
     offset_y: i32,
     line_color: ?scene.Color,
     text_color: ?scene.Color,
+
     pub fn init(from: []const u8, to: []const u8) Rel {
         return .{
             .from = from,
@@ -218,6 +221,7 @@ pub const Model = struct {
     rels: []const Rel,
     shape_in_row: u32,
     boundary_in_row: u32,
+
     pub const empty: Model = .{
         .c4_type = "",
         .title = null,

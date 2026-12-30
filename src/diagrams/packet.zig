@@ -79,6 +79,7 @@ pub const Model = struct {
     acc_title: ?[]const u8,
     acc_descr: ?[]const u8,
     fields: []const Field,
+
     pub const empty: Model = .{
         .title = null,
         .acc_title = null,

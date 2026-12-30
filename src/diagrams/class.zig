@@ -54,6 +54,7 @@ pub const Relation = struct {
     card1: ?[]const u8,
     card2: ?[]const u8,
     label: ?[]const u8,
+
     pub fn init(from: u32, to: u32) Relation {
         return .{
             .from = from,
@@ -94,6 +95,7 @@ pub const ClassInfo = struct {
     css: []const []const u8,
     styles: []const []const u8,
     namespace: ?u32,
+
     pub fn init(id: []const u8, label: []const u8) ClassInfo {
         return .{
             .id = id,
@@ -117,6 +119,7 @@ pub const Model = struct {
     direction: Direction,
     title: ?[]const u8,
     desc: ?[]const u8,
+
     pub const empty: Model = .{
         .classes = &.{},
         .relations = &.{},
@@ -407,7 +410,7 @@ fn parseChannel(raw: []const u8) ?u8 {
 }
 
 fn resolveStyle(arena: Allocator, m: *const Model, c: ClassInfo) !Style {
-    var style: Style = .empty;
+    var style: Style = .{};
     for (m.class_defs) |def| {
         if (mem.eql(u8, def.name, "default")) try applyStyle(arena, &style, def.raw);
     }

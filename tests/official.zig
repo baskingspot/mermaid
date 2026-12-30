@@ -37,8 +37,8 @@ fn loadPairs(arena: mem.Allocator) ![]Pair {
     var pairs: std.ArrayList(Pair) = .empty;
     for (diagrams.array.items) |entry| {
         const name = entry.string;
-        const source_path = try mem.print(arena, "corpus/official/{s}.mmd", .{name});
-        const reference_path = try mem.print(arena, "corpus/official/{s}_official.svg", .{name});
+        const source_path = try arena.print("corpus/official/{s}.mmd", .{name});
+        const reference_path = try arena.print("corpus/official/{s}_official.svg", .{name});
         try pairs.append(arena, .{
             .name = name,
             .source = try Io.Dir.cwd().readFileAlloc(
@@ -323,8 +323,8 @@ test "official: resvg renders our output with the pinned font" {
     for (pairs) |pair| {
         const rendered = try mermaid.render(gpa, pair.source, .{});
         defer gpa.free(rendered);
-        const svg_path = try mem.print(arena, "zig-out/visual/{s}.svg", .{pair.name});
-        const png_path = try mem.print(arena, "zig-out/visual/{s}.png", .{pair.name});
+        const svg_path = try arena.print("zig-out/visual/{s}.svg", .{pair.name});
+        const png_path = try arena.print("zig-out/visual/{s}.png", .{pair.name});
         try Io.Dir.cwd().writeFile(testing.io, .{ .sub_path = svg_path, .data = rendered });
 
         const run = try std.process.run(gpa, testing.io, .{

@@ -123,6 +123,7 @@ pub const Task = struct {
     crit: bool,
     milestone: bool,
     vert: bool,
+
     pub fn init(name: []const u8, id: []const u8, section: u32, end_raw: []const u8) Task {
         return .{
             .name = name,
@@ -149,12 +150,15 @@ pub const Model = struct {
     today_marker: ?[]const u8,
     inclusive_end_dates: bool,
     top_axis: bool,
-    /// d3 week start for `,
-    /// First day of an exc,
+    /// d3 week start for `tickInterval` weeks: 0 = Sunday .. 6 = Saturday.
+    weekday_start: u8,
+    /// First day of an excluded `weekends` run: 5 = Friday, 6 = Saturday.
+    weekend_start: u8,
     excludes: []const []const u8,
     includes: []const []const u8,
     sections: []const Section,
     tasks: []const Task,
+
     pub const empty: Model = .{
         .title = null,
         .acc_title = null,

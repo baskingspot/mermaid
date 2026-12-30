@@ -74,12 +74,16 @@ pub const NodeKind = enum { section, leaf };
 pub const Node = struct {
     name: []const u8,
     kind: NodeKind,
-    /// Leaf value;,
-    /// Sum of the l,
+    /// Leaf value; zero for sections.
+    value: f64,
+    /// Sum of the leaf values under this node.
+    total: f64,
     children: []const u32,
     depth: u32,
     class_name: ?[]const u8,
-    /// Resolved `classDef` declar,
+    /// Resolved `classDef` declarations for `class_name`.
+    props: []const StyleProp,
+
     pub fn init(name: []const u8, kind: NodeKind) Node {
         return .{
             .name = name,
@@ -100,6 +104,7 @@ pub const Model = struct {
     acc_descr: ?[]const u8,
     nodes: []const Node,
     roots: []const u32,
+
     pub const empty: Model = .{
         .title = null,
         .acc_title = null,

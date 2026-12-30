@@ -64,6 +64,7 @@ pub const Point = struct {
     x: f32,
     y: f32,
     style: PointStyle,
+
     pub fn init(label: []const u8, x: f32, y: f32) Point {
         return .{
             .label = label,
@@ -88,9 +89,11 @@ pub const Model = struct {
     x_high: ?[]const u8,
     y_low: ?[]const u8,
     y_high: ?[]const u8,
-    /// Quadrant 1 is top right, 2,
+    /// Quadrant 1 is top right, 2 top left, 3 bottom left, 4 bottom right.
+    quadrants: [4]?[]const u8,
     points: []const Point,
     classes: []const ClassDef,
+
     pub const empty: Model = .{
         .title = null,
         .acc_title = null,

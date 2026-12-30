@@ -38,7 +38,10 @@ pub const Node = struct {
 };
 
 pub const Model = struct {
-    /// Preorder: `nodes[0]` is th,
+    /// Preorder: `nodes[0]` is the effect. A node's subtree ends at the next
+    /// node whose depth is not greater than its own.
+    nodes: []const Node,
+
     pub const empty: Model = .{
         .nodes = &.{},
     };

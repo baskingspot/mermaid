@@ -35,12 +35,17 @@ pub const Node = struct {
     /// Display name without surrounding quotes or the trailing directory slash.
     name: []const u8,
     node_type: NodeType,
-    /// Indentation w,
-    /// Zero-based t,
-    /// Index into `M,
+    /// Indentation width as written; box-drawing rows expand to 4 spaces per depth.
+    indent: u32,
+    /// Zero-based tree depth derived from the indentation stack.
+    depth: u32,
+    /// Index into `Model.nodes`, or `no_parent` for top-level rows.
+    parent: u32,
     css_class: ?[]const u8,
-    /// Raw `icon(name)` an,
+    /// Raw `icon(name)` annotation; `"none"` hides the row's icon.
+    icon: ?[]const u8,
     description: ?[]const u8,
+
     pub fn init(name: []const u8) Node {
         return .{
             .name = name,
@@ -60,6 +65,7 @@ pub const Model = struct {
     acc_title: ?[]const u8,
     acc_descr: ?[]const u8,
     nodes: []const Node,
+
     pub const empty: Model = .{
         .title = null,
         .acc_title = null,

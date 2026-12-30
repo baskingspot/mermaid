@@ -60,7 +60,7 @@ test "svg consumer: every official output parses and paints with pinned svg+font
     var checked: usize = 0;
     for (diagrams.array.items) |entry| {
         const name = entry.string;
-        const source_path = try mem.print(arena, "corpus/official/{s}.mmd", .{name});
+        const source_path = try arena.print("corpus/official/{s}.mmd", .{name});
         const source = try Io.Dir.cwd().readFileAlloc(
             testing.io,
             source_path,

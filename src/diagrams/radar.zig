@@ -86,6 +86,7 @@ pub const ChartOptions = struct {
     max: ?f64,
     min: f64,
     graticule: Graticule,
+
     pub const empty: ChartOptions = .{
         .show_legend = true,
         .ticks = 5,
@@ -102,13 +103,14 @@ pub const Model = struct {
     axes: []const Axis,
     curves: []const Curve,
     options: ChartOptions,
+
     pub const empty: Model = .{
         .title = null,
         .acc_title = null,
         .acc_descr = null,
         .axes = &.{},
         .curves = &.{},
-        .options = ChartOptions.empty,
+        .options = .{},
     };
 };
 

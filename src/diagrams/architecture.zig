@@ -78,6 +78,7 @@ pub const Edge = struct {
     lhs_into: bool,
     rhs_into: bool,
     label: ?[]const u8,
+
     pub fn init(lhs: u32, rhs: u32, lhs_side: Side, rhs_side: Side) Edge {
         return .{
             .lhs = lhs,
@@ -110,6 +111,7 @@ pub const Model = struct {
     edges: []const Edge,
     aligns: []const Align,
     decl_order: []const DeclItem,
+
     pub const empty: Model = .{
         .title = null,
         .acc_title = null,

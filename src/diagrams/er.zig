@@ -49,9 +49,10 @@ pub const Attribute = struct {
     keys: []const []const u8,
     keys_text: []const u8,
     comment: ?[]const u8,
-    pub fn init(type: []const u8, name: []const u8) Attribute {
+
+    pub fn init(type_: []const u8, name: []const u8) Attribute {
         return .{
-            .type = type,
+            .type = type_,
             .name = name,
             .keys = &.{},
             .keys_text = "",
@@ -66,6 +67,7 @@ pub const Entity = struct {
     attributes: []const Attribute,
     css: []const []const u8,
     styles: []const []const u8,
+
     pub fn init(id: []const u8, label: []const u8) Entity {
         return .{
             .id = id,
@@ -84,6 +86,7 @@ pub const Relationship = struct {
     right: Cardinality,
     identification: Identification,
     label: []const u8,
+
     pub fn init(
         from: u32,
         to: u32,
@@ -107,6 +110,7 @@ pub const Subgraph = struct {
     title: []const u8,
     parent: ?u32,
     members: []const u32,
+
     pub fn init(id: []const u8, title: []const u8) Subgraph {
         return .{
             .id = id,
@@ -130,6 +134,7 @@ pub const Model = struct {
     direction: Direction,
     title: ?[]const u8,
     desc: ?[]const u8,
+
     pub const empty: Model = .{
         .entities = &.{},
         .relationships = &.{},
@@ -413,7 +418,7 @@ fn parseChannel(raw: []const u8) ?u8 {
 }
 
 fn resolveStyle(arena: Allocator, m: *const Model, e: Entity) !Style {
-    var style: Style = .empty;
+    var style: Style = .{};
     for (m.class_defs) |def| {
         if (mem.eql(u8, def.name, "default")) try applyStyle(arena, &style, def.raw);
     }

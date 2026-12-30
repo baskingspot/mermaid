@@ -66,6 +66,7 @@ pub const SeriesKind = enum { bar, line };
 pub const DataPoint = struct {
     value: f64,
     label: []const u8,
+
     pub fn init(value: f64) DataPoint {
         return .{
             .value = value,
@@ -78,6 +79,7 @@ pub const Series = struct {
     title: []const u8,
     kind: SeriesKind,
     points: []const DataPoint,
+
     pub fn init(kind: SeriesKind, points: []const DataPoint) Series {
         return .{
             .kind = kind,
@@ -99,6 +101,7 @@ pub const YAxis = struct {
     title: []const u8,
     min: ?f64,
     max: ?f64,
+
     pub const empty: YAxis = .{
         .title = "",
         .min = null,
@@ -114,13 +117,14 @@ pub const Model = struct {
     x_axis: XAxis,
     y_axis: YAxis,
     series: []const Series,
+
     pub const empty: Model = .{
         .title = null,
         .acc_title = null,
         .acc_descr = null,
         .orientation = .vertical,
         .x_axis = .{ .unset = .{} },
-        .y_axis = YAxis.empty,
+        .y_axis = .{},
         .series = &.{},
     };
 };

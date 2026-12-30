@@ -76,6 +76,7 @@ pub const Node = struct {
     max: ?u32,
     child_start: u32,
     child_count: u32,
+
     pub fn init(kind: NodeKind) Node {
         return .{
             .kind = kind,
@@ -103,6 +104,7 @@ pub const Model = struct {
     nodes: []const Node,
     children: []const u32,
     rules: []const Rule,
+
     pub const empty: Model = .{
         .notation = .ebnf,
         .title = null,

@@ -40,9 +40,12 @@ pub const Direction = enum { lr, td };
 pub const Period = struct {
     /// Borrows the parsed `text`.
     text: []const u8,
-    /// Start and length of,
+    /// Start and length of this period's events in `Model.events`.
+    event_start: usize,
     event_count: usize,
-    /// Index into `Mo,
+    /// Index into `Model.sections`, or -1 for periods before the first section.
+    section: i32,
+
     pub fn init(text: []const u8) Period {
         return .{
             .text = text,
@@ -61,6 +64,7 @@ pub const Model = struct {
     sections: []const []const u8,
     periods: []const Period,
     events: []const []const u8,
+
     pub const empty: Model = .{
         .title = null,
         .acc_title = null,
@@ -347,7 +351,7 @@ const Label = struct {
 
 const TextStyle = struct {
     size: f32,
-    style: Style = .empty,
+    style: Style = .{},
     max_width: f32,
     line_step: f32,
 };

@@ -74,6 +74,7 @@ pub const Model = struct {
     acc_descr: ?[]const u8,
     show_data: bool,
     slices: []const Slice,
+
     pub const empty: Model = .{
         .title = null,
         .acc_title = null,

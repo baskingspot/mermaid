@@ -36,10 +36,13 @@ pub const Node = struct {
     /// Label text with delimiters and quotes removed; `<br/>` and newlines stay.
     text: []const u8,
     shape: Shape,
-    /// Zero-based n,
-    /// Index into `M,
+    /// Zero-based nesting depth; the root is 0.
+    depth: u32,
+    /// Index into `Model.nodes`, or `no_parent` for the root.
+    parent: u32,
     icon: ?[]const u8,
     class: ?[]const u8,
+
     pub fn init(node_id: []const u8, text: []const u8) Node {
         return .{
             .node_id = node_id,
@@ -55,6 +58,7 @@ pub const Node = struct {
 
 pub const Model = struct {
     nodes: []const Node,
+
     pub const empty: Model = .{
         .nodes = &.{},
     };
