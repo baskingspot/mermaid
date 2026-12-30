@@ -2,6 +2,8 @@
 //! and renders deterministically.
 
 const std = @import("std");
+const print = std.debug.print;
+const Io = std.Io;
 const mem = std.mem;
 const testing = std.testing;
 
@@ -56,7 +58,7 @@ const example_total: usize = 522;
 fn readDocs(arena: mem.Allocator, file: []const u8) ![]const std.json.Value {
     var path_buf: [128]u8 = undefined;
     const path = try mem.print(&path_buf, "corpus/mermaid-12.1.0/docs/{s}", .{file});
-    const bytes = try std.Io.Dir.cwd().readFileAlloc(
+    const bytes = try Io.Dir.cwd().readFileAlloc(
         testing.io,
         path,
         arena,
@@ -131,7 +133,7 @@ fn checkExample(
     var example_arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer example_arena_state.deinit();
     const pre = mermaid.preprocess.run(example_arena_state.allocator(), source) catch |err| {
-        std.debug.print(
+        print(
             "corpus preprocess failed: {s}[{d}] kind={s} error={s}\n",
             .{ entry.file, index, @tagName(entry.kind), @errorName(err) },
         );
@@ -140,7 +142,7 @@ fn checkExample(
     switch (mermaid.detect.detect(pre.text)) {
         .diagram => |actual| {
             if (actual != entry.kind) {
-                std.debug.print(
+                print(
                     "corpus detect mismatch: {s}[{d}] expected={s} actual={s}\n",
                     .{ entry.file, index, @tagName(entry.kind), @tagName(actual) },
                 );
@@ -148,7 +150,7 @@ fn checkExample(
             }
         },
         else => {
-            std.debug.print(
+            print(
                 "corpus detect failed: {s}[{d}] kind={s}\n",
                 .{ entry.file, index, @tagName(entry.kind) },
             );
@@ -157,7 +159,7 @@ fn checkExample(
     }
 
     const rendered = mermaid.render(gpa, source, .{}) catch |err| {
-        std.debug.print(
+        print(
             "corpus render failed: {s}[{d}] kind={s} error={s}\n",
             .{ entry.file, index, @tagName(entry.kind), @errorName(err) },
         );
@@ -165,7 +167,7 @@ fn checkExample(
     };
     defer gpa.free(rendered);
     expectValidSvg(rendered) catch |err| {
-        std.debug.print(
+        print(
             "corpus invalid svg: {s}[{d}] kind={s} error={s}\n",
             .{ entry.file, index, @tagName(entry.kind), @errorName(err) },
         );
@@ -175,7 +177,7 @@ fn checkExample(
     const again = try mermaid.render(gpa, source, .{});
     defer gpa.free(again);
     if (!mem.eql(u8, rendered, again)) {
-        std.debug.print(
+        print(
             "corpus nondeterministic: {s}[{d}] kind={s}\n",
             .{ entry.file, index, @tagName(entry.kind) },
         );
@@ -199,7 +201,7 @@ test "corpus: every docs example preprocesses, detects, and renders" {
     }
 
     var total_rendered: usize = 0;
-    var summary: std.Io.Writer.Allocating = .init(gpa);
+    var summary: Io.Writer.Allocating = .init(gpa);
     defer summary.deinit();
     for (doc_files, 0..) |entry, i| {
         const rendered_count = rendered_counts[i];
@@ -211,9 +213,69 @@ test "corpus: every docs example preprocesses, detects, and renders" {
             entry.count,
         });
     }
-    std.debug.print("corpus: {d} rendered; {s}\n", .{
+    print("corpus: {d} rendered; {s}\n", .{
         total_rendered,
         summary.written(),
     });
     try testing.expectEqual(example_total, total_rendered);
+}
+
+fn escapeXml(arena: mem.Allocator, text: []const u8) ![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    for (text) |c| {
+        switch (c) {
+            '&' => try out.appendSlice(arena, "&amp;"),
+            '<' => try out.appendSlice(arena, "&lt;"),
+            '>' => try out.appendSlice(arena, "&gt;"),
+            '"' => try out.appendSlice(arena, "&quot;"),
+            '\'' => try out.appendSlice(arena, "&apos;"),
+            else => try out.append(arena, c),
+        }
+    }
+    return out.toOwnedSlice(arena);
+}
+
+test "corpus: frontmatter titles render visibly" {
+    const gpa = testing.allocator;
+    var checked: usize = 0;
+
+    for (doc_files) |entry| {
+        var file_arena_state: std.heap.ArenaAllocator = .init(gpa);
+        defer file_arena_state.deinit();
+        const items = try readDocs(file_arena_state.allocator(), entry.file);
+        for (items, 0..) |item, index| {
+            const source = item.string;
+            var example_arena_state: std.heap.ArenaAllocator = .init(gpa);
+            defer example_arena_state.deinit();
+            const example_arena = example_arena_state.allocator();
+            const pre = mermaid.preprocess.run(example_arena, source) catch |err| {
+                print("corpus title preprocess failed: {s}[{d}] error={s}\n", .{
+                    entry.file, index, @errorName(err),
+                });
+                return err;
+            };
+            const title = pre.title orelse continue;
+            const trimmed = mem.trim(u8, title, " \t\r\n");
+            if (trimmed.len == 0) continue;
+
+            const rendered = mermaid.render(gpa, source, .{}) catch |err| {
+                print("corpus title render failed: {s}[{d}] error={s}\n", .{
+                    entry.file, index, @errorName(err),
+                });
+                return err;
+            };
+            defer gpa.free(rendered);
+            const escaped = try escapeXml(example_arena, trimmed);
+            const needle = try mem.concat(example_arena, u8, &.{ ">", escaped, "</text>" });
+            if (mem.find(u8, rendered, needle) == null) {
+                print("corpus missing frontmatter title: {s}[{d}] title={s}\n", .{
+                    entry.file, index, trimmed,
+                });
+                return error.TestUnexpectedResult;
+            }
+            checked += 1;
+        }
+    }
+    // The pinned docs corpus has ten frontmatter title examples.
+    try testing.expectEqual(@as(usize, 10), checked);
 }

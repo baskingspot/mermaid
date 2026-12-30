@@ -14,3 +14,7 @@ All notable changes to mermaid are recorded here. The format follows
 - `Options.limits` defaults: `max_source_bytes = 50_000`, `max_output_bytes = 4_000_000`, `max_edges = 5_000`.
 - The `scene` and `svg` layers emit identical bytes for identical input and options, with finite geometry only and no `-0`, NaN, or Inf.
 - Benchmarks through `just bench` and `just bench-smoke` for text measurement, the SVG writer, diagram phases, corpus inputs, and generated scaling cases.
+
+### Fixed
+
+- Frontmatter `title:` values render as a title above the diagram and set the SVG `<title>` when no accessibility title is present, instead of being dropped during preprocessing.

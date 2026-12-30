@@ -9,6 +9,7 @@ const std = @import("std");
 const Io = std.Io;
 const mem = std.mem;
 const Allocator = mem.Allocator;
+const testing = std.testing;
 
 const detect = @import("detect.zig");
 const agentflow = @import("diagrams/agentflow.zig");
@@ -46,6 +47,7 @@ const wardley = @import("diagrams/wardley.zig");
 const xychart = @import("diagrams/xychart.zig");
 const Options = @import("options.zig").Options;
 const preprocess = @import("preprocess.zig");
+const scene = @import("scene.zig");
 const svg = @import("svg.zig");
 
 /// Forwards to the caller's writer while counting bytes against the output
@@ -88,6 +90,49 @@ const LimitWriter = struct {
     }
 };
 
+/// Draws a frontmatter title above the diagram and expands the view box to fit
+/// it. The title is plain SVG text, so every diagram type gets it without
+/// carrying a second title path through its layout. Existing items keep their
+/// coordinates; the view box grows upward.
+fn applyDocumentTitle(
+    arena: Allocator,
+    sc: *scene.Scene,
+    title: ?[]const u8,
+    opts: Options,
+) !void {
+    const raw = title orelse return;
+    const trimmed = mem.trim(u8, raw, " \t\r\n");
+    if (trimmed.len == 0) return;
+
+    const size = opts.theme.font_size + 2;
+    const band = size * 1.5 + opts.theme.diagram_padding;
+    const min_width = opts.measurer.width(trimmed, size, .{}) + 2 * opts.theme.diagram_padding;
+
+    var vb = sc.view_box;
+    if (vb.w < min_width) {
+        const extra = min_width - vb.w;
+        vb.x -= extra / 2;
+        vb.w = min_width;
+    }
+    vb.y -= band;
+    vb.h += band;
+
+    const items = try arena.alloc(scene.Item, sc.items.len + 1);
+    items[0] = .{ .text = .{
+        .pos = .{ .x = vb.x + vb.w / 2, .y = vb.y + band / 2 },
+        .text = trimmed,
+        .size = size,
+        .anchor = .middle,
+        .baseline = .middle,
+        .weight = .normal,
+        .color = opts.theme.text_color,
+    } };
+    @memcpy(items[1..], sc.items);
+    sc.view_box = vb;
+    sc.items = items;
+    if (sc.title == null) sc.title = trimmed;
+}
+
 /// Renders `source` to `writer`. Parse and layout storage lives in `arena`;
 /// nothing outlives the call except the bytes written to `writer`.
 pub fn renderTo(
@@ -98,7 +143,7 @@ pub fn renderTo(
 ) !void {
     if (source.len > opts.limits.max_source_bytes) return error.SourceTooLong;
     const pre = try preprocess.run(arena, source);
-    const sc = switch (detect.detect(pre.text)) {
+    var sc = switch (detect.detect(pre.text)) {
         .diagram => |kind| switch (kind) {
             .agentflow => try agentflow.renderScene(arena, pre.text, opts),
             .architecture => try architecture.renderScene(arena, pre.text, opts),
@@ -138,6 +183,7 @@ pub fn renderTo(
         .malformed_frontmatter => return error.MalformedFrontMatter,
         .error_diagram => return error.ErrorDiagram,
     };
+    try applyDocumentTitle(arena, &sc, pre.title, opts);
     var limited: LimitWriter = .init(writer, opts.limits.max_output_bytes);
     svg.write(&sc, &limited.interface) catch |err| {
         if (err == error.WriteFailed and limited.exceeded) return error.OutputTooLong;
@@ -159,7 +205,7 @@ pub fn render(gpa: Allocator, source: []const u8, opts: Options) ![]u8 {
 }
 
 fn renderFixed(source: []const u8, opts: Options, buffer: []u8) ![]const u8 {
-    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     var writer: Io.Writer = .fixed(buffer);
     try renderTo(arena_state.allocator(), &writer, source, opts);
@@ -173,11 +219,11 @@ test "renderTo writes SVG and matches render" {
     var buffer: [8192]u8 = undefined;
     const bytes = try renderFixed(source, opts, &buffer);
 
-    const owned = try render(std.testing.allocator, source, opts);
-    defer std.testing.allocator.free(owned);
-    try std.testing.expectEqualStrings(owned, bytes);
-    try std.testing.expectStringStartsWith(bytes, "<svg ");
-    try std.testing.expect(mem.find(u8, bytes, ">Dogs</text>") != null);
+    const owned = try render(testing.allocator, source, opts);
+    defer testing.allocator.free(owned);
+    try testing.expectEqualStrings(owned, bytes);
+    try testing.expectStringStartsWith(bytes, "<svg ");
+    try testing.expect(mem.find(u8, bytes, ">Dogs</text>") != null);
 }
 
 test "render strips comments and frontmatter before pie parse" {
@@ -190,38 +236,65 @@ test "render strips comments and frontmatter before pie parse" {
         "    %% a comment\n" ++
         "    \"Calcium\" : 42.96\n" ++
         "    \"Iron\" : 5\n";
-    const bytes = try render(std.testing.allocator, source, .{});
-    defer std.testing.allocator.free(bytes);
-    try std.testing.expect(mem.find(u8, bytes, "Calcium: 42.96 (90%)") != null);
-    try std.testing.expect(mem.find(u8, bytes, "Iron: 5 (10%)") != null);
+    const bytes = try render(testing.allocator, source, .{});
+    defer testing.allocator.free(bytes);
+    try testing.expect(mem.find(u8, bytes, "Calcium: 42.96 (90%)") != null);
+    try testing.expect(mem.find(u8, bytes, "Iron: 5 (10%)") != null);
+}
+
+test "frontmatter title renders visibly above the diagram" {
+    const source = "---\n" ++
+        "title: Diagram title\n" ++
+        "---\n" ++
+        "pie\n" ++
+        "    \"Only\" : 1\n";
+    const bytes = try render(testing.allocator, source, .{});
+    defer testing.allocator.free(bytes);
+    try testing.expect(mem.find(u8, bytes, ">Diagram title</text>") != null);
+    try testing.expect(mem.find(u8, bytes, "<title>Diagram title</title>") != null);
+
+    // A long title widens the view box rather than clipping.
+    const long_source = "---\n" ++
+        "title: A title that is much wider than the tiny chart below it\n" ++
+        "---\n" ++
+        "pie\n" ++
+        "    \"Only\" : 1\n";
+    const wide = try render(testing.allocator, long_source, .{});
+    defer testing.allocator.free(wide);
+    try testing.expect(mem.find(
+        u8,
+        wide,
+        ">A title that is much wider than the tiny chart below it</text>",
+    ) != null);
+    try testing.expect(!mem.eql(u8, bytes, wide));
 }
 
 test "error mapping" {
     var buffer: [256]u8 = undefined;
-    const gpa = std.testing.allocator;
+    const gpa = testing.allocator;
 
-    try std.testing.expectError(
+    try testing.expectError(
         error.SourceTooLong,
         renderFixed("pie\n\"a\" : 1\n", .{ .limits = .{ .max_source_bytes = 4 } }, &buffer),
     );
-    try std.testing.expectError(error.UnknownDiagram, renderFixed("not a diagram", .{}, &buffer));
-    try std.testing.expectError(
+    try testing.expectError(error.UnknownDiagram, renderFixed("not a diagram", .{}, &buffer));
+    try testing.expectError(
         error.MalformedFrontMatter,
         renderFixed("---\nno closing fence", .{}, &buffer),
     );
-    try std.testing.expectError(error.ErrorDiagram, renderFixed("error", .{}, &buffer));
-    try std.testing.expectError(
+    try testing.expectError(error.ErrorDiagram, renderFixed("error", .{}, &buffer));
+    try testing.expectError(
         error.OutputTooLong,
         renderFixed("pie\n\"a\" : 1\n", .{ .limits = .{ .max_output_bytes = 16 } }, &buffer),
     );
     // Pie errors propagate unchanged.
-    try std.testing.expectError(
+    try testing.expectError(
         error.NegativeValue,
         renderFixed("pie\n\"a\" : -1\n", .{}, &buffer),
     );
     // `render` frees its arena and output on failure.
-    try std.testing.expectError(error.UnknownDiagram, render(gpa, "not a diagram", .{}));
-    try std.testing.expectError(error.OutputTooLong, render(gpa, "pie\n\"a\" : 1\n", .{
+    try testing.expectError(error.UnknownDiagram, render(gpa, "not a diagram", .{}));
+    try testing.expectError(error.OutputTooLong, render(gpa, "pie\n\"a\" : 1\n", .{
         .limits = .{ .max_output_bytes = 16 },
     }));
 }
