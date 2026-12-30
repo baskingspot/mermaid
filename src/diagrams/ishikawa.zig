@@ -1208,7 +1208,7 @@ test "ishikawa: deep nesting and root only render finite scenes" {
     try testing.expectError(error.InvalidModel, layout(arena, .{
         .nodes = &.{.{ .text = "B", .depth = 1 }},
     }, .{}));
-    try testing.expectError(error.MissingEffect, layout(arena, .{}, .{}));
+    try testing.expectError(error.MissingEffect, layout(arena, Model.empty, .{}));
     try testing.expectError(error.InvalidModel, layout(arena, .{
         .nodes = &.{
             .{ .text = "A", .depth = 0 },

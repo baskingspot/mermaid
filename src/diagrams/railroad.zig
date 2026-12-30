@@ -137,31 +137,35 @@ const Parser = struct {
         return @intCast(index);
     }
 
+    fn addTextNode(self: *Parser, kind: NodeKind, text: []const u8) Error!u32 {
+        var node: Node = .init(kind);
+        node.text = text;
+        return self.addNode(node);
+    }
+
     fn addTerminal(self: *Parser, value: []const u8) Error!u32 {
-        return self.addNode(.{ .kind = .terminal, .text = value });
+        return self.addTextNode(.terminal, value);
     }
 
     fn addWrapper(self: *Parser, kind: NodeKind, child: u32, min: u32, max: ?u32) Error!u32 {
         const start = self.children.items.len;
         try self.children.append(self.arena, child);
-        return self.addNode(.{
-            .kind = kind,
-            .min = min,
-            .max = max,
-            .child_start = @intCast(start),
-            .child_count = 1,
-        });
+        var node: Node = .init(kind);
+        node.min = min;
+        node.max = max;
+        node.child_start = @intCast(start);
+        node.child_count = 1;
+        return self.addNode(node);
     }
 
     fn makeSequence(self: *Parser, items: []const u32) Error!u32 {
         if (items.len == 1) return items[0];
         const start = self.children.items.len;
         try self.children.appendSlice(self.arena, items);
-        return self.addNode(.{
-            .kind = .sequence,
-            .child_start = @intCast(start),
-            .child_count = @intCast(items.len),
-        });
+        var node: Node = .init(.sequence);
+        node.child_start = @intCast(start);
+        node.child_count = @intCast(items.len);
+        return self.addNode(node);
     }
 
     fn makeChoice(self: *Parser, items: []const u32) Error!u32 {
@@ -169,11 +173,10 @@ const Parser = struct {
         if (items.len == 1) return items[0];
         const start = self.children.items.len;
         try self.children.appendSlice(self.arena, items);
-        return self.addNode(.{
-            .kind = .choice,
-            .child_start = @intCast(start),
-            .child_count = @intCast(items.len),
-        });
+        var node: Node = .init(.choice);
+        node.child_start = @intCast(start);
+        node.child_count = @intCast(items.len);
+        return self.addNode(node);
     }
 
     fn startsWithAt(self: *const Parser, at: usize, needle: []const u8) bool {
@@ -592,7 +595,7 @@ const Parser = struct {
             '"', '\'' => return self.addTerminal(try self.parseQuoted()),
             '?' => {
                 const text = try self.parseEbnfSpecial();
-                return self.addNode(.{ .kind = .special, .text = text });
+                return self.addTextNode(.special, text);
             },
             '(' => {
                 self.pos += 1;
@@ -615,7 +618,7 @@ const Parser = struct {
             else => {
                 if (ascii.isAlphabetic(c) or c == '_') {
                     const name = try self.parseIdentifier();
-                    return self.addNode(.{ .kind = .nonterminal, .text = name });
+                    return self.addTextNode(.nonterminal, name);
                 }
                 return error.InvalidSyntax;
             },
@@ -725,7 +728,7 @@ const Parser = struct {
         }
         if (ascii.isAlphabetic(c)) {
             const name = try self.parseAbnfName();
-            return self.addNode(.{ .kind = .nonterminal, .text = name });
+            return self.addTextNode(.nonterminal, name);
         }
         return error.InvalidSyntax;
     }
@@ -775,7 +778,7 @@ const Parser = struct {
         if (operator == 0) return inner;
         const label = try self.pegPrefixLabel(inner);
         const text = try self.arena.print("{c}{s}", .{ operator, label });
-        return self.addNode(.{ .kind = .special, .text = text });
+        return self.addTextNode(.special, text);
     }
 
     fn pegPrefixLabel(self: *Parser, index: u32) Error![]const u8 {
@@ -816,7 +819,7 @@ const Parser = struct {
         if (c == '"' or c == '\'') return self.addTerminal(try self.parseQuoted());
         if (c == '.') {
             self.pos += 1;
-            return self.addNode(.{ .kind = .special, .text = "." });
+            return self.addTextNode(.special, ".");
         }
         if (c == '(') {
             self.pos += 1;
@@ -826,7 +829,7 @@ const Parser = struct {
         }
         if (ascii.isAlphabetic(c) or c == '_') {
             const name = try self.parseIdentifier();
-            return self.addNode(.{ .kind = .nonterminal, .text = name });
+            return self.addTextNode(.nonterminal, name);
         }
         return error.InvalidSyntax;
     }
@@ -850,7 +853,7 @@ const Parser = struct {
                 .nonterminal
             else
                 .special;
-            return self.addNode(.{ .kind = kind, .text = arg });
+            return self.addTextNode(kind, arg);
         }
         if (mem.eql(u8, name, "optional")) {
             const inner = try self.parseIrExpr(depth + 1);
@@ -2629,21 +2632,22 @@ test "nesting limit and model validation" {
     try testing.expectError(error.NestingTooDeep, parse(arena, deep.written()));
 
     // Layout rejects a manually built model whose rule root is out of range.
-    const bad: Model = .{
-        .rules = &.{.{ .name = "bad", .root = 7 }},
-    };
+    var bad: Model = .empty;
+    bad.rules = &.{.{ .name = "bad", .root = 7 }};
     try testing.expectError(error.InvalidModel, layout(arena, bad, .{}));
 
     // A manual model with a child index out of range is rejected too.
-    const bad_child: Model = .{
-        .nodes = &.{.{
-            .kind = .optional,
-            .child_start = 0,
-            .child_count = 1,
-        }},
-        .children = &.{5},
-        .rules = &.{.{ .name = "bad", .root = 0 }},
-    };
+    var bad_child: Model = .empty;
+    bad_child.nodes = &.{.{
+        .kind = .optional,
+        .text = "",
+        .min = 0,
+        .max = null,
+        .child_start = 0,
+        .child_count = 1,
+    }};
+    bad_child.children = &.{5};
+    bad_child.rules = &.{.{ .name = "bad", .root = 0 }};
     try testing.expectError(error.InvalidModel, layout(arena, bad_child, .{}));
 }
 

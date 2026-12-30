@@ -186,13 +186,11 @@ fn addNode(
         tree_depth = nodes.items[@intCast(parent)].depth + 1;
     }
     const index: u32 = @intCast(nodes.items.len);
-    try nodes.append(arena, .{
-        .node_id = parsed.node_id,
-        .text = parsed.text,
-        .shape = parsed.shape,
-        .depth = tree_depth,
-        .parent = parent,
-    });
+    var node: Node = .init(parsed.node_id, parsed.text);
+    node.shape = parsed.shape;
+    node.depth = tree_depth;
+    node.parent = parent;
+    try nodes.append(arena, node);
     open.shrinkRetainingCapacity(depth);
     try open.append(arena, .{ .index = index, .indent = indent });
 }

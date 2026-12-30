@@ -124,7 +124,7 @@ pub const Model = struct {
         .acc_descr = null,
         .orientation = .vertical,
         .x_axis = .{ .unset = .{} },
-        .y_axis = .{},
+        .y_axis = YAxis.empty,
         .series = &.{},
     };
 };

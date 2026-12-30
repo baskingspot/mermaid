@@ -474,13 +474,11 @@ fn buildModel(arena: Allocator, st: *ParseState) !Model {
         } else {
             try roots.append(arena, index);
         }
-        try nodes.append(arena, .{
-            .name = row.name,
-            .kind = row.kind,
-            .value = row.value,
-            .depth = depth,
-            .class_name = row.class_name,
-        });
+        var node: Node = .init(row.name, row.kind);
+        node.value = row.value;
+        node.depth = depth;
+        node.class_name = row.class_name;
+        try nodes.append(arena, node);
         try child_lists.append(arena, .empty);
         if (row.kind == .section) {
             try stack.append(arena, .{ .node = index, .indent = row.indent });

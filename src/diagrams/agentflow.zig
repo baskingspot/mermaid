@@ -1009,12 +1009,10 @@ const Parser = struct {
             try Builder.mergeMeta(self.arena, &v.metadata, entries);
             if (!inList(self.b.connectors.items, id)) try self.b.connectors.append(self.arena, id);
         } else {
-            var v: Vertex = .{
-                .id = id,
-                .label = if (title) |t| (if (t.len > 0) t else id) else id,
-                .is_connector = true,
-                .line = line,
-            };
+            var v: Vertex = .init(id);
+            v.label = if (title) |t| (if (t.len > 0) t else id) else id;
+            v.is_connector = true;
+            v.line = line;
             try Builder.mergeMeta(self.arena, &v.metadata, entries);
             try self.b.vertices.append(self.arena, v);
             try self.b.vertex_index.put(self.arena, id, @intCast(self.b.vertices.items.len - 1));

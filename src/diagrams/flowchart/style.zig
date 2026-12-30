@@ -457,7 +457,7 @@ test "malformed values are ignored" {
 
 test "paint defaults follow theme" {
     const t: theme_mod.Theme = .{};
-    const paint = nodePaint(t, .{});
+    const paint = nodePaint(t, .empty);
     try testing.expectEqual(t.primary_color.r, paint.fill.?.r);
     try testing.expectEqual(t.primary_border.b, paint.stroke.?.b);
     try testing.expectEqual(@as(f32, 1), paint.stroke_width);

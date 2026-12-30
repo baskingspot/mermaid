@@ -313,7 +313,8 @@ const Parser = struct {
         lines: *LineIter,
     ) !void {
         const header = try parseBlockHeader(self.arena, rest);
-        var req: Requirement = .{ .name = header.name, .kind = kind, .classes = header.classes };
+        var req: Requirement = .init(header.name, kind);
+        req.classes = header.classes;
         while (lines.next()) |raw| {
             const line = mem.trim(u8, raw, " \t\r");
             if (line.len == 0 or isComment(line)) continue;

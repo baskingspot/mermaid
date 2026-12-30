@@ -473,12 +473,8 @@ const Parser = struct {
 
     fn addElement(self: *Parser, kind: Kind, call: Call) !void {
         if (call.attrs.len == 0) return error.InvalidSyntax;
-        var el: Element = .{
-            .alias = "",
-            .label = "",
-            .kind = kind,
-            .parent = self.currentParent(),
-        };
+        var el: Element = .init("", "", kind);
+        el.parent = self.currentParent();
         const slots: []const []const u8 = if (isContainerKind(kind))
             &element_slots_container
         else
@@ -496,13 +492,10 @@ const Parser = struct {
 
     fn addBoundary(self: *Parser, spec: BoundarySpec, call: Call) !void {
         if (call.attrs.len == 0) return error.InvalidSyntax;
-        var boundary: Boundary = .{
-            .alias = "",
-            .label = "",
-            .type_text = spec.fallback_type,
-            .deployment = spec.deployment,
-            .parent = self.currentParent(),
-        };
+        var boundary: Boundary = .init("", "");
+        boundary.type_text = spec.fallback_type;
+        boundary.deployment = spec.deployment;
+        boundary.parent = self.currentParent();
         const slots: []const []const u8 = if (spec.deployment)
             &boundary_slots_deployment
         else if (spec.fixed_type)

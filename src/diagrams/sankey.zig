@@ -1537,7 +1537,7 @@ test "zero flows render with minimum height and no non-finite geometry" {
     try testing.expect(mem.find(u8, bytes, "NaN") == null);
     try testing.expect(mem.find(u8, bytes, "-0\"") == null);
     // Layout rejects empty models cleanly.
-    try testing.expectError(error.EmptyModel, layout(arena, .{}, .{}));
+    try testing.expectError(error.EmptyModel, layout(arena, Model.empty, .{}));
 }
 
 test "crowded columns shrink labels but keep them visible" {

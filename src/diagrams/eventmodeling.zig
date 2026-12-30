@@ -377,19 +377,17 @@ fn parseFrame(
         return error.InvalidSyntax;
     }
 
-    return .{
-        .id = id,
-        .number = number,
-        .kind = kind,
-        .entity = entity,
-        .namespace = qualified.namespace,
-        .name = qualified.name,
-        .reset = reset,
-        .sources = try sources.toOwnedSlice(arena),
-        .data_ref = data_ref,
-        .inline_data = inline_data,
-        .data_type = data_type,
-    };
+    var frame: Frame = .init(id, entity);
+    frame.number = number;
+    frame.kind = kind;
+    frame.namespace = qualified.namespace;
+    frame.name = qualified.name;
+    frame.reset = reset;
+    frame.sources = try sources.toOwnedSlice(arena);
+    frame.data_ref = data_ref;
+    frame.inline_data = inline_data;
+    frame.data_type = data_type;
+    return frame;
 }
 
 fn dedentBlock(arena: Allocator, raw_lines: []const []const u8) ![]const u8 {

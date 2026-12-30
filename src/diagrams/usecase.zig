@@ -315,7 +315,7 @@ const Quoted = struct {
 
 const Parser = struct {
     arena: Allocator,
-    model: Model = .{ .direction = .LR },
+    model: Model = .empty,
     entities: std.ArrayList(Entity) = .empty,
     boundaries: std.ArrayList(Boundary) = .empty,
     rels: std.ArrayList(Relationship) = .empty,

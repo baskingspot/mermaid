@@ -110,7 +110,7 @@ pub const Model = struct {
         .acc_descr = null,
         .axes = &.{},
         .curves = &.{},
-        .options = .{},
+        .options = ChartOptions.empty,
     };
 };
 

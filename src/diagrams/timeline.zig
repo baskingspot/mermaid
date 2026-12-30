@@ -543,7 +543,7 @@ const Group = struct {
     period_count: usize = 0,
     x: f32 = 0,
     w: f32 = 0,
-    header: Label = .empty,
+    header: Label = .{},
 };
 
 const Measured = struct {

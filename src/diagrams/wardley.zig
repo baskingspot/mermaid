@@ -759,13 +759,9 @@ const Parser = struct {
         const named = try parseNameBeforeRest(self.arena, rest);
         const coords = try parseCoordinatePair(named.rest);
         if (coords.rest.len != 0) return error.InvalidSyntax;
-        try self.anchors.append(self.arena, .{
-            .id = named.name,
-            .label = named.name,
-            .visibility = coords.visibility,
-            .evolution = coords.evolution,
-            .kind = .anchor,
-        });
+        var anchor: Node = .init(named.name, named.name, coords.visibility, coords.evolution);
+        anchor.kind = .anchor;
+        try self.anchors.append(self.arena, anchor);
     }
 
     fn parseComponent(self: *Parser, rest: []const u8) !void {
