@@ -5,6 +5,8 @@ All notable changes to mermaid are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-30
+
 ### Added
 
 - `render` and `renderTo` turn Mermaid 12.1.0 source into SVG bytes through `preprocess`, `detect`, per-diagram parse and layout, an allocator-free `scene`, and `svg.write`.

@@ -25,7 +25,7 @@ The [API reference](api/) documents every public symbol.
 Add the package to `build.zig.zon`:
 
 ```sh
-zig fetch --save git+https://github.com/baskingspot/mermaid
+zig fetch --save https://baskingspot.dev/mermaid/v0.1.0.tar.gz
 ```
 
 Add the module in `build.zig`:
