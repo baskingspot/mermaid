@@ -21,9 +21,9 @@
 //!   always one task per row and the date axis is always at the top.
 //! - `<br>` markup in task and section names becomes a space; labels are one
 //!   line.
-//! - Excluded-day extension matches Mermaid's `checkTaskDates` loop exactly
-//!   (including `renderEndTime`), bounded by an iteration cap that returns
-//!   `error.ExcludeLimit` instead of hanging.
+//! - The scheduler follows Mermaid's `checkTaskDates` loop for excluded days.
+//!   It allows 200,000 day checks per task and 1,000,000 per chart.
+//!   The next check returns `error.ExcludeLimit`.
 //! - Fixed end dates written in any date format are treated as manual ends
 //!   and are not pushed by `excludes`; Mermaid only detects `YYYY-MM-DD`.
 //!
@@ -38,6 +38,7 @@ const Io = std.Io;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
+const sort = std.sort;
 
 const options = @import("../options.zig");
 const Options = options.Options;
@@ -57,7 +58,8 @@ const max_duration_days: f64 = 3_650_000.0;
 const max_duration_ms: f64 = 3.2e14;
 const max_epoch_ms: i64 = 400_000_000_000_000;
 const max_interval_step: i64 = 1_000_000;
-const max_exclude_iterations: usize = 200_000;
+const max_exclude_checks_per_task: u32 = 200_000;
+const max_exclude_checks_per_chart: u32 = 1_000_000;
 const max_excluded_scan_days: i64 = 2000;
 
 const title_size_delta: f32 = 2;
@@ -1086,7 +1088,7 @@ const ExcludeConfig = struct {
     excluded_days: []const i64 = &.{},
     included_days: []const i64 = &.{},
 
-    fn canExclude(self: ExcludeConfig) bool {
+    fn canExclude(self: *const ExcludeConfig) bool {
         if (self.excluded_days.len > 0) return true;
         for (self.weekday_excluded) |flag| {
             if (flag) return true;
@@ -1094,14 +1096,14 @@ const ExcludeConfig = struct {
         return false;
     }
 
-    fn isInvalidDay(self: ExcludeConfig, day: i64) bool {
-        for (self.included_days) |included| {
-            if (included == day) return false;
-        }
-        for (self.excluded_days) |excluded| {
-            if (excluded == day) return true;
-        }
-        return self.weekday_excluded[dayOfWeek(day)];
+    fn isInvalidDay(self: *const ExcludeConfig, day: i64) bool {
+        if (sort.binarySearch(i64, self.included_days, day, orderDay) != null) return false;
+        return self.weekday_excluded[dayOfWeek(day)] or
+            sort.binarySearch(i64, self.excluded_days, day, orderDay) != null;
+    }
+
+    fn orderDay(day: i64, item: i64) math.Order {
+        return math.order(day, item);
     }
 };
 
@@ -1119,25 +1121,21 @@ fn buildExcludeConfig(arena: Allocator, model: Model) !ExcludeConfig {
             continue;
         }
         if (try parseExcludeDate(model, token)) |ms| {
-            try appendUniqueDay(arena, &excluded, @divFloor(ms, ms_per_day));
+            try excluded.append(arena, @divFloor(ms, ms_per_day));
         }
     }
     var included: std.ArrayList(i64) = .empty;
     for (model.includes) |token| {
         if (try parseExcludeDate(model, token)) |ms| {
-            try appendUniqueDay(arena, &included, @divFloor(ms, ms_per_day));
+            try included.append(arena, @divFloor(ms, ms_per_day));
         }
     }
-    cfg.excluded_days = try excluded.toOwnedSlice(arena);
-    cfg.included_days = try included.toOwnedSlice(arena);
+    // Different spellings can name the same day. Only membership matters.
+    mem.sortUnstable(i64, excluded.items, {}, sort.asc(i64));
+    mem.sortUnstable(i64, included.items, {}, sort.asc(i64));
+    cfg.excluded_days = excluded.items;
+    cfg.included_days = included.items;
     return cfg;
-}
-
-fn appendUniqueDay(arena: Allocator, list: *std.ArrayList(i64), day: i64) !void {
-    for (list.items) |existing| {
-        if (existing == day) return;
-    }
-    try list.append(arena, day);
 }
 
 fn parseExcludeDate(model: Model, token: []const u8) !?i64 {
@@ -1163,6 +1161,7 @@ fn scheduleWithConfig(arena: Allocator, model: Model, cfg: ExcludeConfig) ![]con
     @memset(states, .pending);
     const out = try arena.alloc(Scheduled, count);
 
+    var budget = max_exclude_checks_per_chart;
     var remaining = count;
     var passes: usize = 0;
     while (remaining > 0) {
@@ -1170,7 +1169,7 @@ fn scheduleWithConfig(arena: Allocator, model: Model, cfg: ExcludeConfig) ![]con
         var progress = false;
         for (0..count) |index| {
             if (states[index] == .done) continue;
-            const result = try tryScheduleTask(&model, &by_id, cfg, states, out, index);
+            const result = try tryScheduleTask(&model, &by_id, &cfg, &budget, states, out, index);
             if (result) |scheduled| {
                 out[index] = scheduled;
                 states[index] = .done;
@@ -1187,7 +1186,8 @@ fn scheduleWithConfig(arena: Allocator, model: Model, cfg: ExcludeConfig) ![]con
 fn tryScheduleTask(
     model: *const Model,
     by_id: *const std.StringHashMapUnmanaged(u32),
-    cfg: ExcludeConfig,
+    cfg: *const ExcludeConfig,
+    budget: *u32,
     states: []const TaskState,
     out: []const Scheduled,
     index: usize,
@@ -1199,7 +1199,7 @@ fn tryScheduleTask(
     var end_ms = end_result.ms;
     var render_end_ms: ?i64 = null;
     if (!end_result.manual and model.excludes.len > 0 and cfg.canExclude()) {
-        const adjusted = try adjustForExcludes(cfg, start_ms, end_ms);
+        const adjusted = try adjustForExcludes(cfg, budget, start_ms, end_ms);
         end_ms = adjusted.end_ms;
         render_end_ms = adjusted.render_end_ms;
     }
@@ -1283,21 +1283,28 @@ const ExcludeResult = struct {
     render_end_ms: ?i64,
 };
 
-fn adjustForExcludes(cfg: ExcludeConfig, start_ms: i64, end_ms: i64) !ExcludeResult {
+fn adjustForExcludes(
+    cfg: *const ExcludeConfig,
+    budget: *u32,
+    start_ms: i64,
+    end_ms: i64,
+) !ExcludeResult {
     if (end_ms < start_ms) return .{ .end_ms = end_ms, .render_end_ms = null };
     var end = end_ms;
     var cursor = start_ms + ms_per_day;
     var render_end: ?i64 = null;
     var invalid = false;
-    var iterations: usize = 0;
+    const limit = @min(max_exclude_checks_per_task, budget.*);
+    var checks: u32 = 0;
     while (cursor <= end) {
-        iterations += 1;
-        if (iterations > max_exclude_iterations) return error.ExcludeLimit;
+        if (checks == limit) return error.ExcludeLimit;
+        checks += 1;
         if (!invalid) render_end = end;
         invalid = cfg.isInvalidDay(@divFloor(cursor, ms_per_day));
         if (invalid) end += ms_per_day;
         cursor += ms_per_day;
     }
+    budget.* -= checks;
     return .{ .end_ms = end, .render_end_ms = render_end };
 }
 
@@ -2763,6 +2770,74 @@ test "docs example 1 excludes weekends and keeps manual ends" {
     try testing.expectEqual(
         dayStartMs(2014, 1, 25),
         scheduled[until_index].render_end_ms.?,
+    );
+}
+
+fn chartWithSharedExclusions(arena: Allocator, last_days: u32) !Model {
+    var source: Io.Writer.Allocating = .init(arena);
+    const writer = &source.writer;
+    try writer.writeAll("gantt\nexcludes 1970-01-03,1970-01-02\n");
+    try writer.print("Last :after m,{d}d\n", .{last_days});
+    try writer.writeAll("Fixed :1970-01-01,1970-01-02\n");
+    for (0..199) |_| try writer.writeAll("Task :1970-01-01,4998d\n");
+    try writer.writeAll("Marker :milestone,m,1970-01-01,0d\n");
+    return parse(arena, source.written());
+}
+
+test "Gantt exclusion checks share a chart limit across tasks and dependency passes" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    // The first pass costs 199 × (4,998 + 2) checks. The forward reference gets 5,000 more.
+    const at_limit = try chartWithSharedExclusions(arena, 4998);
+    const scheduled = try schedule(arena, at_limit);
+    try testing.expectEqual(5000 * ms_per_day, scheduled[0].end_ms);
+    try testing.expectEqual(ms_per_day, scheduled[1].end_ms);
+    _ = try layout(arena, at_limit, .{});
+
+    const over = try chartWithSharedExclusions(arena, 4999);
+    try testing.expectError(error.ExcludeLimit, schedule(arena, over));
+    try testing.expectError(error.ExcludeLimit, layout(arena, over, .{}));
+}
+
+test "Gantt limits each task to 200,000 exclusion checks, not 200,000 days of duration" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const prefix = "gantt\nexcludes 1970-01-02\nA :1970-01-01,";
+    const at_limit = try parse(arena, prefix ++ "199999d\n");
+    const scheduled = try schedule(arena, at_limit);
+    try testing.expectEqual(200_000 * ms_per_day, scheduled[0].end_ms);
+    const over = try parse(arena, prefix ++ "200000d\n");
+    try testing.expectError(error.ExcludeLimit, schedule(arena, over));
+
+    const plain = try parse(arena, "gantt\nA :1970-01-01,1000001d\n");
+    const long = try schedule(arena, plain);
+    try testing.expectEqual(1_000_001 * ms_per_day, long[0].end_ms);
+    try testing.expect(long[0].render_end_ms == null);
+}
+
+test "Gantt includes override explicit dates and weekends in both bars and bands" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const tasks = "A :a,1969-12-25,1d\nB :b,after a,1d\nC :after b,1d\n";
+    const source = "gantt\n" ++
+        "excludes weekends,1969-12-30,1969-12-29,1969-12-26,1969/12/26\n" ++
+        "includes 1969-12-29,1969-12-27\n" ++ tasks;
+    const scheduled = try schedule(arena, try parse(arena, source));
+    for (scheduled, [_]u8{ 27, 29, 31 }) |task, day| {
+        try testing.expectEqual(dayStartMs(1969, 12, day), task.end_ms);
+        try testing.expectEqual(dayStartMs(1969, 12, day - 1), task.render_end_ms.?);
+    }
+
+    const effective = "gantt\nexcludes 1969-12-26,1969-12-28,1969-12-30\n" ++ tasks;
+    var expected: [16384]u8 = undefined;
+    var actual: [16384]u8 = undefined;
+    try testing.expectEqualStrings(
+        try renderGantt(arena, effective, .{}, &expected),
+        try renderGantt(arena, source, .{}, &actual),
     );
 }
 

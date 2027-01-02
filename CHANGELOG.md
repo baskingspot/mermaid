@@ -8,6 +8,7 @@ All notable changes to mermaid are recorded here. The format follows
 ### Fixed
 
 - A roundoff error no longer causes chained subgraphs to overlap in `flowchart TB`.
+- Gantt charts now return `error.ExcludeLimit` above 1,000,000 day checks for exclusions per chart. The limit of 200,000 checks per task still applies.
 
 ## [0.1.0] - 2026-12-30
 

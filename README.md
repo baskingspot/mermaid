@@ -33,7 +33,11 @@ Not implemented:
 - HTML labels and interactivity: labels are SVG `<text>`, not HTML in `foreignObject`, and links, tooltips, click callbacks, and animation are not emitted.
 - Font files and shaping: `Options.measurer` supplies width measurement, and the default table does no font lookup, shaping, or kerning.
 - Output over `Options.limits.max_output_bytes` (4,000,000 by default): `renderTo` returns `error.OutputTooLong`.
-- Per-type bounds: packet rejects past 4,096 bits or 128 rows with `error.TooManyBits`, wardley rejects past 32 stages with `error.TooManyStages`, gantt stops the excluded-day loop at 200,000 iterations with `error.ExcludeLimit`, and radar rejects a missing axis with `error.MissingAxis`.
+- Per-type bounds:
+  - `packet` returns `error.TooManyBits` above 4,096 bits or 128 rows.
+  - `wardley` returns `error.TooManyStages` above 32 stages.
+  - `gantt` returns `error.ExcludeLimit` above 200,000 day checks for exclusions per task or 1,000,000 per chart.
+  - `radar` returns `error.MissingAxis` if an axis is absent.
 - Parity with Mermaid: layouts, edge routes, fallback shapes, labels, and default text widths are this project's own. The default measurer uses Arial tables, not Mermaid's Trebuchet MS.
 
 ## Install

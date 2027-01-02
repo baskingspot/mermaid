@@ -300,7 +300,7 @@ The SVG contains `<text>` labels, not HTML in `foreignObject`. Links (`<a>`), to
 - `pie`: charts are full pies. `donutHole`, `textPosition`, and `highlightSlice` are ignored. Empty input returns `error.NoSlices`, a zero total returns `error.ZeroTotal`, and a negative value returns `error.NegativeValue`.
 - `packet`: rows are fixed at 32 bits ascending. `bitsPerRow`, `bitOrder`, and `showBits` are ignored. More than 4,096 bits or 128 rows returns `error.TooManyBits`.
 - `wardley`: more than 32 evolution stages returns `error.TooManyStages`. Frontmatter config such as `showGrid` is ignored.
-- `gantt`: dates are UTC only. Missing dates default to the Unix epoch. `todayMarker` is never drawn. The excluded-day loop stops after 200,000 iterations with `error.ExcludeLimit`.
+- `gantt`: dates are UTC only. Missing dates default to the Unix epoch. `todayMarker` is never drawn. The scheduler allows 200,000 day checks for exclusions per task and 1,000,000 per chart. Each visit to a date counts, even if another task checked it. If a task needs a check beyond either limit, the scheduler returns `error.ExcludeLimit`.
 - `radar`: curves render as straight closed polygons. A missing axis returns `error.MissingAxis`. Frontmatter config is ignored.
 - `mindmap`: layout is a left-to-right tree. Multiple roots return `error.MultipleRoots`. `::icon(...)` and `:::class` are stored and not drawn.
 - `ishikawa`: a bare header or missing effect returns `error.MissingEffect`.

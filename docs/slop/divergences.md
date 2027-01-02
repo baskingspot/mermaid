@@ -409,8 +409,12 @@ recorded per type in `corpus/mermaid-12.1.0/specs/*/SKIPPED.md`.
   shifted by `excludes`; Mermaid detects only `YYYY-MM-DD`.
 - Invalid calendar dates are rejected instead of JS date roll-over.
   Durations and epoch timestamps are bounded (about 10k years and
-  +/-4e14 ms), and the excluded-day loop stops at 200k iterations with
-  `error.ExcludeLimit`.
+  +/-4e14 ms).
+- The scheduler allows 200,000 day checks for exclusions per task and
+  1,000,000 across all tasks and dependency passes.
+  With `excludes 1970-01-02,1970-01-03`, 200 copies of `Task :1970-01-01,4998d`
+  use all 1,000,000 checks. One more `1d` task returns `error.ExcludeLimit`.
+  Layout scans at most 2,000 days separately for the shaded bands.
 - Tick intervals producing more than 30 ticks fall back to auto ticks;
   unsupported intervals such as `1decade` are ignored. Auto ticks follow d3's
   `ticks(10)` time ladder with UTC boundaries, and every label is drawn even
