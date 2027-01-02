@@ -5,6 +5,10 @@ All notable changes to mermaid are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A roundoff error no longer causes chained subgraphs to overlap in `flowchart TB`.
+
 ## [0.1.0] - 2026-12-30
 
 ### Added

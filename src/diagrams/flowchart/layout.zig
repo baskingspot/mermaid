@@ -11,6 +11,7 @@ const assert = std.debug.assert;
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
+const meta = std.meta;
 
 const options_mod = @import("../../options.zig");
 const Options = options_mod.Options;
@@ -1307,30 +1308,29 @@ fn clustersTooClose(a: Rect, b: Rect, min_gap: f32) bool {
     return @max(gap_x, gap_y) < min_gap;
 }
 
-fn shiftClusterAway(w: *Work, cluster: u32, own: Rect, other: Rect, min_gap: f32) !void {
+fn shiftClusterAway(w: *Work, cluster: u32, own: Rect, other: Rect, min_gap: f32) !bool {
     const gap_x = axisGap(own.x, own.x + own.w, other.x, other.x + other.w);
     const gap_y = axisGap(own.y, own.y + own.h, other.y, other.y + other.h);
-    if (@max(gap_x, gap_y) >= min_gap) return;
     const own_center = own.center();
     const other_center = other.center();
     const dx_center = @abs(own_center.x - other_center.x);
     const dy_center = @abs(own_center.y - other_center.y);
     const shift_x = if (gap_x != gap_y) gap_x > gap_y else dx_center >= dy_center;
-    if (shift_x) {
-        const amount = min_gap - gap_x;
-        const dx = amount * (if (own_center.x >= other_center.x) @as(f32, 1) else -1);
-        shiftSubtree(w, cluster, dx, 0);
-    } else {
-        const amount = min_gap - gap_y;
-        const dy = amount * (if (own_center.y >= other_center.y) @as(f32, 1) else -1);
-        shiftSubtree(w, cluster, 0, dy);
-    }
+    const own_pos = if (shift_x) own_center.x else own_center.y;
+    const other_pos = if (shift_x) other_center.x else other_center.y;
+    const amount = min_gap - @max(gap_x, gap_y);
+    const delta = if (own_pos >= other_pos) amount else -amount;
+
+    // A tiny correction can round away at the center or when we rebuild the
+    // box from its members. Restart the pair scan only if the box moved.
+    if (own_pos + delta == own_pos) return false;
+    shiftSubtree(w, cluster, if (shift_x) delta else 0, if (shift_x) 0 else delta);
     try computeClusters(w);
+    return !meta.eql(w.clusters[cluster].box.?, own);
 }
 
-/// Keep sibling clusters apart by at least `minClusterGap`, moving the
-/// later-declared cluster's whole subtree when two boxes are closer than the
-/// gap along both axes. Bounded rounds keep it deterministic.
+/// If two sibling boxes fall short of `minClusterGap` on both axes, move the
+/// later cluster and its subtree. Each round moves at most one subtree.
 fn separateClusters(w: *Work) !void {
     const SG = w.model.subgraphs.len;
     if (SG < 2) return;
@@ -1342,24 +1342,20 @@ fn separateClusters(w: *Work) !void {
         var i: usize = 0;
         while (i < SG and !moved) : (i += 1) {
             const a_idx: u32 = @intCast(i);
-            if (!w.isVisibleCluster(a_idx)) continue;
+            const a = w.clusters[a_idx].box orelse continue;
             var j = i + 1;
             while (j < SG) : (j += 1) {
                 const b_idx: u32 = @intCast(j);
-                if (!w.isVisibleCluster(b_idx)) continue;
-                if (clustersRelated(w, a_idx, b_idx)) continue;
-                const a = w.clusters[a_idx].box orelse continue;
                 const b = w.clusters[b_idx].box orelse continue;
                 if (!clustersTooClose(a, b, min_gap)) continue;
+                if (clustersRelated(w, a_idx, b_idx)) continue;
                 const a_later = w.model.subgraphs[a_idx].declaration_index >
                     w.model.subgraphs[b_idx].declaration_index;
-                if (a_later) {
-                    try shiftClusterAway(w, a_idx, a, b, min_gap);
-                } else {
+                moved = if (a_later)
+                    try shiftClusterAway(w, a_idx, a, b, min_gap)
+                else
                     try shiftClusterAway(w, b_idx, b, a, min_gap);
-                }
-                moved = true;
-                break;
+                if (moved) break;
             }
         }
         if (!moved) return;

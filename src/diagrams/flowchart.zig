@@ -13,6 +13,7 @@ const std = @import("std");
 const Io = std.Io;
 const mem = std.mem;
 const Allocator = mem.Allocator;
+const meta = std.meta;
 const testing = std.testing;
 
 const options_mod = @import("../options.zig");
@@ -432,6 +433,58 @@ test "collapsed and nested subgraphs" {
         try testing.expect(mem.find(u8, hay, label) != null);
     }
     try testing.expect(mem.find(u8, nested_svg, "fill=\"#ffffde\"") != null);
+}
+
+fn chainBoxes(arena: Allocator, count: u32, opts: Options) ![]const scene.Rect {
+    var out: Io.Writer.Allocating = .init(arena);
+    try out.writer.writeAll("flowchart TB\n");
+    for (0..count) |i| {
+        try out.writer.print("subgraph g{d}\n  a{d}-->b{d}\nend\n", .{ i, i, i });
+        if (i > 0) try out.writer.print("b{d}-->a{d}\n", .{ i - 1, i });
+    }
+    const sc = try renderScene(arena, out.written(), opts);
+    var boxes: std.ArrayList(scene.Rect) = .empty;
+    for (sc.items) |item| {
+        if (item != .rect) continue;
+        const fill = item.rect.paint.fill orelse continue;
+        if (meta.eql(fill, opts.theme.secondary_color)) try boxes.append(arena, item.rect.rect);
+    }
+    try testing.expectEqual(count, boxes.items.len);
+    return boxes.items;
+}
+
+fn expectChainGaps(boxes: []const scene.Rect, target: f32) !void {
+    const gap = target - 0.01;
+    for (boxes, 0..) |a, i| {
+        for (boxes[i + 1 ..]) |b| {
+            try testing.expect(a.x + a.w + gap <= b.x or b.x + b.w + gap <= a.x or
+                a.y + a.h + gap <= b.y or b.y + b.h + gap <= a.y);
+        }
+    }
+}
+
+test "chained subgraphs stay apart after a gap rounds below the target" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    try expectChainGaps(try chainBoxes(arena, 10, .{}), 40);
+    try expectChainGaps(try chainBoxes(arena, 25, .{}), 40);
+
+    // Here the center can move, but the member coordinates round back to the same box.
+    const compact: Options = .{ .theme = .{ .rank_spacing = 45, .node_spacing = 16 } };
+    try expectChainGaps(try chainBoxes(arena, 10, compact), 12.8);
+}
+
+test "subgraphs close even a small gap deficit and keep extra space" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    // The two frames take 55 px of the space between ranks.
+    for ([_]f32{ 94.995, 95, 105 }, [_]f32{ 40, 40, 50 }) |spacing, expected| {
+        const opts: Options = .{ .theme = .{ .rank_spacing = spacing } };
+        const boxes = try chainBoxes(arena.allocator(), 2, opts);
+        const gap = @abs(boxes[0].y - boxes[1].y) - boxes[0].h;
+        try testing.expectApproxEqAbs(expected, gap, 0.001);
+    }
 }
 
 test "generated 100-node 100-edge diagram is deterministic and finite" {
